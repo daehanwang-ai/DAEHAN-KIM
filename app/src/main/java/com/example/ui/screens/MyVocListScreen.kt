@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterAltOff
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -120,6 +122,25 @@ fun EmployeeRepliesScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item(key = "replies_privacy_banner") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(SemexRadius.Control)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Solo tú puedes ver las respuestas oficiales a tus VOC.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
                 items(repliedTickets, key = { it.id }) { ticket ->
                     val isUnread = ticket.commentCount > (seenReplyCounts[ticket.id] ?: 0L)
                     VocTicketCard(
@@ -201,6 +222,7 @@ fun AdminBandejaScreen(
             BandejaSortOrder.OLDEST_PENDING ->
                 matching.sortedWith(
                     compareBy<VocTicket> { if (it.isOpen) 0 else 1 }
+                        .thenBy { if (it.isUnanswered) 0 else 1 }
                         .thenBy { it.createdAt?.seconds ?: Long.MAX_VALUE }
                 )
         }

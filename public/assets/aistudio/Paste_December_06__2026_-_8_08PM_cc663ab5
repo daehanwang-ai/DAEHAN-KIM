@@ -1,0 +1,1941 @@
+SEMEX v2.0 — Paquete 6 de 6: Pantallas: bandeja, dashboard, ajustes + recursos + reglas de Firestore
+
+INSTRUCCIONES PARA EL AGENTE: Crea o reemplaza cada archivo de abajo con el contenido EXACTO del bloque de código (ruta relativa a la raíz del proyecto). No resumas, no cambies nombres, no omitas líneas. Es posible que el proyecto no compile hasta aplicar los 6 paquetes; NO intentes arreglar errores de referencias a archivos de paquetes posteriores. Al terminar responde solo: "Paquete 6 aplicado" y la lista de archivos escritos.
+
+ARCHIVO: app/src/main/java/com/example/ui/screens/InboxScreens.kt
+kotlin
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.FilterAltOff
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MarkEmailUnread
+import androidx.compose.material.icons.filled.PriorityHigh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.VocTicket
+import com.example.data.VocUrgency
+import com.example.domain.AccessPolicy
+import com.example.domain.MenuCalendar
+import com.example.domain.ReplyInbox
+import com.example.ui.InboxSort
+import com.example.ui.InboxStatusFilter
+import com.example.ui.UiState
+import com.example.ui.VocViewModel
+import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.InfoBanner
+import com.example.ui.components.StatusBadge
+import com.example.ui.components.VocTicketCard
+import com.example.ui.items
+import com.example.ui.theme.SemexRadius
+
+/** Aplica búsqueda, filtros y orden de la bandeja. */
+internal fun filterInbox(
+    tickets: List<VocTicket>,
+    query: String,
+    channelId: String?,
+    status: InboxStatusFilter,
+    criticalOnly: Boolean,
+    sort: InboxSort,
+    nowMillis: Long
+): List<VocTicket> {
+    val q = query.trim().lowercase()
+    return tickets
+        .asSequence()
+        .filter { channelId == null || it.channelId == channelId }
+        .filter {
+            when (status) {
+                InboxStatusFilter.ALL -> true
+                InboxStatusFilter.UNANSWERED -> !it.isResolved && !it.isAnswered
+                InboxStatusFilter.OPEN -> !it.isResolved
+                InboxStatusFilter.RESOLVED -> it.isResolved
+            }
+        }
+        .filter { !criticalOnly || it.urgencyEnum == VocUrgency.CRITICAL }
+        .filter { t ->
+            q.isEmpty() ||
+                t.title.lowercase().contains(q) ||
+                t.content.lowercase().contains(q) ||
+                t.subCategory.lowercase().contains(q) ||
+                t.folio.lowercase().contains(q) ||
+                (!t.anonymousRequested && t.authorName.lowercase().contains(q))
+        }
+        .toList()
+        .let { list ->
+            when (sort) {
+                InboxSort.NEWEST -> list.sortedByDescending { it.createdMillis(nowMillis) }
+                InboxSort.OLDEST_PENDING -> list.sortedWith(
+                    compareBy<VocTicket> { it.isResolved }
+                        .thenBy { it.isAnswered }
+                        .thenBy { it.createdMillis(nowMillis) }
+                )
+            }
+        }
+}
+
+@Composable
+fun AdminInboxScreen(
+    viewModel: VocViewModel,
+    nowMillis: Long,
+    onOpenTicket: (VocTicket) -> Unit
+) {
+    val profile by viewModel.accessProfile.collectAsStateWithLifecycle()
+    val ticketsState by viewModel.adminTicketsState.collectAsStateWithLifecycle()
+    val channelsState by viewModel.channelsState.collectAsStateWithLifecycle()
+    val query by viewModel.inboxQuery.collectAsStateWithLifecycle()
+    val channelFilter by viewModel.inboxChannel.collectAsStateWithLifecycle()
+    val statusFilter by viewModel.inboxStatus.collectAsStateWithLifecycle()
+    val criticalOnly by viewModel.inboxCriticalOnly.collectAsStateWithLifecycle()
+    val sort by viewModel.inboxSort.collectAsStateWithLifecycle()
+
+    val channels = AccessPolicy.dashboardChannels(profile, channelsState.items())
+    val tickets = ticketsState.items()
+    val filtered = remember(tickets, query, channelFilter, statusFilter, criticalOnly, sort, nowMillis) {
+        filterInbox(tickets, query, channelFilter, statusFilter, criticalOnly, sort, nowMillis)
+    }
+    val anyFilter = query.isNotBlank() || channelFilter != null || statusFilter != InboxStatusFilter.OPEN || criticalOnly
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("admin_inbox"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = viewModel::setInboxQuery,
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.setInboxQuery("") }) { Icon(Icons.Filled.Close, contentDescription = "Borrar") }
+                    }
+                },
+                placeholder = { Text("Buscar por título, detalle, folio o nombre") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("inbox_search"),
+                shape = RoundedCornerShape(SemexRadius.Control)
+            )
+        }
+        if (channels.size > 1) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        FilterChip(selected = channelFilter == null, onClick = { viewModel.setInboxChannel(null) }, label = { Text("Todas las áreas") })
+                    }
+                    items(channels, key = { it.id }) { channel ->
+                        FilterChip(
+                            selected = channelFilter == channel.id,
+                            onClick = { viewModel.setInboxChannel(if (channelFilter == channel.id) null else channel.id) },
+                            label = { Text(channel.name) },
+                            modifier = Modifier.testTag("inbox_channel_${channel.code}")
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(InboxStatusFilter.entries) { option ->
+                    val count = filterInbox(tickets, "", channelFilter, option, false, InboxSort.NEWEST, nowMillis).size
+                    FilterChip(
+                        selected = statusFilter == option,
+                        onClick = { viewModel.setInboxStatus(option) },
+                        label = { Text("${option.label} ($count)") },
+                        modifier = Modifier.testTag("inbox_status_${option.name}")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = criticalOnly,
+                        onClick = { viewModel.setInboxCriticalOnly(!criticalOnly) },
+                        label = { Text("Solo críticos") },
+                        leadingIcon = { Icon(Icons.Filled.PriorityHigh, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    )
+                }
+            }
+        }
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "${filtered.size} VOC",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = {
+                    viewModel.setInboxSort(if (sort == InboxSort.NEWEST) InboxSort.OLDEST_PENDING else InboxSort.NEWEST)
+                }) {
+                    Icon(Icons.Filled.SwapVert, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(" ${sort.label}")
+                }
+                if (anyFilter) {
+                    IconButton(onClick = {
+                        viewModel.setInboxQuery("")
+                        viewModel.setInboxChannel(null)
+                        viewModel.setInboxStatus(InboxStatusFilter.OPEN)
+                        viewModel.setInboxCriticalOnly(false)
+                    }) {
+                        Icon(Icons.Filled.FilterAltOff, contentDescription = "Quitar filtros")
+                    }
+                }
+            }
+        }
+        when {
+            ticketsState is UiState.Loading -> item {
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            ticketsState is UiState.Error -> item {
+                EmptyStatePanel(icon = Icons.Filled.PriorityHigh, title = "No se pudieron cargar los VOC", subtitle = (ticketsState as UiState.Error).message)
+            }
+            filtered.isEmpty() -> item {
+                EmptyStatePanel(
+                    icon = Icons.Filled.DoneAll,
+                    title = if (anyFilter) "Sin resultados" else "Nada pendiente",
+                    subtitle = if (anyFilter) "Prueba con otros filtros." else "No hay VOC pendientes en tus áreas."
+                )
+            }
+            else -> items(filtered, key = { it.id }) { ticket ->
+                VocTicketCard(ticket = ticket, nowMillis = nowMillis, onClick = { onOpenTicket(ticket) })
+            }
+        }
+    }
+}
+
+/** "Mis respuestas": solo los VOC propios que ya tienen respuesta oficial. */
+@Composable
+fun RepliesInboxScreen(
+    viewModel: VocViewModel,
+    nowMillis: Long,
+    onOpenTicket: (VocTicket) -> Unit
+) {
+    val answered by viewModel.answeredTickets.collectAsStateWithLifecycle()
+    val seen by viewModel.seenRepliesState.collectAsStateWithLifecycle()
+    val ownState by viewModel.ownTicketsState.collectAsStateWithLifecycle()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("replies_inbox"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            InfoBanner(
+                text = "Aquí aparecen tus VOC cuando el área responsable te responde. Solo tú puedes ver estas respuestas.",
+                icon = Icons.Filled.Lock
+            )
+        }
+        when {
+            ownState is UiState.Loading -> item {
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            ownState is UiState.Error -> item {
+                EmptyStatePanel(icon = Icons.Filled.PriorityHigh, title = "No se pudieron cargar tus respuestas", subtitle = (ownState as UiState.Error).message)
+            }
+            answered.isEmpty() -> item {
+                EmptyStatePanel(
+                    icon = Icons.Filled.MarkEmailUnread,
+                    title = "Aún no tienes respuestas",
+                    subtitle = "Cuando un área responda tu VOC, lo verás aquí y en el ícono de Respuestas."
+                )
+            }
+            else -> items(answered, key = { it.id }) { ticket ->
+                ReplyRow(
+                    ticket = ticket,
+                    unread = ReplyInbox.isUnread(ticket, seen),
+                    nowMillis = nowMillis,
+                    onClick = { onOpenTicket(ticket) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplyRow(ticket: VocTicket, unread: Boolean, nowMillis: Long, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag("reply_row_${ticket.id}"),
+        shape = RoundedCornerShape(SemexRadius.Card),
+        colors = CardDefaults.cardColors(
+            containerColor = if (unread) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surface
+        ),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .background(if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface, CircleShape)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = ticket.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${ticket.channelName} · Folio ${ticket.folio} · ${MenuCalendar.relativeAge(ticket.lastActivityMillis(nowMillis), nowMillis)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (unread) "Nueva respuesta" else "${ticket.commentCount} respuesta${if (ticket.commentCount == 1L) "" else "s"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (unread) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            StatusBadge(ticket.statusEnum)
+        }
+    }
+}
+ARCHIVO: app/src/main/java/com/example/ui/screens/DashboardScreen.kt
+kotlin
+package com.example.ui.screens
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.MarkunreadMailbox
+import androidx.compose.material.icons.filled.PriorityHigh
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.CsvFileActions
+import com.example.data.DefaultChannels
+import com.example.data.PurgeMode
+import com.example.data.VocCsvExporter
+import com.example.domain.AccessPolicy
+import com.example.domain.DashboardEngine
+import com.example.domain.DashboardGranularity
+import com.example.domain.DashboardReport
+import com.example.ui.UiState
+import com.example.ui.VocViewModel
+import com.example.ui.components.AreaMeterList
+import com.example.ui.components.ChartCard
+import com.example.ui.components.ConfirmDialog
+import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.HeatMatrix
+import com.example.ui.components.KpiTile
+import com.example.ui.components.MenuRankRow
+import com.example.ui.components.RatingLineChart
+import com.example.ui.components.RatingTable
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.StatusSegmentedBar
+import com.example.ui.components.VolumeColumnChart
+import com.example.ui.components.VolumeTable
+import com.example.ui.components.formatHours
+import com.example.ui.components.formatStars
+import com.example.ui.items
+import com.example.ui.theme.StarAmber
+import com.example.ui.theme.StatusHoldFg
+import com.example.ui.theme.StatusResolvedFg
+import com.example.ui.theme.StatusReviewFg
+import com.example.ui.theme.SemexRadius
+
+/**
+ * Dashboard semanal / mensual. El Master ve todas las áreas; el administrador de área, solo las suyas.
+ * Comedor: calificación de menús por periodo y matriz por subcategoría (Sabor/Cocción, Higiene, Servicio, Cantidad, Sugerencias…).
+ */
+@Composable
+fun DashboardScreen(viewModel: VocViewModel) {
+    val context = LocalContext.current
+    val profile by viewModel.accessProfile.collectAsStateWithLifecycle()
+    val ticketsState by viewModel.adminTicketsState.collectAsStateWithLifecycle()
+    val channelsState by viewModel.channelsState.collectAsStateWithLifecycle()
+    val menusState by viewModel.dashboardMenusState.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+
+    var granularity by remember { mutableStateOf(DashboardGranularity.WEEKLY) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+    var pendingPurge by remember { mutableStateOf<PurgeMode?>(null) }
+    var pendingCsv by remember { mutableStateOf<String?>(null) }
+
+    val channels = AccessPolicy.dashboardChannels(profile, channelsState.items())
+    LaunchedEffect(channels.map { it.id }) {
+        if (selectedId != null && channels.none { it.id == selectedId }) selectedId = null
+        if (selectedId == null && channels.size == 1) selectedId = channels.first().id
+    }
+
+    val nowMillis = remember(ticketsState, menusState, granularity) { System.currentTimeMillis() }
+    val scoped = remember(profile, ticketsState) { AccessPolicy.adminScope(profile, ticketsState.items()) }
+    val menus = menusState.items()
+    val report = remember(scoped, menus, channels, selectedId, granularity, nowMillis) {
+        DashboardEngine.build(scoped, menus, channels, selectedId, granularity, nowMillis)
+    }
+    val selectedChannel = channels.firstOrNull { it.id == selectedId }
+    val seesCafeteria = profile.administers(DefaultChannels.CODE_CAFETERIA)
+    val showMenuSection = seesCafeteria && (selectedId == null || selectedChannel?.isCafeteriaChannel == true)
+
+    val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val content = pendingCsv
+        pendingCsv = null
+        if (uri != null && content != null) {
+            CsvFileActions.writeCsvToUri(context, uri, content)
+                .onSuccess { viewModel.postFeedbackMessage("CSV guardado.") }
+                .onFailure { viewModel.postFeedbackMessage("No se pudo guardar el CSV.") }
+        }
+    }
+    fun exportTickets(share: Boolean) {
+        val rows = if (selectedId == null) scoped else scoped.filter { it.channelId == selectedId }
+        val csv = VocCsvExporter.buildCsv(rows, nowMillis)
+        val name = VocCsvExporter.suggestedFileName("VOC", selectedChannel?.name, nowMillis)
+        if (share) {
+            CsvFileActions.shareCsv(context, name, csv).onFailure { viewModel.postFeedbackMessage("No se pudo compartir el CSV.") }
+        } else {
+            pendingCsv = csv
+            saveCsv.launch(name)
+        }
+    }
+    fun exportMenus(share: Boolean) {
+        val csv = VocCsvExporter.buildMenuCsv(menus)
+        val name = VocCsvExporter.suggestedFileName("MENUS", "Comedor", nowMillis)
+        if (share) {
+            CsvFileActions.shareCsv(context, name, csv).onFailure { viewModel.postFeedbackMessage("No se pudo compartir el CSV.") }
+        } else {
+            pendingCsv = csv
+            saveCsv.launch(name)
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("dashboard"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Filtros: periodo y área
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DashboardGranularity.entries.forEach { option ->
+                        FilterChip(
+                            selected = granularity == option,
+                            onClick = { granularity = option },
+                            label = { Text(option.label) },
+                            modifier = Modifier.testTag("dash_${option.name}")
+                        )
+                    }
+                }
+                if (channels.size > 1) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(selected = selectedId == null, onClick = { selectedId = null }, label = { Text("Todas las áreas") })
+                        }
+                        items(channels, key = { it.id }) { channel ->
+                            FilterChip(
+                                selected = selectedId == channel.id,
+                                onClick = { selectedId = channel.id },
+                                label = { Text(channel.name) },
+                                modifier = Modifier.testTag("dash_channel_${channel.code}")
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "${selectedChannel?.name ?: "Todas tus áreas"} · ${report.buckets.firstOrNull()?.label ?: ""} – ${report.buckets.lastOrNull()?.label ?: ""}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        when (val state = ticketsState) {
+            is UiState.Loading -> item {
+                Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            }
+            is UiState.Error -> item {
+                EmptyStatePanel(icon = Icons.Filled.PriorityHigh, title = "No se pudo cargar el dashboard", subtitle = state.message)
+            }
+            is UiState.Success -> {
+                item { KpiGrid(report) }
+
+                item {
+                    ChartCard(
+                        title = "VOC recibidos por ${if (granularity == DashboardGranularity.WEEKLY) "semana" else "mes"}",
+                        subtitle = "Toca una barra para ver el detalle. Total y resueltos.",
+                        table = { VolumeTable(report.volume) }
+                    ) { VolumeColumnChart(report.volume) }
+                }
+
+                if (report.showsRatings) {
+                    item {
+                        ChartCard(
+                            title = "Calificación promedio (1–5)",
+                            subtitle = buildString {
+                                append("Menús: ")
+                                append(report.menuRatingAverage?.let { "${formatStars(it)} (${report.menuRatingCount})" } ?: "sin datos")
+                                append(" · VOC: ")
+                                append(report.vocRatingAverage?.let { "${formatStars(it)} (${report.vocRatingCount})" } ?: "sin datos")
+                            },
+                            table = { RatingTable(report.ratings) }
+                        ) { RatingLineChart(report.ratings) }
+                    }
+                }
+
+                item {
+                    ChartCard(
+                        title = if (report.matrixByArea) "VOC por área y periodo" else "VOC por subcategoría y periodo",
+                        subtitle = if (report.matrixByArea) {
+                            "Elige un área arriba para verla por subcategoría."
+                        } else {
+                            "Más oscuro = más VOC. La flecha compara el último periodo completo con el anterior."
+                        }
+                    ) {
+                        if (report.matrix.isEmpty()) {
+                            Text("Sin VOC en este periodo.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            HeatMatrix(rows = report.matrix, buckets = report.buckets, showRatings = report.showsRatings)
+                        }
+                    }
+                }
+
+                item {
+                    ChartCard(title = "Estado actual", subtitle = "Todos los VOC del alcance, por estado.") {
+                        StatusSegmentedBar(report.statusCounts)
+                    }
+                }
+
+                if (selectedId == null && report.areaSummaries.size > 1) {
+                    item {
+                        ChartCard(title = "Resumen por área", subtitle = "Total del periodo · pendientes · sin responder · 1ª respuesta") {
+                            AreaMeterList(report.areaSummaries)
+                        }
+                    }
+                }
+
+                if (showMenuSection) {
+                    item {
+                        ChartCard(
+                            title = "Ranking de menús",
+                            subtitle = "Mínimo ${DashboardEngine.MIN_RATINGS_FOR_RANKING} calificaciones · últimos 200 días"
+                        ) {
+                            if (report.topMenus.isEmpty()) {
+                                Text("Aún no hay menús con suficientes calificaciones.", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Mejor calificados", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                    report.topMenus.forEachIndexed { i, rank ->
+                                        MenuRankRow(i + 1, rank.menu.mainDish, "${rank.menu.dateLabel} · ${rank.menu.mealTypeEnum.label}", rank.average, rank.count)
+                                    }
+                                    if (report.bottomMenus.isNotEmpty()) {
+                                        HorizontalDivider()
+                                        Text("Por mejorar", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                        report.bottomMenus.forEachIndexed { i, rank ->
+                                            MenuRankRow(i + 1, rank.menu.mainDish, "${rank.menu.dateLabel} · ${rank.menu.mealTypeEnum.label}", rank.average, rank.count)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Exportación
+                item {
+                    SectionHeader(title = "Exportar", subtitle = "CSV compatible con Excel (UTF-8).")
+                }
+                item {
+                    ExportRow(
+                        label = "VOC ${selectedChannel?.name ?: "de todas tus áreas"} (${if (selectedId == null) scoped.size else scoped.count { it.channelId == selectedId }})",
+                        onSave = { exportTickets(share = false) },
+                        onShare = { exportTickets(share = true) }
+                    )
+                }
+                if (seesCafeteria) {
+                    item {
+                        ExportRow(
+                            label = "Menús y calificaciones (${menus.size})",
+                            onSave = { exportMenus(share = false) },
+                            onShare = { exportMenus(share = true) }
+                        )
+                    }
+                }
+
+                // Depuración (solo Master)
+                if (profile.isMaster) {
+                    item {
+                        SectionHeader(title = "Depuración de datos", subtitle = "Solo Master. Exporta a CSV antes de depurar.")
+                    }
+                    PurgeMode.entries.filter { viewModel.canPurge(it) }.forEach { mode ->
+                        item(key = "purge_${mode.name}") {
+                            OutlinedButton(
+                                onClick = { pendingPurge = mode },
+                                enabled = !isBusy,
+                                modifier = Modifier.fillMaxWidth().testTag("purge_${mode.name}"),
+                                shape = RoundedCornerShape(SemexRadius.Control)
+                            ) {
+                                Icon(Icons.Filled.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text(mode.label, color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingPurge?.let { mode ->
+        ConfirmDialog(
+            title = mode.label,
+            message = "${mode.description}\n\nEsta acción no se puede deshacer.",
+            confirmLabel = "Depurar",
+            destructive = true,
+            onConfirm = {
+                viewModel.purgeVocTickets(mode)
+                pendingPurge = null
+            },
+            onDismiss = { pendingPurge = null }
+        )
+    }
+}
+
+@Composable
+private fun KpiGrid(report: DashboardReport) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KpiTile(
+                label = "VOC del periodo",
+                value = "${report.totalCount}",
+                caption = "${report.resolvedCount} resueltos (${report.resolutionRatePercent}%)",
+                icon = Icons.Filled.Inbox,
+                modifier = Modifier.weight(1f)
+            )
+            KpiTile(
+                label = "Sin responder",
+                value = "${report.unansweredNowCount}",
+                caption = "${report.overdueUnansweredCount} con más de ${DashboardEngine.OVERDUE_HOURS} h",
+                icon = Icons.Filled.MarkunreadMailbox,
+                accent = StatusHoldFg,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KpiTile(
+                label = "1ª respuesta",
+                value = report.avgFirstReplyHours?.let { formatHours(it) } ?: "—",
+                caption = report.repliedWithin24hPercent?.let { "$it% en menos de 24 h" } ?: "Sin respuestas aún",
+                icon = Icons.Filled.Speed,
+                accent = StatusResolvedFg,
+                modifier = Modifier.weight(1f)
+            )
+            KpiTile(
+                label = "Críticos abiertos",
+                value = "${report.criticalOpenCount}",
+                caption = "${report.openNowCount} pendientes en total",
+                icon = Icons.Filled.PriorityHigh,
+                accent = StatusReviewFg,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (report.showsRatings) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                KpiTile(
+                    label = "Menús (promedio)",
+                    value = report.menuRatingAverage?.let { "${formatStars(it)} / 5" } ?: "—",
+                    caption = "${report.menuRatingCount} calificaciones",
+                    icon = Icons.Filled.Star,
+                    accent = StarAmber,
+                    modifier = Modifier.weight(1f)
+                )
+                KpiTile(
+                    label = "VOC (promedio)",
+                    value = report.vocRatingAverage?.let { "${formatStars(it)} / 5" } ?: "—",
+                    caption = "${report.vocRatingCount} VOC calificados",
+                    icon = Icons.Filled.TaskAlt,
+                    accent = StarAmber,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExportRow(label: String, onSave: () -> Unit, onShare: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(SemexRadius.Control),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Schedule, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalButton(onClick = onSave, modifier = Modifier.weight(1f), shape = RoundedCornerShape(SemexRadius.Control)) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Guardar")
+                }
+                OutlinedButton(onClick = onShare, modifier = Modifier.weight(1f), shape = RoundedCornerShape(SemexRadius.Control)) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Compartir")
+                }
+            }
+        }
+    }
+}
+ARCHIVO: app/src/main/java/com/example/ui/screens/SettingsScreen.kt
+kotlin
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Workspaces
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
+import com.example.data.AdminAccount
+import com.example.data.ChannelIconKey
+import com.example.data.EmailDispatchRouter
+import com.example.data.MasterConfig
+import com.example.data.ServiceChannel
+import com.example.data.ValidationResult
+import com.example.data.VocValidator
+import com.example.domain.AccessPolicy
+import com.example.ui.UiState
+import com.example.ui.VocViewModel
+import com.example.ui.components.AppVersionManagementCard
+import com.example.ui.components.ConfirmDialog
+import com.example.ui.components.InfoBanner
+import com.example.ui.components.Pill
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.channelIconFor
+import com.example.ui.components.openExternalUpdateUrl
+import com.example.ui.components.parseAccentColor
+import com.example.ui.items
+import com.example.ui.theme.SemexRadius
+
+private val ACCENT_CHOICES = listOf("#1428A0", "#0F766E", "#C2410C", "#7C3AED", "#BE123C", "#0369A1", "#4D7C0F")
+
+@Composable
+fun SettingsScreen(viewModel: VocViewModel, onSignOut: () -> Unit) {
+    val context = LocalContext.current
+    val profile by viewModel.accessProfile.collectAsStateWithLifecycle()
+    val settings by viewModel.settingsState.collectAsStateWithLifecycle()
+    val appRelease by viewModel.appReleaseState.collectAsStateWithLifecycle()
+    val channelsState by viewModel.channelsState.collectAsStateWithLifecycle()
+    val coMasters by viewModel.coMastersState.collectAsStateWithLifecycle()
+    val adminsState by viewModel.adminAccountsState.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+
+    val channels = channelsState.items()
+    var confirmSignOut by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("settings"),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // ------------------------------------------------------------ Mi cuenta
+        item {
+            SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape, modifier = Modifier.size(46.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = viewModel.currentUserName.trim().take(1).uppercase().ifBlank { "?" },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(viewModel.currentUserName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(viewModel.normalizedUserEmail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = {
+                        EmailDispatchRouter.copyToClipboard(context, "Correo", viewModel.normalizedUserEmail)
+                        viewModel.postFeedbackMessage("Correo copiado. Compártelo con el Master para que te dé acceso.")
+                    }) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = "Copiar correo")
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill(
+                        text = profile.roleTitle,
+                        background = MaterialTheme.colorScheme.primaryContainer,
+                        foreground = MaterialTheme.colorScheme.primary,
+                        icon = if (profile.isAdmin) Icons.Filled.Verified else null,
+                        modifier = Modifier.testTag("settings_role")
+                    )
+                    if (profile.isAreaManager) {
+                        Text(
+                            text = channels.filter { it.id in profile.managedChannelIds }.joinToString(", ") { it.name }.ifBlank { "—" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { viewModel.refreshAccess() },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_refresh_access"),
+                    shape = RoundedCornerShape(SemexRadius.Control)
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Verificar mis permisos")
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ Preferencias
+        item {
+            SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Enviar VOC como anónimo por defecto", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Puedes cambiarlo en cada VOC antes de enviarlo.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = settings.defaultAnonymous, onCheckedChange = { viewModel.updateDefaultAnonymous(it) })
+                }
+            }
+        }
+
+        // ------------------------------------------------------------ Versión
+        item {
+            AppVersionManagementCard(
+                appRelease = appRelease,
+                canPublish = AccessPolicy.canPublishRelease(profile),
+                onOpenDownload = { url -> if (!openExternalUpdateUrl(context, url)) viewModel.postFeedbackMessage("No se pudo abrir el enlace.") },
+                onPublishRelease = { code, name, url, notes, force -> viewModel.publishAppRelease(code, name, url, notes, force) },
+                onClearRelease = { viewModel.clearAppRelease() }
+            )
+        }
+
+        // ------------------------------------------------------------ Accesos (solo Master)
+        if (profile.isMaster) {
+            item {
+                SectionHeader(title = "Accesos", subtitle = "Quién administra SEMEX y qué áreas ve cada quien.")
+            }
+            item {
+                MastersCard(
+                    coMasters = coMasters,
+                    canEdit = AccessPolicy.canManageCoMasters(profile),
+                    isBusy = isBusy,
+                    onSave = { list, done -> viewModel.saveCoMasters(list, done) }
+                )
+            }
+            item {
+                AreaAdminsCard(
+                    adminsState = adminsState,
+                    channels = channels,
+                    coMasters = coMasters,
+                    isBusy = isBusy,
+                    onSave = { email, name, ids, active, done -> viewModel.upsertAdminAccount(email, name, ids, active, done) },
+                    onDelete = { viewModel.deleteAdminAccount(it) }
+                )
+            }
+            item {
+                ChannelsCard(
+                    channels = channels,
+                    isBusy = isBusy,
+                    onCreate = { name, subtitle, icon, accent, managerName, managerEmail, cats, done ->
+                        viewModel.createChannel(name, subtitle, icon, accent, managerName, managerEmail, cats, done)
+                    },
+                    onUpdate = { id, name, subtitle, managerName, managerEmail, cats, active, done ->
+                        viewModel.updateChannel(id, name, subtitle, managerName, managerEmail, cats, active, done)
+                    },
+                    onDelete = { viewModel.deleteChannel(it) },
+                    onApplySpanish = { viewModel.applySpanishDefaults() }
+                )
+            }
+        }
+
+        // ------------------------------------------------------------ Sesión
+        item {
+            OutlinedButton(
+                onClick = { confirmSignOut = true },
+                modifier = Modifier.fillMaxWidth().testTag("sign_out"),
+                shape = RoundedCornerShape(SemexRadius.Control)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text("Cerrar sesión")
+            }
+        }
+        item {
+            Text(
+                text = "SEMEX ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+            )
+        }
+    }
+
+    if (confirmSignOut) {
+        ConfirmDialog(
+            title = "Cerrar sesión",
+            message = "Tus VOC y respuestas se conservan. Vuelve a entrar con la misma cuenta de Google para verlas.",
+            confirmLabel = "Cerrar sesión",
+            onConfirm = {
+                confirmSignOut = false
+                onSignOut()
+            },
+            onDismiss = { confirmSignOut = false }
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Masters (propietario + hasta 3 adjuntos)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun MastersCard(
+    coMasters: List<String>,
+    canEdit: Boolean,
+    isBusy: Boolean,
+    onSave: (List<String>, () -> Unit) -> Unit
+) {
+    var newEmail by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var pendingRemove by remember { mutableStateOf<String?>(null) }
+
+    SettingsCard {
+        CardTitle(icon = Icons.Filled.Shield, title = "Masters", subtitle = "Acceso total a todas las áreas. Máximo ${MasterConfig.MAX_CO_MASTERS} adjuntos.")
+        PersonRow(title = MasterConfig.OWNER_EMAIL, subtitle = "Propietario · no se puede quitar", trailing = null)
+        coMasters.forEach { email ->
+            PersonRow(
+                title = email,
+                subtitle = "Master adjunto",
+                trailing = if (canEdit) {
+                    { IconButton(onClick = { pendingRemove = email }) { Icon(Icons.Filled.Delete, contentDescription = "Quitar $email") } }
+                } else {
+                    null
+                }
+            )
+        }
+        if (canEdit) {
+            if (coMasters.size < MasterConfig.MAX_CO_MASTERS) {
+                OutlinedTextField(
+                    value = newEmail,
+                    onValueChange = { newEmail = it.trim(); error = null },
+                    label = { Text("Correo de Google del nuevo Master") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    isError = error != null,
+                    supportingText = { error?.let { Text(it) } },
+                    modifier = Modifier.fillMaxWidth().testTag("comaster_email"),
+                    shape = RoundedCornerShape(SemexRadius.Control)
+                )
+                Button(
+                    onClick = {
+                        val candidate = coMasters + MasterConfig.normalizeEmail(newEmail)
+                        when (val result = VocValidator.validateCoMasterList(candidate)) {
+                            is ValidationResult.Invalid -> error = result.message
+                            ValidationResult.Valid -> onSave(candidate) { newEmail = "" }
+                        }
+                    },
+                    enabled = newEmail.isNotBlank() && !isBusy,
+                    modifier = Modifier.fillMaxWidth().testTag("comaster_add"),
+                    shape = RoundedCornerShape(SemexRadius.Control)
+                ) {
+                    Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text("Agregar Master adjunto")
+                }
+            } else {
+                InfoBanner(text = "Ya hay ${MasterConfig.MAX_CO_MASTERS} Masters adjuntos. Quita uno para agregar otro.")
+            }
+        } else {
+            InfoBanner(text = "Solo el propietario puede agregar o quitar Masters.", icon = Icons.Filled.Lock)
+        }
+    }
+
+    pendingRemove?.let { email ->
+        ConfirmDialog(
+            title = "Quitar Master",
+            message = "$email perderá el acceso de Master en cuanto vuelva a abrir la app.",
+            confirmLabel = "Quitar",
+            destructive = true,
+            onConfirm = {
+                onSave(coMasters.filterNot { it == email }) {}
+                pendingRemove = null
+            },
+            onDismiss = { pendingRemove = null }
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Administradores de área
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun AreaAdminsCard(
+    adminsState: UiState<List<AdminAccount>>,
+    channels: List<ServiceChannel>,
+    coMasters: List<String>,
+    isBusy: Boolean,
+    onSave: (email: String, name: String, channelIds: List<String>, active: Boolean, done: () -> Unit) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    var editing by remember { mutableStateOf<AdminAccount?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<AdminAccount?>(null) }
+
+    SettingsCard {
+        CardTitle(
+            icon = Icons.Filled.AdminPanelSettings,
+            title = "Administradores de área",
+            subtitle = "Cada uno ve, responde y analiza solo las áreas que le asignes."
+        )
+        when (adminsState) {
+            is UiState.Loading -> Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            is UiState.Error -> Text(adminsState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            is UiState.Success -> {
+                if (adminsState.data.isEmpty()) {
+                    Text("Aún no hay administradores de área.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                adminsState.data.sortedBy { it.displayName.lowercase() }.forEach { admin ->
+                    val areaNames = admin.channelIds.map { id -> channels.firstOrNull { it.id == id }?.name ?: "(área eliminada)" }
+                    PersonRow(
+                        title = "${admin.displayName}${if (!admin.active) " · inactivo" else ""}",
+                        subtitle = "${admin.email}\n${areaNames.joinToString(", ")}",
+                        trailing = {
+                            Row {
+                                IconButton(onClick = { editing = admin; showEditor = true }) { Icon(Icons.Filled.Edit, contentDescription = "Editar") }
+                                IconButton(onClick = { pendingDelete = admin }) { Icon(Icons.Filled.Delete, contentDescription = "Quitar") }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        FilledTonalButton(
+            onClick = { editing = null; showEditor = true },
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth().testTag("admin_add"),
+            shape = RoundedCornerShape(SemexRadius.Control)
+        ) {
+            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(6.dp))
+            Text("Agregar administrador de área")
+        }
+        Text(
+            text = "La persona entra con su cuenta de Google (el mismo correo) y verá sus áreas al instante o con \"Verificar mis permisos\".",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (showEditor) {
+        AdminEditorDialog(
+            existing = editing,
+            channels = channels,
+            coMasters = coMasters,
+            isBusy = isBusy,
+            onDismiss = { showEditor = false; editing = null },
+            onSave = { email, name, ids, active ->
+                onSave(email, name, ids, active) { showEditor = false; editing = null }
+            }
+        )
+    }
+    pendingDelete?.let { admin ->
+        ConfirmDialog(
+            title = "Quitar administrador",
+            message = "${admin.displayName} (${admin.email}) dejará de ver sus áreas. Sus respuestas anteriores se conservan.",
+            confirmLabel = "Quitar acceso",
+            destructive = true,
+            onConfirm = {
+                onDelete(admin.email)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AdminEditorDialog(
+    existing: AdminAccount?,
+    channels: List<ServiceChannel>,
+    coMasters: List<String>,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (email: String, name: String, channelIds: List<String>, active: Boolean) -> Unit
+) {
+    var email by remember(existing?.id) { mutableStateOf(existing?.email.orEmpty()) }
+    var name by remember(existing?.id) { mutableStateOf(existing?.displayName.orEmpty()) }
+    var selected by remember(existing?.id) { mutableStateOf(existing?.channelIds?.toSet() ?: emptySet()) }
+    var active by remember(existing?.id) { mutableStateOf(existing?.active ?: true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Nuevo administrador de área" else "Editar administrador") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it.trim(); error = null },
+                    label = { Text("Correo de Google") },
+                    singleLine = true,
+                    enabled = existing == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_email"),
+                    shape = RoundedCornerShape(SemexRadius.Control)
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= 60) name = it; error = null },
+                    label = { Text("Nombre") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("admin_name"),
+                    shape = RoundedCornerShape(SemexRadius.Control)
+                )
+                Text("Áreas que administra", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                channels.forEach { channel ->
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Checkbox(
+                            checked = channel.id in selected,
+                            onCheckedChange = { checked -> selected = if (checked) selected + channel.id else selected - channel.id; error = null },
+                            modifier = Modifier.testTag("admin_channel_${channel.code}")
+                        )
+                        Text(
+                            text = channel.name + if (!channel.active) " (inactiva)" else "",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Acceso activo", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(checked = active, onCheckedChange = { active = it })
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val ids = channels.map { it.id }.filter { it in selected }
+                    when (val result = VocValidator.validateAdminAccountInput(email, name, ids, coMasters)) {
+                        is ValidationResult.Invalid -> error = result.message
+                        ValidationResult.Valid -> onSave(MasterConfig.normalizeEmail(email), name.trim(), ids, active)
+                    }
+                },
+                enabled = !isBusy,
+                modifier = Modifier.testTag("admin_save")
+            ) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Áreas (canales)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun ChannelsCard(
+    channels: List<ServiceChannel>,
+    isBusy: Boolean,
+    onCreate: (String, String, ChannelIconKey, String, String, String, List<String>, () -> Unit) -> Unit,
+    onUpdate: (String, String, String, String, String, List<String>, Boolean, () -> Unit) -> Unit,
+    onDelete: (String) -> Unit,
+    onApplySpanish: () -> Unit
+) {
+    var editing by remember { mutableStateOf<ServiceChannel?>(null) }
+    var showEditor by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<ServiceChannel?>(null) }
+
+    SettingsCard {
+        CardTitle(icon = Icons.Filled.Workspaces, title = "Áreas", subtitle = "Lo que ven los colaboradores al reportar un VOC.")
+        channels.sortedBy { it.sortOrder }.forEach { channel ->
+            val accent = parseAccentColor(channel.accentHex, channel.iconEnum)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(channelIconFor(channel.iconEnum), contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = channel.name + if (!channel.active) " · inactiva" else "",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${channel.subCategories.size} subcategorías · contacto: ${channel.managerEmail.ifBlank { "—" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = { editing = channel; showEditor = true }) { Icon(Icons.Filled.Edit, contentDescription = "Editar ${channel.name}") }
+                if (!channel.builtIn) {
+                    IconButton(onClick = { pendingDelete = channel }) { Icon(Icons.Filled.Delete, contentDescription = "Eliminar ${channel.name}") }
+                }
+            }
+        }
+        FilledTonalButton(
+            onClick = { editing = null; showEditor = true },
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth().testTag("channel_add"),
+            shape = RoundedCornerShape(SemexRadius.Control)
+        ) { Text("Nueva área") }
+        OutlinedButton(
+            onClick = onApplySpanish,
+            enabled = !isBusy,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(SemexRadius.Control)
+        ) {
+            Icon(Icons.Filled.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(6.dp))
+            Text("Actualizar textos base a español")
+        }
+        Text(
+            text = "Las áreas base no se eliminan; desactívalas si no se usan. El correo de contacto solo se usa para reenviar por correo.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+
+    if (showEditor) {
+        ChannelEditorDialog(
+            existing = editing,
+            isBusy = isBusy,
+            onDismiss = { showEditor = false; editing = null },
+            onCreate = { name, subtitle, icon, accent, managerName, managerEmail, cats ->
+                onCreate(name, subtitle, icon, accent, managerName, managerEmail, cats) { showEditor = false; editing = null }
+            },
+            onUpdate = { id, name, subtitle, managerName, managerEmail, cats, active ->
+                onUpdate(id, name, subtitle, managerName, managerEmail, cats, active) { showEditor = false; editing = null }
+            }
+        )
+    }
+    pendingDelete?.let { channel ->
+        ConfirmDialog(
+            title = "Eliminar área",
+            message = "\"${channel.name}\" dejará de aparecer. Los VOC ya registrados se conservan.",
+            confirmLabel = "Eliminar",
+            destructive = true,
+            onConfirm = {
+                onDelete(channel.id)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChannelEditorDialog(
+    existing: ServiceChannel?,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onCreate: (String, String, ChannelIconKey, String, String, String, List<String>) -> Unit,
+    onUpdate: (String, String, String, String, String, List<String>, Boolean) -> Unit
+) {
+    var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
+    var subtitle by remember(existing?.id) { mutableStateOf(existing?.subtitle.orEmpty()) }
+    var managerName by remember(existing?.id) { mutableStateOf(existing?.managerName.orEmpty()) }
+    var managerEmail by remember(existing?.id) { mutableStateOf(existing?.managerEmail.orEmpty()) }
+    var categories by remember(existing?.id) { mutableStateOf(existing?.subCategories?.joinToString("\n").orEmpty()) }
+    var icon by remember(existing?.id) { mutableStateOf(existing?.iconEnum ?: ChannelIconKey.GENERAL) }
+    var accent by remember(existing?.id) { mutableStateOf(existing?.accentHex ?: ACCENT_CHOICES.first()) }
+    var active by remember(existing?.id) { mutableStateOf(existing?.active ?: true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Nueva área" else "Editar área") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(value = name, onValueChange = { name = it; error = null }, label = { Text("Nombre (ej. Seguridad)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = subtitle, onValueChange = { subtitle = it }, label = { Text("Descripción corta") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = managerName, onValueChange = { managerName = it }, label = { Text("Responsable (se muestra al colaborador)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = managerEmail,
+                    onValueChange = { managerEmail = it.trim(); error = null },
+                    label = { Text("Correo de contacto del área") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = categories,
+                    onValueChange = { categories = it; error = null },
+                    label = { Text("Subcategorías (una por línea)") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (existing == null) {
+                    Text("Ícono", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ChannelIconKey.entries.forEach { option ->
+                            FilterChip(
+                                selected = icon == option,
+                                onClick = { icon = option },
+                                label = { Text(option.displayLabel) },
+                                leadingIcon = { Icon(channelIconFor(option), contentDescription = null, modifier = Modifier.size(16.dp)) }
+                            )
+                        }
+                    }
+                    Text("Color", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ACCENT_CHOICES.forEach { hex ->
+                            val color = parseAccentColor(hex, icon)
+                            Surface(
+                                onClick = { accent = hex },
+                                shape = CircleShape,
+                                color = color,
+                                border = if (accent == hex) BorderStroke(3.dp, MaterialTheme.colorScheme.onSurface) else null,
+                                modifier = Modifier.size(32.dp)
+                            ) {}
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Área activa", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = active, onCheckedChange = { active = it })
+                    }
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cats = categories.split("\n", ",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    when (val result = VocValidator.validateChannelInput(name, subtitle, managerName, managerEmail, cats)) {
+                        is ValidationResult.Invalid -> error = result.message
+                        ValidationResult.Valid -> if (existing == null) {
+                            onCreate(name.trim(), subtitle.trim(), icon, accent, managerName.trim(), managerEmail.trim(), cats)
+                        } else {
+                            onUpdate(existing.id, name.trim(), subtitle.trim(), managerName.trim(), managerEmail.trim(), cats, active)
+                        }
+                    }
+                },
+                enabled = !isBusy
+            ) { Text("Guardar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Piezas
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(SemexRadius.Card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CardTitle(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun PersonRow(title: String, subtitle: String, trailing: (@Composable () -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (trailing != null) trailing()
+    }
+}
+ARCHIVO: app/src/main/res/values/strings.xml
+xml
+<resources>
+    <string name="app_name">SEMEX</string>
+    <string name="hub_greeting_subtitle">Dormitorio · Comedor · Transporte · Relaciones laborales</string>
+    <string name="auth_title">SEMEX</string>
+    <string name="auth_subtitle">Envía tus comentarios sobre dormitorio, comedor, transporte y relaciones laborales. El área responsable te responde aquí mismo.</string>
+    <string name="auth_google_button">Entrar con Google</string>
+    <string name="auth_why_google_title">¿Por qué con cuenta de Google?</string>
+    <string name="auth_why_google_body">Así solo tú ves las respuestas a tus VOC, aunque cambies de teléfono. Si eliges enviar de forma anónima, el área responsable no verá tu nombre.</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_inbox">Bandeja</string>
+    <string name="nav_replies">Respuestas</string>
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_settings">Ajustes</string>
+    <string name="action_submit_voc">Enviar VOC</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_save">Guardar</string>
+    <string name="action_sign_out">Cerrar sesión</string>
+</resources>
+ARCHIVO: app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+xml
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+ARCHIVO: app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+xml
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+ARCHIVO: firestore.rules
+javascript
+rules_version = '2';
+
+// =============================================================================
+// SEMEX · Reglas de seguridad de Firestore (v2.0)
+//
+// Roles
+//   - Propietario: daehanwang@gmail.com (fijo en estas reglas; nadie más puede cambiarlo).
+//   - Master adjunto: hasta 3 correos en config/access.masterEmails (solo el propietario los edita).
+//   - Administrador de área: documento admins/{correo} con channelIds y active == true
+//     (lo crean los Masters). Solo ve, responde y analiza sus áreas.
+//   - Colaborador: cualquier cuenta de Google. Envía VOC, califica menús y lee
+//     únicamente las respuestas de SUS propios VOC.
+// =============================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Todo lo que no se permite explícitamente queda bloqueado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------ Identidad
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isSelf(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isOwnerAccount() {
+      return hasVerifiedEmail() && authEmail() == 'daehanwang@gmail.com';
+    }
+
+    function accessPath() {
+      return /databases/$(database)/documents/config/access;
+    }
+
+    function isCoMaster() {
+      return hasVerifiedEmail()
+        && exists(accessPath())
+        && authEmail() in get(accessPath()).data.masterEmails;
+    }
+
+    function isMaster() {
+      return isOwnerAccount() || isCoMaster();
+    }
+
+    function adminPath() {
+      return /databases/$(database)/documents/admins/$(authEmail());
+    }
+
+    function isActiveAreaAdmin() {
+      return hasVerifiedEmail()
+        && exists(adminPath())
+        && get(adminPath()).data.active == true;
+    }
+
+    // Master: todas las áreas. Administrador de área: solo las de su documento admins/{correo}.
+    function managesChannel(channelId) {
+      return isMaster()
+        || (isActiveAreaAdmin() && channelId in get(adminPath()).data.channelIds);
+    }
+
+    // ------------------------------------------------------------------ Utilidades
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5 && email.size() <= 120
+        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isShortText(value, minSize, maxSize) {
+      return value is string && value.size() >= minSize && value.size() <= maxSize;
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function isDayKey(value) {
+      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    // ------------------------------------------------------------------ config/access
+    // Lista de Masters adjuntos. Solo el propietario la escribe.
+    function isValidAccessConfig(d) {
+      return d.keys().hasOnly(['masterEmails', 'updatedBy', 'updatedAt'])
+        && d.masterEmails is list
+        && d.masterEmails.size() <= 3
+        && (d.masterEmails.size() < 1 || isValidEmail(d.masterEmails[0]))
+        && (d.masterEmails.size() < 2 || isValidEmail(d.masterEmails[1]))
+        && (d.masterEmails.size() < 3 || isValidEmail(d.masterEmails[2]))
+        && !('daehanwang@gmail.com' in d.masterEmails)
+        && d.updatedBy == request.auth.uid
+        && d.updatedAt == request.time;
+    }
+
+    match /config/access {
+      allow get: if isMaster();
+      allow create, update: if isOwnerAccount() && isValidAccessConfig(request.resource.data);
+      allow delete: if isOwnerAccount();
+    }
+
+    // ------------------------------------------------------------------ admins/{email}
+    function isValidAdminCore(email, d) {
+      return email == email.lower()
+        && email != 'daehanwang@gmail.com'
+        && d.email == email
+        && isShortText(d.displayName, 1, 60)
+        && d.channelIds is list && d.channelIds.size() >= 1 && d.channelIds.size() <= 20
+        && d.active is bool;
+    }
+
+    match /admins/{email} {
+      // Cada administrador puede leer SOLO su propio documento (así la app sabe qué áreas mostrarle).
+      allow get: if isMaster() || (hasVerifiedEmail() && authEmail() == email);
+      allow list: if isMaster();
+      allow create: if isMaster()
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'channelIds', 'active', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidAdminCore(email, request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isMaster()
+        && changed().hasOnly(['displayName', 'channelIds', 'active', 'updatedAt'])
+        && isValidAdminCore(email, request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isMaster();
+    }
+
+    // ------------------------------------------------------------------ channels (áreas)
+    function isValidChannelFields(d) {
+      return isShortText(d.name, 1, 40)
+        && d.subtitle is string && d.subtitle.size() <= 100
+        && d.managerName is string && d.managerName.size() <= 60
+        && isValidEmail(d.managerEmail) && d.managerEmail == d.managerEmail.lower()
+        && d.subCategories is list && d.subCategories.size() >= 1 && d.subCategories.size() <= 15
+        && d.subCategories[0] is string
+        && d.active is bool;
+    }
+
+    match /channels/{channelId} {
+      allow get: if isSignedIn() && (resource.data.active == true || managesChannel(channelId));
+      allow list: if isSignedIn() && (resource.data.active == true || isMaster());
+      allow create: if isMaster()
+        && request.resource.data.keys().hasOnly(['createdBy', 'code', 'name', 'subtitle', 'iconKey', 'accentHex', 'managerName', 'managerEmail', 'subCategories', 'sortOrder', 'builtIn', 'active', 'createdAt', 'updatedAt'])
+        && isValidChannelFields(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.code is string && request.resource.data.code.matches('^[a-z0-9_]{2,40}$')
+        && request.resource.data.iconKey in ['dormitory', 'cafeteria', 'bus', 'payroll', 'safety', 'facility', 'general']
+        && request.resource.data.accentHex is string && request.resource.data.accentHex.size() >= 7 && request.resource.data.accentHex.size() <= 9
+        && request.resource.data.sortOrder is int && request.resource.data.sortOrder >= 0 && request.resource.data.sortOrder <= 1000
+        && request.resource.data.builtIn is bool
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isMaster()
+        && changed().hasOnly(['name', 'subtitle', 'managerName', 'managerEmail', 'subCategories', 'active', 'updatedAt'])
+        && isValidChannelFields(request.resource.data)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isMaster();
+    }
+
+    // ------------------------------------------------------------------ voc_tickets
+    function isValidNewTicket(d) {
+      return d.keys().hasOnly(['userId', 'channelId', 'channelName', 'subCategory', 'title', 'content', 'locationOrMeta',
+                               'mealType', 'rating', 'urgency', 'status', 'anonymousRequested', 'authorName', 'authorEmail',
+                               'managerName', 'managerEmail', 'emailNotified', 'commentCount', 'hasPhoto', 'createdAt', 'updatedAt'])
+        && d.userId == request.auth.uid
+        && isShortText(d.channelId, 1, 128)
+        && exists(/databases/$(database)/documents/channels/$(d.channelId))
+        && get(/databases/$(database)/documents/channels/$(d.channelId)).data.active == true
+        && isShortText(d.channelName, 1, 40)
+        && isShortText(d.subCategory, 1, 40)
+        && isShortText(d.title, 2, 100)
+        && isShortText(d.content, 5, 2000)
+        && d.locationOrMeta is string && d.locationOrMeta.size() <= 80
+        && d.mealType in ['NONE', 'LUNCH', 'LATE_NIGHT']
+        && d.rating is int && d.rating >= 0 && d.rating <= 5
+        && d.urgency in ['NORMAL', 'HIGH', 'CRITICAL']
+        && d.status == 'SUBMITTED'
+        && d.anonymousRequested is bool
+        // Anónimo de verdad: sin nombre ni correo. Si no es anónimo, el correo debe ser el de la sesión.
+        && (d.anonymousRequested == true
+              ? (d.authorName == 'Anónimo' && d.authorEmail == '')
+              : (isShortText(d.authorName, 1, 80) && d.authorEmail == authEmail()))
+        && d.managerName is string && d.managerName.size() <= 60
+        && isValidEmail(d.managerEmail) && d.managerEmail == d.managerEmail.lower()
+        && d.emailNotified == false
+        && d.commentCount == 0
+        && d.hasPhoto is bool
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    match /voc_tickets/{ticketId} {
+      // El autor ve su VOC; el administrador del área (o un Master) ve los VOC de sus áreas.
+      allow get, list: if isSignedIn()
+        && (resource.data.userId == request.auth.uid || managesChannel(resource.data.channelId));
+
+      allow create: if isSignedIn() && isValidNewTicket(request.resource.data);
+
+      allow update: if isSignedIn() && managesChannel(resource.data.channelId) && (
+        // 1) Cambio de estado. Un VOC resuelto solo lo reabre un Master.
+        (changed().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.status in ['SUBMITTED', 'IN_REVIEW', 'HOLD', 'RESOLVED']
+          && (resource.data.status != 'RESOLVED' || isMaster())
+          && request.resource.data.updatedAt == request.time)
+        // 2) Contador de respuestas (+1 al responder, -1 al borrar una respuesta) y primera respuesta.
+        || (changed().hasOnly(['commentCount', 'updatedAt', 'firstReplyAt'])
+          && (request.resource.data.commentCount == resource.data.commentCount + 1
+              || (request.resource.data.commentCount == resource.data.commentCount - 1 && resource.data.commentCount > 0))
+          && (!('firstReplyAt' in changed())
+              || (request.resource.data.firstReplyAt == request.time && resource.data.get('firstReplyAt', null) == null))
+          && request.resource.data.updatedAt == request.time)
+        // 3) Marcar como reenviado por correo.
+        || (changed().hasOnly(['emailNotified', 'updatedAt'])
+          && request.resource.data.emailNotified == true
+          && request.resource.data.updatedAt == request.time)
+      );
+
+      allow delete: if isMaster();
+
+      function parentTicket() {
+        return get(/databases/$(database)/documents/voc_tickets/$(ticketId)).data;
+      }
+
+      // Respuestas oficiales: SOLO las ve el autor del VOC y el área responsable.
+      match /comments/{commentId} {
+        allow get, list: if isSignedIn()
+          && (parentTicket().userId == request.auth.uid || managesChannel(parentTicket().channelId));
+
+        allow create: if isSignedIn()
+          && managesChannel(parentTicket().channelId)
+          && request.resource.data.keys().hasOnly(['userId', 'ticketId', 'ticketAuthorId', 'channelId', 'authorName', 'authorRole',
+                                                   'content', 'managerEmail', 'emailNotified', 'createdAt'])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.ticketId == ticketId
+          && request.resource.data.ticketAuthorId == parentTicket().userId
+          && request.resource.data.channelId == parentTicket().channelId
+          && isShortText(request.resource.data.authorName, 1, 80)
+          && (request.resource.data.authorRole == 'MANAGER' || (request.resource.data.authorRole == 'MASTER' && isMaster()))
+          && isShortText(request.resource.data.content, 1, 1000)
+          && isValidEmail(request.resource.data.managerEmail)
+          && request.resource.data.emailNotified == false
+          && request.resource.data.createdAt == request.time
+          // Debe ir junto con el +1 del contador del VOC (misma transacción).
+          && getAfter(/databases/$(database)/documents/voc_tickets/$(ticketId)).data.commentCount == parentTicket().commentCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isMaster()
+          || (isSelf(resource.data.userId) && managesChannel(parentTicket().channelId));
+      }
+
+      // Foto del VOC (Base64). Se crea solo junto con el VOC; la ven el autor y el área.
+      match /attachments/{attachmentId} {
+        allow get: if isSignedIn()
+          && (parentTicket().userId == request.auth.uid || managesChannel(parentTicket().channelId));
+        allow list: if isMaster();
+        allow create: if isSignedIn()
+          && attachmentId == 'photo'
+          && !exists(/databases/$(database)/documents/voc_tickets/$(ticketId))
+          && getAfter(/databases/$(database)/documents/voc_tickets/$(ticketId)).data.userId == request.auth.uid
+          && getAfter(/databases/$(database)/documents/voc_tickets/$(ticketId)).data.hasPhoto == true
+          && request.resource.data.keys().hasOnly(['userId', 'mime', 'data', 'width', 'height', 'createdAt'])
+          && request.resource.data.userId == request.auth.uid
+          && request.resource.data.mime == 'image/jpeg'
+          && request.resource.data.data is string && request.resource.data.data.size() <= 900000
+          && request.resource.data.width is int && request.resource.data.height is int
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isMaster();
+      }
+    }
+
+    // ------------------------------------------------------------------ cafeteria_menus
+    function isValidMenuFields(d) {
+      return isDayKey(d.dateLabel)
+        && d.mealType in ['LUNCH', 'LATE_NIGHT']
+        && isShortText(d.mainDish, 1, 80)
+        && d.subMenu1 is string && d.subMenu1.size() <= 80
+        && d.subMenu2 is string && d.subMenu2.size() <= 80
+        && d.sideDishes is string && d.sideDishes.size() <= 250;
+    }
+
+    match /cafeteria_menus/{menuId} {
+      allow get, list: if isSignedIn();
+
+      allow create: if managesChannel('cafeteria')
+        && request.resource.data.keys().hasOnly(['dateLabel', 'mealType', 'mainDish', 'subMenu1', 'subMenu2', 'sideDishes',
+                                                 'updatedAt', 'userId', 'visibility', 'ratingSum', 'ratingCount', 'createdAt'])
+        && isValidMenuFields(request.resource.data)
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.visibility == 'company'
+        && request.resource.data.ratingSum == 0
+        && request.resource.data.ratingCount == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if isSignedIn() && (
+        // Edición del menú (comedor o Master). Las calificaciones no se tocan.
+        (managesChannel('cafeteria')
+          && changed().hasOnly(['dateLabel', 'mealType', 'mainDish', 'subMenu1', 'subMenu2', 'sideDishes', 'updatedAt'])
+          && isValidMenuFields(request.resource.data)
+          && request.resource.data.updatedAt == request.time)
+        // Calificación: +1 en el conteo y +estrellas en la suma, solo junto con la creación
+        // de ratings/{uid} (una calificación por persona y menú).
+        || (changed().hasOnly(['ratingSum', 'ratingCount', 'updatedAt'])
+          && request.resource.data.ratingCount == resource.data.ratingCount + 1
+          && !exists(/databases/$(database)/documents/cafeteria_menus/$(menuId)/ratings/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/cafeteria_menus/$(menuId)/ratings/$(request.auth.uid))
+          && request.resource.data.ratingSum == resource.data.ratingSum
+               + getAfter(/databases/$(database)/documents/cafeteria_menus/$(menuId)/ratings/$(request.auth.uid)).data.stars
+          && request.resource.data.updatedAt == request.time)
+      );
+
+      allow delete: if managesChannel('cafeteria');
+
+      match /ratings/{raterId} {
+        allow get: if isSelf(raterId) || managesChannel('cafeteria');
+        allow list: if managesChannel('cafeteria');
+        allow create: if isSelf(raterId)
+          && request.resource.data.keys().hasOnly(['userId', 'stars', 'createdAt'])
+          && request.resource.data.userId == raterId
+          && request.resource.data.stars is int
+          && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
+          && request.resource.data.createdAt == request.time
+          && getAfter(/databases/$(database)/documents/cafeteria_menus/$(menuId)).data.ratingCount
+               == get(/databases/$(database)/documents/cafeteria_menus/$(menuId)).data.ratingCount + 1;
+        allow update, delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------ system_meta
+    match /system_meta/{docId} {
+      allow get: if isMaster();
+      allow create, update: if isMaster()
+        && request.resource.data.keys().hasOnly(['channelsSeeded', 'updatedBy', 'updatedAt'])
+        && request.resource.data.channelsSeeded is bool
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // ------------------------------------------------------------------ preferencias personales
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isSelf(userId) && settingId == 'workspace';
+      allow create: if isSelf(userId) && settingId == 'workspace'
+        && request.resource.data.keys().hasOnly(['userId', 'autoOpenEmailOnSubmit', 'defaultAnonymous', 'updatedAt'])
+        && request.resource.data.userId == userId
+        && request.resource.data.autoOpenEmailOnSubmit is bool
+        && request.resource.data.defaultAnonymous is bool
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isSelf(userId) && settingId == 'workspace'
+        && changed().hasOnly(['defaultAnonymous', 'autoOpenEmailOnSubmit', 'updatedAt'])
+        && request.resource.data.defaultAnonymous is bool
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isSelf(userId);
+    }
+
+    // ------------------------------------------------------------------ aviso de actualización
+    match /app_releases/{releaseId} {
+      allow get: if isSignedIn() && releaseId == 'latest';
+      allow create, update: if isMaster() && releaseId == 'latest'
+        && request.resource.data.keys().hasOnly(['latestVersionCode', 'latestVersionName', 'downloadUrl', 'releaseNotes', 'forceUpdate', 'updatedBy', 'updatedAt'])
+        && request.resource.data.latestVersionCode is int
+        && request.resource.data.latestVersionCode >= 1 && request.resource.data.latestVersionCode <= 100000
+        && isShortText(request.resource.data.latestVersionName, 1, 30)
+        && request.resource.data.downloadUrl is string
+        && request.resource.data.downloadUrl.matches('^https://.{3,490}$')
+        && request.resource.data.releaseNotes is string && request.resource.data.releaseNotes.size() <= 500
+        && request.resource.data.forceUpdate is bool
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isMaster() && releaseId == 'latest';
+    }
+  }
+}

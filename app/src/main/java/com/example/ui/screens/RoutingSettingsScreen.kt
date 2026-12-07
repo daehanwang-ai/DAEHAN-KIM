@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.AccessPolicy
 import com.example.data.AccessProfile
@@ -374,9 +377,10 @@ fun RoutingSettingsScreen(
                         if (accessProfile.isOwner) {
                             OutlinedTextField(
                                 value = newCoMasterEmail,
-                                onValueChange = { newCoMasterEmail = it.take(120); coMasterError = null },
+                                onValueChange = { newCoMasterEmail = it.trim().take(120); coMasterError = null },
                                 label = { Text("Correo de Google del Master adjunto") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("comaster_email_input")
@@ -815,15 +819,16 @@ private fun AreaAdminEditorDialog(
         title = { Text(if (existing == null) "Agregar administrador de área" else "Editar administrador de área") },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
                     value = email,
-                    onValueChange = { if (existing == null) { email = it.take(120); errorText = null } },
+                    onValueChange = { if (existing == null) { email = it.trim().take(120); errorText = null } },
                     enabled = existing == null,
                     label = { Text("Correo de Google *") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("area_admin_email_input")
@@ -919,7 +924,7 @@ private fun ChannelEditorDialog(
         title = { Text(if (existing == null) "Nueva área" else "Editar área") },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
@@ -945,9 +950,10 @@ private fun ChannelEditorDialog(
                 )
                 OutlinedTextField(
                     value = managerEmail,
-                    onValueChange = { managerEmail = it.take(120); errorText = null },
+                    onValueChange = { managerEmail = it.trim().take(120); errorText = null },
                     label = { Text("Correo de contacto (solo reenvío opcional) *") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(

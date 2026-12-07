@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TableChart
@@ -38,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -85,6 +87,7 @@ import com.example.data.VocCsvExporter
 import com.example.data.VocStatus
 import com.example.data.VocTicket
 import com.example.ui.UiState
+import com.example.ui.components.EmptyStatePanel
 import com.example.ui.theme.ChartBlue
 import com.example.ui.theme.ChartOrange
 import com.example.ui.theme.CobaltPrimary
@@ -230,6 +233,25 @@ fun AnalyticsBackupScreen(
             }
         }
 
+        if (ticketsState is UiState.Loading) {
+            item(key = "dash_loading") {
+                Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            return@LazyColumn
+        }
+        if (ticketsState is UiState.Error) {
+            item(key = "dash_error") {
+                EmptyStatePanel(
+                    icon = Icons.Filled.PriorityHigh,
+                    title = "No se pudo cargar el dashboard",
+                    subtitle = ticketsState.message
+                )
+            }
+            return@LazyColumn
+        }
+
         // KPI Grid
         item(key = "dash_kpis") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -305,12 +327,15 @@ fun AnalyticsBackupScreen(
             VocVolumeChartCard(title = chartTitle, buckets = summary.timelinePoints)
         }
 
-        // Chart b) Calificación promedio (1-5)
-        item(key = "chart_ratings") {
-            RatingDualLineChartCard(
-                points = summary.ratingTimeline,
-                showMenuLine = showCafeteriaBlocks
-            )
+        // Chart b) Calificación promedio (1-5) — solo si aplica (Comedor o VOC con calificación)
+        val showRatingChart = showCafeteriaBlocks || summary.ratingTimeline.any { it.vocAverageRating != null }
+        if (showRatingChart) {
+            item(key = "chart_ratings") {
+                RatingDualLineChartCard(
+                    points = summary.ratingTimeline,
+                    showMenuLine = showCafeteriaBlocks
+                )
+            }
         }
 
         // Chart c) Heat matrix

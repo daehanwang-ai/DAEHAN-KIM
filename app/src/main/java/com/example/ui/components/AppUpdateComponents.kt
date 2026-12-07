@@ -330,7 +330,7 @@ private fun PublishAppReleaseDialog(
             (existing?.latestVersionCode ?: (BuildConfig.VERSION_CODE + 1L)).toString()
         )
     }
-    var versionName by remember { mutableStateOf(existing?.latestVersionName ?: "1.1") }
+    var versionName by remember { mutableStateOf(existing?.latestVersionName ?: "2.1") }
     var downloadUrl by remember { mutableStateOf(existing?.downloadUrl ?: "") }
     var releaseNotes by remember { mutableStateOf(existing?.releaseNotes ?: "") }
     var forceUpdate by remember { mutableStateOf(existing?.forceUpdate ?: false) }
@@ -357,7 +357,7 @@ private fun PublishAppReleaseDialog(
                     OutlinedTextField(
                         value = versionName,
                         onValueChange = { versionName = it.take(30); errorText = null },
-                        label = { Text("Versión (ej. 1.1)") },
+                        label = { Text("Versión (ej. 2.1)") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
