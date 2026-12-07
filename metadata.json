@@ -1,0 +1,6 @@
+{
+  "name": "SEMEX",
+  "description": "Portal VOC corporativo de SEMEX para Dormitorio, Comedor, Transporte de personal y Relaciones laborales y nómina.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

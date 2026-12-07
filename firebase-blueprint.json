@@ -1,0 +1,155 @@
+{
+  "entities": {
+    "AccessConfig": {
+      "title": "AccessConfig",
+      "description": "Co-master email list (max 3), writable only by fixed Owner account daehanwang@gmail.com.",
+      "type": "object",
+      "properties": {
+        "masterEmails": { "type": "array", "items": { "type": "string" } },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["masterEmails", "updatedBy", "updatedAt"]
+    },
+    "AreaAdmin": {
+      "title": "AreaAdmin",
+      "description": "Per-area administrator assignment stored at admins/{lowercaseEmail}.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "channelIds": { "type": "array", "items": { "type": "string" } },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "channelIds", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ServiceChannel": {
+      "title": "ServiceChannel",
+      "description": "Service area (dormitory, cafeteria, commuter_bus, labor_payroll, and custom areas).",
+      "type": "object",
+      "properties": {
+        "createdBy": { "type": "string" },
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "iconKey": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "managerName": { "type": "string" },
+        "managerEmail": { "type": "string" },
+        "subCategories": { "type": "array", "items": { "type": "string" } },
+        "sortOrder": { "type": "integer" },
+        "builtIn": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["createdBy", "code", "name", "managerEmail", "subCategories", "sortOrder", "builtIn", "active", "createdAt", "updatedAt"]
+    },
+    "VocTicket": {
+      "title": "VocTicket",
+      "description": "Employee VOC submission with true anonymity, optional photo attachment flag, and first-reply tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "channelId": { "type": "string" },
+        "channelName": { "type": "string" },
+        "subCategory": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "locationOrMeta": { "type": "string" },
+        "mealType": { "type": "string" },
+        "rating": { "type": "integer" },
+        "urgency": { "type": "string" },
+        "status": { "type": "string" },
+        "anonymousRequested": { "type": "boolean" },
+        "authorName": { "type": "string" },
+        "authorEmail": { "type": "string" },
+        "managerName": { "type": "string" },
+        "managerEmail": { "type": "string" },
+        "emailNotified": { "type": "boolean" },
+        "commentCount": { "type": "integer" },
+        "hasPhoto": { "type": "boolean" },
+        "firstReplyAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "channelId", "channelName", "subCategory", "title", "content", "mealType", "rating", "urgency", "status", "anonymousRequested", "authorName", "authorEmail", "managerEmail", "emailNotified", "commentCount", "hasPhoto", "createdAt", "updatedAt"]
+    },
+    "VocComment": {
+      "title": "VocComment",
+      "description": "Official reply created by a Master or Area Admin inside a transaction incrementing ticket.commentCount.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ticketId": { "type": "string" },
+        "ticketAuthorId": { "type": "string" },
+        "channelId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string" },
+        "content": { "type": "string" },
+        "managerEmail": { "type": "string" },
+        "emailNotified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ticketId", "ticketAuthorId", "channelId", "authorName", "authorRole", "content", "managerEmail", "emailNotified", "createdAt"]
+    },
+    "VocPhotoAttachment": {
+      "title": "VocPhotoAttachment",
+      "description": "Compressed JPEG photo (Base64 <= 880k) stored at voc_tickets/{ticketId}/attachments/photo.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mime": { "type": "string" },
+        "data": { "type": "string" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "mime", "data", "width", "height", "createdAt"]
+    },
+    "CafeteriaMenu": {
+      "title": "CafeteriaMenu",
+      "description": "Daily cafeteria menu for LUNCH (Comida) or LATE_NIGHT (Turno nocturno) with Main Dish + 2 Sub-Menus.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "visibility": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "mealType": { "type": "string" },
+        "mainDish": { "type": "string" },
+        "subMenu1": { "type": "string" },
+        "subMenu2": { "type": "string" },
+        "sideDishes": { "type": "string" },
+        "ratingSum": { "type": "integer" },
+        "ratingCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "visibility", "dateLabel", "mealType", "mainDish", "ratingSum", "ratingCount", "createdAt", "updatedAt"]
+    },
+    "MenuRating": {
+      "title": "MenuRating",
+      "description": "Per-user once-only menu rating at cafeteria_menus/{menuId}/ratings/{uid}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "stars": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "stars", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/config/access": { "schema": { "$ref": "#/entities/AccessConfig" } },
+    "/admins/{email}": { "schema": { "$ref": "#/entities/AreaAdmin" } },
+    "/channels/{channelId}": { "schema": { "$ref": "#/entities/ServiceChannel" } },
+    "/voc_tickets/{ticketId}": { "schema": { "$ref": "#/entities/VocTicket" } },
+    "/voc_tickets/{ticketId}/comments/{commentId}": { "schema": { "$ref": "#/entities/VocComment" } },
+    "/voc_tickets/{ticketId}/attachments/photo": { "schema": { "$ref": "#/entities/VocPhotoAttachment" } },
+    "/cafeteria_menus/{menuId}": { "schema": { "$ref": "#/entities/CafeteriaMenu" } },
+    "/cafeteria_menus/{menuId}/ratings/{raterId}": { "schema": { "$ref": "#/entities/MenuRating" } }
+  }
+}

@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">SEMEX</string>
+    <string name="auth_title">SEMEX</string>
+    <string name="auth_subtitle">Envía tus comentarios sobre dormitorio, comedor, transporte y relaciones laborales. El área responsable te responde aquí mismo.</string>
+    <string name="auth_google_button">Entrar con Google</string>
+    <string name="auth_why_google_title">Acceso seguro con cuenta de Google</string>
+    <string name="auth_why_google_body">Tu cuenta verifica quién recibe las respuestas de tus VOC. Si eliges enviar como anónimo, tu nombre y correo nunca se guardan.</string>
+</resources>
