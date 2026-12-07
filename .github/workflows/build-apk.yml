@@ -24,6 +24,20 @@ jobs:
             yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
+      - name: Restore google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON."
+          elif [ -f app/google-services.json ]; then
+            echo "Using app/google-services.json from repository."
+          else
+            echo "::error::app/google-services.json is missing. Upload google-services.json to app/ or add GitHub Secret GOOGLE_SERVICES_JSON."
+            exit 1
+          fi
+
       - name: Prepare debug signing keystore
         env:
           KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
@@ -35,7 +49,6 @@ jobs:
             tr -d '\n\r ' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Restored debug.keystore from debug.keystore.base64."
           else
-            echo "::warning::debug.keystore.base64 not found; generating temporary debug.keystore. Add GitHub Secret DEBUG_KEYSTORE_BASE64 for Firebase Google Sign-In."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -46,6 +59,10 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | awk '{print $2}')
+          echo "### SEMEX APK Signing SHA-1" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$SHA1\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "Google 로그인 오류가 나면 위 SHA-1 값을 Firebase 콘솔 > 프로젝트 설정 > Android 앱 > 디지털 지문 추가에 등록하세요." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
