@@ -31,8 +31,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +69,7 @@ import com.example.ui.screens.VocComposerScreen
 import com.example.ui.screens.VocDetailScreen
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
@@ -96,46 +99,56 @@ fun SemexApp() {
     val auth = remember { Firebase.auth }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
 
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+
     if (currentUser == null) {
         AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
     } else {
         val user = currentUser!!
-        val context = LocalContext.current
-        val scope = rememberCoroutineScope()
-        val credentialManager = remember(context) { CredentialManager.create(context) }
+        key(user.uid) {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            val credentialManager = remember(context) { CredentialManager.create(context) }
 
-        val vm: VocViewModel = viewModel(
-            key = "semex_vm_${user.uid}",
-            factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                    val firestoreDb = FirebaseFirestore.getInstance(
-                        FirebaseApp.getInstance(),
-                        context.getString(R.string.firestore_database_id)
-                    )
-                    return VocViewModel(
-                        repository = FirestoreVocRepository(db = firestoreDb),
-                        currentUserId = user.uid,
-                        currentUserName = user.displayName.orEmpty().ifBlank {
-                            user.email?.substringBefore("@") ?: "Colaborador"
-                        },
-                        currentUserEmail = user.email.orEmpty(),
-                        replySeenStore = SharedPrefsReplySeenStore(context, user.uid)
-                    ) as T
+            val vm: VocViewModel = viewModel(
+                key = "semex_vm_${user.uid}",
+                factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                        val firestoreDb = FirebaseFirestore.getInstance(
+                            FirebaseApp.getInstance(),
+                            context.getString(R.string.firestore_database_id)
+                        )
+                        return VocViewModel(
+                            repository = FirestoreVocRepository(db = firestoreDb),
+                            currentUserId = user.uid,
+                            currentUserName = user.displayName.orEmpty().ifBlank {
+                                user.email?.substringBefore("@") ?: "Colaborador"
+                            },
+                            currentUserEmail = user.email.orEmpty(),
+                            replySeenStore = SharedPrefsReplySeenStore(context, user.uid)
+                        ) as T
+                    }
                 }
-            }
-        )
+            )
 
-        SemexAuthenticatedShell(
-            viewModel = vm,
-            onSignOut = {
-                scope.launch {
-                    runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
-                    auth.signOut()
-                    currentUser = null
+            SemexAuthenticatedShell(
+                viewModel = vm,
+                onSignOut = {
+                    scope.launch {
+                        runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+                        auth.signOut()
+                        currentUser = null
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 }
 

@@ -60,9 +60,12 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | awk '{print $2}')
-          echo "### SEMEX APK Signing SHA-1" >> "$GITHUB_STEP_SUMMARY"
-          echo "\`$SHA1\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "Google 로그인 오류가 나면 위 SHA-1 값을 Firebase 콘솔 > 프로젝트 설정 > Android 앱 > 디지털 지문 추가에 등록하세요." >> "$GITHUB_STEP_SUMMARY"
+          SHA256=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA256:" | awk '{print $2}')
+          echo "### SEMEX APK Signing Fingerprints" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **SHA-1**: \`$SHA1\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **SHA-256**: \`$SHA256\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Google 로그인을 허용하려면 위 SHA-1(과 SHA-256)을 [Firebase 콘솔 > 프로젝트 설정 > Android 앱 > 디지털 지문 추가](https://console.firebase.google.com/project/gen-lang-client-0968735728/settings/general)에 등록하세요." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
