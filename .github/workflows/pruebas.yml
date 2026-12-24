@@ -46,18 +46,15 @@ jobs:
       - name: Resumen de pruebas
         if: always()
         run: python3 .github/scripts/resumen-pruebas.py
-      - name: Capturas (temporal)
-        if: always()
-        run: |
-          sudo apt-get install -y -qq webp >/dev/null 2>&1 || true
-          for f in app/build/pantallas/*.png; do
-            cwebp -quiet -q 55 -resize 420 0 "$f" -o /tmp/x.webp && echo "IMG $(basename $f .png) $(base64 -w0 /tmp/x.webp)"
-          done
       - name: Compilar versión de distribución (llave de prueba, no se publica)
         env:
-          STORE_PASSWORD: solo-pruebas
-          KEY_PASSWORD: solo-pruebas
+          SEMEX_VERSION_CODE: 999
         run: gradle :app:assembleRelease --no-daemon --console=plain
+      - name: Comprobar firma y versión del APK
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/*/ | tail -1)
+          "$tools/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "CN=SEMEX"
+          "$tools/aapt2" dump badging app/build/outputs/apk/release/app-release.apk | grep "versionCode='999' versionName='3.0.999'"
 
   web:
     name: Versión web (navegador y emuladores)
@@ -76,6 +73,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
         working-directory: tests
       - run: npm run web:logica
+        working-directory: tests
+      - run: npm run despliegue
         working-directory: tests
       - run: npm run web:navegador
         working-directory: tests

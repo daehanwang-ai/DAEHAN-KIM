@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.bluefactoryvoc.kvrnxd"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "3.0"
+    // GitHub Actions numera cada APK (build-apk.yml); en AI Studio se usa la versión base
+    val releaseCode = System.getenv("SEMEX_VERSION_CODE")
+    versionCode = releaseCode?.toInt() ?: 3
+    versionName = if (releaseCode == null) "3.0" else "3.0.$releaseCode"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

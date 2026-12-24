@@ -5,11 +5,6 @@
       "rules": "firestore.rules"
     }
   ],
-  "auth": {
-    "providers": {
-      "emailPassword": true
-    }
-  },
   "functions": [
     {
       "source": "functions",
@@ -19,6 +14,7 @@
     }
   ],
   "hosting": {
+    "site": "gen-lang-client-0968735728",
     "public": "web",
     "ignore": ["**/.*", "**/node_modules/**"],
     "headers": [

@@ -5,7 +5,8 @@
   "scripts": {
     "reglas": "cd .. && NODE_PATH=tests/node_modules tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-semex \"node --test firestore.test.js\"",
     "web:logica": "node --test \"web/*.test.js\"",
-    "web:navegador": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore,hosting --project demo-semex \"node --test tests/web/navegador.e2e.js\""
+    "web:navegador": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore,hosting --project demo-semex \"node --test tests/web/navegador.e2e.js\"",
+    "despliegue": "node --test \"deploy/*.test.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
