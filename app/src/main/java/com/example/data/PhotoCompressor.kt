@@ -3,6 +3,8 @@ package com.example.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
@@ -20,9 +22,15 @@ data class CompressedPhoto(
 
 object PhotoCompressor {
     const val MAX_DIMENSION_PX = 1280
+    /** Menús y carteles: más resolución para que el texto se lea al ampliar. */
+    const val MAX_POST_DIMENSION_PX = 1920
     const val MAX_BASE64_LENGTH = 880_000
 
-    fun compressFromUri(context: Context, uri: Uri): Result<CompressedPhoto> {
+    fun compressFromUri(
+        context: Context,
+        uri: Uri,
+        maxDimensionPx: Int = MAX_DIMENSION_PX
+    ): Result<CompressedPhoto> {
         return try {
             val resolver = context.contentResolver
 
@@ -36,9 +44,9 @@ object PhotoCompressor {
                 return Result.failure(IllegalArgumentException("Formato de imagen no válido."))
             }
 
-            // 2. Compute subsampling factor to stay close to MAX_DIMENSION_PX
+            // 2. Compute subsampling factor to stay close to maxDimensionPx
             var sampleSize = 1
-            while (max(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > MAX_DIMENSION_PX * 2) {
+            while (max(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > maxDimensionPx * 2) {
                 sampleSize *= 2
             }
 
@@ -58,8 +66,8 @@ object PhotoCompressor {
                 decoded
             }
 
-            // 4. Scale down to exact MAX_DIMENSION_PX if larger
-            val scaled = scaleDownIfNeeded(rotated, MAX_DIMENSION_PX)
+            // 4. Scale down to exact maxDimensionPx if larger
+            val scaled = flattenOnWhite(scaleDownIfNeeded(rotated, maxDimensionPx))
             if (scaled != rotated) rotated.recycle()
 
             // 5. Compress JPEG from quality 80 down to 40 until Base64 <= MAX_BASE64_LENGTH
@@ -131,6 +139,17 @@ object PhotoCompressor {
                 }
             } ?: 0f
         }.getOrDefault(0f)
+    }
+
+    /** JPEG no admite transparencia: un PNG transparente saldría con fondo negro. */
+    private fun flattenOnWhite(bitmap: Bitmap): Bitmap {
+        if (!bitmap.hasAlpha()) return bitmap
+        val opaque = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+        Canvas(opaque).apply {
+            drawColor(Color.WHITE)
+            drawBitmap(bitmap, 0f, 0f, null)
+        }
+        return opaque
     }
 
     private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {

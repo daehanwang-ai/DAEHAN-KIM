@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AccessProfile
+import com.example.data.AreaPost
 import com.example.data.CafeteriaMenu
 import com.example.data.DefaultChannels
 import com.example.data.MealType
@@ -69,9 +70,11 @@ import com.example.data.VocAnalyticsEngine
 import com.example.data.VocTicket
 import com.example.data.VocUrgency
 import com.example.data.VocValidator
+import com.example.ui.PostImage
 import com.example.ui.UiState
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.MenuRatingControl
+import com.example.ui.components.areaPostsSection
 import com.example.ui.components.parseAccentColor
 import com.example.ui.theme.SemexRadius
 import java.text.SimpleDateFormat
@@ -86,6 +89,8 @@ fun CafeteriaScreen(
     ticketsState: UiState<List<VocTicket>>,
     menusState: UiState<List<CafeteriaMenu>>,
     myMenuRatings: Map<String, Int>,
+    posts: List<AreaPost>,
+    postImages: Map<String, PostImage>,
     isBusy: Boolean,
     onBack: () -> Unit,
     onOpenNewCafeteriaVoc: () -> Unit,
@@ -93,7 +98,8 @@ fun CafeteriaScreen(
     onRateMenu: (CafeteriaMenu, Int) -> Unit,
     onAddMenu: (dateLabel: String, mealType: MealType, mainDish: String, subMenu1: String, subMenu2: String, sideDishes: String) -> Unit,
     onUpdateMenu: (menuId: String, dateLabel: String, mealType: MealType, mainDish: String, subMenu1: String, subMenu2: String, sideDishes: String) -> Unit,
-    onDeleteMenu: (String) -> Unit
+    onDeleteMenu: (String) -> Unit,
+    postActions: AreaPostActions
 ) {
     BackHandler { onBack() }
 
@@ -103,11 +109,6 @@ fun CafeteriaScreen(
     val cafeteriaTickets = remember(ticketsState) {
         (ticketsState as? UiState.Success)?.data.orEmpty()
             .filter { it.channelId == DefaultChannels.CODE_CAFETERIA }
-    }
-    val pendingCount = remember(cafeteriaTickets) { cafeteriaTickets.count { it.isOpen } }
-    val unansweredCount = remember(cafeteriaTickets) { cafeteriaTickets.count { it.isUnanswered } }
-    val criticalCount = remember(cafeteriaTickets) {
-        cafeteriaTickets.count { it.isOpen && it.urgencyEnum == VocUrgency.CRITICAL }
     }
 
     val todayKey = remember { VocAnalyticsEngine.formatDayKey(System.currentTimeMillis()) }
@@ -121,6 +122,7 @@ fun CafeteriaScreen(
         }
     }
 
+    val postDialogs = rememberAreaPostDialogs()
     var editorDialogMenu by remember { mutableStateOf<CafeteriaMenu?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var deleteConfirmMenu by remember { mutableStateOf<CafeteriaMenu?>(null) }
@@ -209,44 +211,7 @@ fun CafeteriaScreen(
             // "Área a tu cargo" card for Master or Comedor admin
             if (canManageCafeteria) {
                 item(key = "cafeteria_managed_card") {
-                    Card(
-                        shape = RoundedCornerShape(SemexRadius.Card),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "Área a tu cargo",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                SmallCountPill("Pendientes", pendingCount, Modifier.weight(1f))
-                                SmallCountPill("Sin responder", unansweredCount, Modifier.weight(1f))
-                                SmallCountPill("Críticos", criticalCount, Modifier.weight(1f))
-                            }
-                            OutlinedButton(
-                                onClick = onOpenAreaInBandeja,
-                                shape = RoundedCornerShape(SemexRadius.Control),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("cafeteria_open_bandeja_button")
-                            ) {
-                                Icon(Icons.Filled.Inbox, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Ver VOC de esta área en la bandeja")
-                            }
-                        }
-                    }
+                    ManagedAreaCard(tickets = cafeteriaTickets, onOpenInBandeja = onOpenAreaInBandeja)
                 }
             }
 
@@ -264,6 +229,21 @@ fun CafeteriaScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Enviar VOC del comedor", style = MaterialTheme.typography.labelLarge)
                 }
+            }
+
+            // Menú en imagen, avisos y documentos del comedor
+            if (posts.isNotEmpty() || canManageCafeteria) {
+                areaPostsSection(
+                    posts = posts,
+                    postImages = postImages,
+                    canManage = canManageCafeteria,
+                    emptyText = "Publica aquí el menú de la semana en imagen (JPG) o un enlace a PDF.",
+                    onPublish = postDialogs::startPublishing,
+                    onRequestImage = postActions.onRequestImage,
+                    onOpenImage = postDialogs::openImage,
+                    onOpenLink = postActions.onOpenLink,
+                    onDelete = postDialogs::askDelete
+                )
             }
 
             // Section "Menú" + "Agregar" button for managers
@@ -358,6 +338,8 @@ fun CafeteriaScreen(
         }
     }
 
+    AreaPostDialogs(postDialogs, channel, postImages, isBusy, postActions)
+
     if (showCreateDialog && canManageCafeteria) {
         MenuEditorDialog(
             existing = null,
@@ -404,6 +386,49 @@ fun CafeteriaScreen(
                 }
             }
         )
+    }
+}
+
+/** Pendientes del área y acceso a su bandeja; solo para quien la administra. */
+@Composable
+internal fun ManagedAreaCard(tickets: List<VocTicket>, onOpenInBandeja: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(SemexRadius.Card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Área a tu cargo",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                SmallCountPill("Pendientes", tickets.count { it.isOpen }, Modifier.weight(1f))
+                SmallCountPill("Sin responder", tickets.count { it.isUnanswered }, Modifier.weight(1f))
+                SmallCountPill("Críticos", tickets.count { it.isOpen && it.urgencyEnum == VocUrgency.CRITICAL }, Modifier.weight(1f))
+            }
+            OutlinedButton(
+                onClick = onOpenInBandeja,
+                shape = RoundedCornerShape(SemexRadius.Control),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_area_bandeja_button")
+            ) {
+                Icon(Icons.Filled.Inbox, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Ver VOC de esta área en la bandeja")
+            }
+        }
     }
 }
 

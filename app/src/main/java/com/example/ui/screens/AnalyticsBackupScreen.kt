@@ -76,6 +76,7 @@ import com.example.data.AreaSummaryRow
 import com.example.data.CafeteriaMenu
 import com.example.data.DefaultChannels
 import com.example.data.HeatMatrixData
+import com.example.data.NoticeGroup
 import com.example.data.PurgeMode
 import com.example.data.RatingTimelinePoint
 import com.example.data.ServiceChannel
@@ -88,6 +89,8 @@ import com.example.data.VocStatus
 import com.example.data.VocTicket
 import com.example.ui.UiState
 import com.example.ui.components.EmptyStatePanel
+import com.example.ui.components.NoticeEditorDialog
+import com.example.ui.components.NoticesCard
 import com.example.ui.theme.ChartBlue
 import com.example.ui.theme.ChartOrange
 import com.example.ui.theme.CobaltPrimary
@@ -105,7 +108,20 @@ fun AnalyticsBackupScreen(
     managedChannels: List<ServiceChannel>,
     ticketsState: UiState<List<VocTicket>>,
     menusState: UiState<List<CafeteriaMenu>>,
+    noticesState: UiState<List<NoticeGroup>>,
+    unseenNoticeIds: Set<String>,
     isBusy: Boolean,
+    onNoticesSeen: () -> Unit,
+    onSendNotice: (
+        channels: List<ServiceChannel>,
+        title: String,
+        body: String,
+        linkUrl: String,
+        onError: (String) -> Unit,
+        onSuccess: () -> Unit
+    ) -> Unit,
+    onDeleteNotice: (NoticeGroup) -> Unit,
+    onOpenLink: (String) -> Unit,
     onPurgeTickets: (PurgeMode) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -178,6 +194,7 @@ fun AnalyticsBackupScreen(
     }
 
     var pendingPurgeMode by remember { mutableStateOf<PurgeMode?>(null) }
+    var showNoticeEditor by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -230,6 +247,26 @@ fun AnalyticsBackupScreen(
                         )
                     }
                 }
+            }
+        }
+
+        item(key = "dash_notices") {
+            if (noticesState is UiState.Error) {
+                Text(
+                    text = "No se pudieron cargar los avisos. ${noticesState.message}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                NoticesCard(
+                    notices = (noticesState as? UiState.Success)?.data.orEmpty(),
+                    isMaster = accessProfile.isMaster,
+                    unseenIds = unseenNoticeIds,
+                    onSeen = onNoticesSeen,
+                    onCreate = { showNoticeEditor = true },
+                    onOpenLink = onOpenLink,
+                    onDelete = onDeleteNotice
+                )
             }
         }
 
@@ -558,6 +595,17 @@ fun AnalyticsBackupScreen(
         }
 
         item { Spacer(Modifier.height(20.dp)) }
+    }
+
+    if (showNoticeEditor) {
+        NoticeEditorDialog(
+            channels = managedChannels.filter { it.active },
+            isBusy = isBusy,
+            onDismiss = { showNoticeEditor = false },
+            onSend = { channels, title, body, linkUrl, onError ->
+                onSendNotice(channels, title, body, linkUrl, onError) { showNoticeEditor = false }
+            }
+        )
     }
 
     if (pendingPurgeMode != null) {

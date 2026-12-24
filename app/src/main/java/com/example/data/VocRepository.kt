@@ -11,12 +11,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Date
 
-interface VocRepository {
+interface VocRepository : AreaContentRepository, EmployeeAccessRepository {
     fun observeAccessConfig(userId: String): Flow<AccessConfig>
     fun observeMyAreaAdmin(userId: String, userEmail: String): Flow<AreaAdmin?>
     fun observeAllAreaAdmins(userId: String, isMaster: Boolean): Flow<List<AreaAdmin>>
@@ -54,13 +56,14 @@ interface VocRepository {
     fun observeComments(userId: String, profile: AccessProfile, ticket: VocTicket): Flow<List<VocComment>>
     suspend fun loadTicketPhoto(userId: String, ticketId: String): Result<VocPhotoAttachment?>
 
+    fun observeDailyVocLimit(userId: String): Flow<DailyVocLimit>
     suspend fun submitVocTicket(
         userId: String,
         userName: String,
         userEmail: String,
         ticket: VocTicket,
         compressedPhoto: CompressedPhoto?
-    ): Result<VocTicket>
+    ): Result<VocSubmission>
 
     suspend fun updateVocStatus(
         userId: String,
@@ -94,7 +97,7 @@ interface VocRepository {
         commentId: String
     ): Result<Unit>
 
-    fun observeCafeteriaMenus(userId: String, minDateLabel: String, maxDateLabel: String): Flow<List<CafeteriaMenu>>
+    fun observeCafeteriaMenus(userId: String, minDateLabel: String, maxDateLabel: String, live: Boolean): Flow<List<CafeteriaMenu>>
     suspend fun addCafeteriaMenu(userId: String, canManageMenus: Boolean, menu: CafeteriaMenu): Result<String>
     suspend fun updateCafeteriaMenu(userId: String, canManageMenus: Boolean, menu: CafeteriaMenu): Result<Unit>
     suspend fun deleteCafeteriaMenu(userId: String, canManageMenus: Boolean, menuId: String): Result<Unit>
@@ -119,7 +122,9 @@ interface VocRepository {
 
 class FirestoreVocRepository(
     private val db: FirebaseFirestore
-) : VocRepository {
+) : VocRepository,
+    AreaContentRepository by FirestoreAreaContentRepository(db),
+    EmployeeAccessRepository by FirestoreEmployeeAccessRepository(db) {
 
     private val accessConfigRef get() = db.collection("config").document("access")
     private val adminsCollection get() = db.collection("admins")
@@ -128,6 +133,8 @@ class FirestoreVocRepository(
     private val menusCollection get() = db.collection("cafeteria_menus")
     private val systemMetaCollection get() = db.collection("system_meta")
     private val appReleasesCollection get() = db.collection("app_releases")
+
+    private fun vocLimitDoc(userId: String) = db.collection("voc_limits").document(userId)
 
     private fun settingsDoc(userId: String) =
         db.collection("users").document(userId).collection("settings").document("workspace")
@@ -616,13 +623,22 @@ class FirestoreVocRepository(
         }
     }
 
+    override fun observeDailyVocLimit(userId: String): Flow<DailyVocLimit> {
+        if (userId.isBlank()) return flowOf(DailyVocLimit())
+        return vocLimitDoc(userId).snapshots().map { snap ->
+            // ESTIMATE: un VOC guardado sin conexión también cuenta desde ese momento
+            snap.toObject(DailyVocLimit::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: DailyVocLimit()
+        }
+    }
+
     override suspend fun submitVocTicket(
         userId: String,
         userName: String,
         userEmail: String,
         ticket: VocTicket,
         compressedPhoto: CompressedPhoto?
-    ): Result<VocTicket> {
+    ): Result<VocSubmission> {
         return try {
             requireUserId(userId)
             val normalizedManagerEmail = ticket.managerEmail.trim().lowercase()
@@ -672,9 +688,18 @@ class FirestoreVocRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
 
+            // El VOC y su registro de límite diario van en el mismo lote (lo exige firestore.rules)
+            val batch = db.batch()
+            batch.set(docRef, ticketPayload)
+            batch.set(
+                vocLimitDoc(userId),
+                mapOf(
+                    "userId" to userId,
+                    "lastTicketId" to docRef.id,
+                    "lastVocAt" to FieldValue.serverTimestamp()
+                )
+            )
             if (compressedPhoto != null) {
-                val batch = db.batch()
-                batch.set(docRef, ticketPayload)
                 val photoRef = docRef.collection("attachments").document("photo")
                 batch.set(
                     photoRef,
@@ -687,25 +712,30 @@ class FirestoreVocRepository(
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
-                batch.commit().await()
-            } else {
-                docRef.set(ticketPayload).await()
             }
+            // Sin internet, Firestore guarda el lote en el teléfono y lo envía solo al reconectar
+            val confirmed = withTimeoutOrNull(SUBMIT_CONFIRM_TIMEOUT_MS) {
+                batch.commit().await()
+                true
+            } ?: false
 
             Result.success(
-                ticket.copy(
-                    id = docRef.id,
-                    userId = userId,
-                    mealType = finalMeal,
-                    authorName = finalAuthorName,
-                    authorEmail = finalAuthorEmail,
-                    managerEmail = normalizedManagerEmail,
-                    status = VocStatus.SUBMITTED.code,
-                    emailNotified = false,
-                    commentCount = 0L,
-                    hasPhoto = hasPhoto,
-                    createdAt = Timestamp.now(),
-                    updatedAt = Timestamp.now()
+                VocSubmission(
+                    ticket = ticket.copy(
+                        id = docRef.id,
+                        userId = userId,
+                        mealType = finalMeal,
+                        authorName = finalAuthorName,
+                        authorEmail = finalAuthorEmail,
+                        managerEmail = normalizedManagerEmail,
+                        status = VocStatus.SUBMITTED.code,
+                        emailNotified = false,
+                        commentCount = 0L,
+                        hasPhoto = hasPhoto,
+                        createdAt = Timestamp.now(),
+                        updatedAt = Timestamp.now()
+                    ),
+                    queuedOffline = !confirmed
                 )
             )
         } catch (e: CancellationException) {
@@ -962,21 +992,26 @@ class FirestoreVocRepository(
         }
     }
 
+    /**
+     * [live] = false (empleados): una lectura al abrir la app. Con escucha en vivo, cada calificación
+     * de un compañero volvería a descargar el menú en todos los teléfonos conectados.
+     */
     override fun observeCafeteriaMenus(
         userId: String,
         minDateLabel: String,
-        maxDateLabel: String
+        maxDateLabel: String,
+        live: Boolean
     ): Flow<List<CafeteriaMenu>> {
         if (userId.isBlank()) return flowOf(emptyList())
-        return menusCollection
+        val query = menusCollection
             .whereGreaterThanOrEqualTo("dateLabel", minDateLabel)
             .whereLessThanOrEqualTo("dateLabel", maxDateLabel)
-            .snapshots()
-            .map { snap ->
-                snap.documents.mapNotNull { doc ->
-                    doc.toObject(CafeteriaMenu::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                }.sortedWith(compareBy<CafeteriaMenu> { it.dateLabel }.thenBy { it.mealType })
-            }
+        val results = if (live) query.snapshots() else flow { emit(query.get().await()) }
+        return results.map { snap ->
+            snap.documents.mapNotNull { doc ->
+                doc.toObject(CafeteriaMenu::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }.sortedWith(compareBy<CafeteriaMenu> { it.dateLabel }.thenBy { it.mealType })
+        }
     }
 
     override suspend fun addCafeteriaMenu(
@@ -1254,6 +1289,10 @@ class FirestoreVocRepository(
             handleFirestoreError(e, OperationType.DELETE, "app_releases/latest")
             Result.failure(e)
         }
+    }
+
+    private companion object {
+        const val SUBMIT_CONFIRM_TIMEOUT_MS = 15_000L
     }
 
     private fun DocumentSnapshot.toTicketEstimate(): VocTicket? =

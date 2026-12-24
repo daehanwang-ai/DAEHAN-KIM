@@ -80,6 +80,7 @@ import com.example.data.UserWorkspaceSettings
 import com.example.data.ValidationResult
 import com.example.data.VocValidator
 import com.example.ui.UiState
+import com.example.ui.components.AccessCodeCard
 import com.example.ui.components.AppVersionManagementCard
 import com.example.ui.components.RoleBadge
 import com.example.ui.components.channelIconFor
@@ -96,8 +97,11 @@ fun RoutingSettingsScreen(
     areaAdminsState: UiState<List<AreaAdmin>>,
     settings: UserWorkspaceSettings,
     appRelease: AppReleaseInfo?,
+    accessCode: String?,
     isBusy: Boolean,
     onShowFeedback: (String) -> Unit,
+    onSaveAccessCode: (String) -> Unit,
+    onDisableAccessCode: () -> Unit,
     onRefreshPermissions: () -> Unit,
     onToggleDefaultAnonymous: (Boolean) -> Unit,
     onOpenUpdateDownload: (String) -> Unit,
@@ -294,6 +298,15 @@ fun RoutingSettingsScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
+            }
+
+            item(key = "accesos_code_card") {
+                AccessCodeCard(
+                    currentCode = accessCode,
+                    isBusy = isBusy,
+                    onSave = onSaveAccessCode,
+                    onDisable = onDisableAccessCode
+                )
             }
 
             // 1. Masters card
@@ -780,7 +793,7 @@ fun RoutingSettingsScreen(
         AlertDialog(
             onDismissRequest = { showSignOutConfirm = false },
             title = { Text("Cerrar sesión") },
-            text = { Text("¿Deseas cerrar tu sesión de Google en SEMEX?") },
+            text = { Text("¿Deseas cerrar tu sesión en SEMEX?") },
             confirmButton = {
                 Button(
                     onClick = {

@@ -2,20 +2,25 @@ package com.example.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AccessCode
 import com.example.data.AccessConfig
 import com.example.data.AccessPolicy
 import com.example.data.AccessProfile
 import com.example.data.AccessRole
 import com.example.data.AppReleaseInfo
 import com.example.data.AreaAdmin
+import com.example.data.AreaContentValidator
+import com.example.data.AreaPost
 import com.example.data.CafeteriaMenu
 import com.example.data.ChannelIconKey
 import com.example.data.CompressedPhoto
+import com.example.data.DailyVocLimit
 import com.example.data.DefaultChannels
 import com.example.data.EmailDispatchPayload
 import com.example.data.EmailDispatchRouter
 import com.example.data.InMemoryReplySeenStore
 import com.example.data.MealType
+import com.example.data.NoticeGroup
 import com.example.data.PurgeMode
 import com.example.data.ReplySeenStore
 import com.example.data.ServiceChannel
@@ -26,12 +31,16 @@ import com.example.data.VocComment
 import com.example.data.VocPhotoAttachment
 import com.example.data.VocRepository
 import com.example.data.VocStatus
+import com.example.data.VocSubmission
 import com.example.data.VocTicket
 import com.example.data.VocUrgency
 import com.example.data.VocValidator
+import com.example.data.groupNotices
+import com.example.push.PushTopics
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -39,16 +48,28 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
+}
+
+/** Puerta de entrada tras iniciar sesión: el código de acceso confirma que es personal de la empresa. */
+enum class AccessGate { CHECKING, NEEDS_CODE, GRANTED }
+
+sealed interface PostImage {
+    data object Loading : PostImage
+    data object Failed : PostImage
+    data class Ready(val attachment: VocPhotoAttachment) : PostImage
 }
 
 enum class BandejaStatusFilter(val label: String) {
@@ -77,45 +98,84 @@ class VocViewModel(
     private val _profileRefreshTrigger = MutableStateFlow(0)
     private val _manualProfileOverride = MutableStateFlow<AccessProfile?>(null)
 
-    private val accessConfigFlow: StateFlow<AccessConfig> = _profileRefreshTrigger
+    /** Distingue "todavía no llega del servidor" (null) de "no tiene registro de administrador" (value = null). */
+    private class Loaded<T>(val value: T)
+
+    private val accessConfigFlow: StateFlow<AccessConfig?> = _profileRefreshTrigger
         .flatMapLatest { repository.observeAccessConfig(currentUserId) }
         .catch { err ->
             if (err is CancellationException) throw err
             emit(AccessConfig())
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccessConfig())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val coMastersState: StateFlow<List<String>> = accessConfigFlow
-        .map { it.masterEmails }
+        .map { it?.masterEmails.orEmpty() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val myAreaAdminFlow: StateFlow<AreaAdmin?> = _profileRefreshTrigger
+    private val myAreaAdminFlow: StateFlow<Loaded<AreaAdmin?>?> = _profileRefreshTrigger
         .flatMapLatest { repository.observeMyAreaAdmin(currentUserId, normalizedUserEmail) }
         .catch { err ->
             if (err is CancellationException) throw err
             emit(null)
         }
+        .map { Loaded(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val accessProfile: StateFlow<AccessProfile> = combine(
+    private class ResolvedAccess(val profile: AccessProfile, val isFinal: Boolean)
+
+    private val resolvedAccess: StateFlow<ResolvedAccess> = combine(
         accessConfigFlow,
         myAreaAdminFlow,
         _manualProfileOverride
     ) { config, myAdmin, overrideProfile ->
-        val live = AccessPolicy.resolve(normalizedUserEmail, config.masterEmails, myAdmin)
-        if (overrideProfile != null && live == AccessPolicy.resolve(normalizedUserEmail, emptyList(), null)) {
-            overrideProfile
-        } else {
-            live
-        }
+        val live = AccessPolicy.resolve(normalizedUserEmail, config?.masterEmails.orEmpty(), myAdmin?.value)
+        val useOverride = overrideProfile != null && live == AccessPolicy.resolve(normalizedUserEmail, emptyList(), null)
+        ResolvedAccess(
+            profile = if (useOverride) overrideProfile!! else live,
+            isFinal = config != null && myAdmin != null
+        )
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        AccessPolicy.resolve(normalizedUserEmail, emptyList(), null)
+        ResolvedAccess(AccessPolicy.resolve(normalizedUserEmail, emptyList(), null), isFinal = false)
     )
+
+    val accessProfile: StateFlow<AccessProfile> = resolvedAccess
+        .map { it.profile }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), resolvedAccess.value.profile)
 
     val isMaster: Boolean get() = accessProfile.value.isMaster
     val isOwner: Boolean get() = accessProfile.value.isOwner
+
+    val accessGate: StateFlow<AccessGate> = repository.observeEnrollment(currentUserId)
+        .mapLatest { status ->
+            when {
+                status.isRegistered || AccessPolicy.isOwnerEmail(normalizedUserEmail) -> AccessGate.GRANTED
+                // Masters adjuntos y administradores de área entran sin código
+                repository.fetchAccessProfileOnce(currentUserId, normalizedUserEmail).getOrNull()?.isAdmin == true ->
+                    AccessGate.GRANTED
+                else -> AccessGate.NEEDS_CODE
+            }
+        }
+        .catch { err ->
+            if (err is CancellationException) throw err
+            // Si no se puede leer la configuración, deciden las reglas del servidor
+            emit(AccessGate.GRANTED)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccessGate.CHECKING)
+
+    private val accessGranted: Flow<Boolean> = accessGate.map { it == AccessGate.GRANTED }.distinctUntilChanged()
+
+    val accessCode: StateFlow<String?> = accessProfile
+        .map { it.isMaster }
+        .distinctUntilChanged()
+        .flatMapLatest { master -> repository.observeAccessCode(currentUserId, master) }
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val areaAdminsState: StateFlow<UiState<List<AreaAdmin>>> = accessProfile
         .map { it.isMaster }
@@ -125,10 +185,12 @@ class VocViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Success(emptyList()))
 
-    val channelsState: StateFlow<UiState<List<ServiceChannel>>> = accessProfile
-        .map { it.isMaster }
-        .flatMapLatest { master ->
-            repository.observeChannels(currentUserId, master).asUiState()
+    val channelsState: StateFlow<UiState<List<ServiceChannel>>> =
+        combine(accessGranted, accessProfile) { granted, profile -> granted to profile.isMaster }
+        .distinctUntilChanged()
+        .flatMapLatest { (granted, master) ->
+            if (!granted) flowOf<UiState<List<ServiceChannel>>>(UiState.Loading)
+            else repository.observeChannels(currentUserId, master).asUiState()
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
@@ -153,21 +215,49 @@ class VocViewModel(
     // Menu observation range adapts to role:
     // - Admins/Dashboard: today-200 .. today+30
     // - Employees: today-2 .. today+6
-    val cafeteriaMenusState: StateFlow<UiState<List<CafeteriaMenu>>> = accessProfile
-        .map { profile ->
+    val cafeteriaMenusState: StateFlow<UiState<List<CafeteriaMenu>>> =
+        combine(accessGranted, accessProfile) { granted, profile -> granted to profile.isAdmin }
+        .distinctUntilChanged()
+        .flatMapLatest { (granted, admin) ->
             val now = System.currentTimeMillis()
-            when {
-                profile.isAdmin -> VocAnalyticsEngine.addDaysToDayKey(now, -200) to VocAnalyticsEngine.addDaysToDayKey(now, 30)
+            val (minDay, maxDay) = when {
+                admin -> VocAnalyticsEngine.addDaysToDayKey(now, -200) to VocAnalyticsEngine.addDaysToDayKey(now, 30)
                 else -> VocAnalyticsEngine.addDaysToDayKey(now, -2) to VocAnalyticsEngine.addDaysToDayKey(now, 6)
             }
-        }
-        .flatMapLatest { (minDay, maxDay) ->
-            repository.observeCafeteriaMenus(currentUserId, minDay, maxDay).asUiState()
+            if (!granted) flowOf<UiState<List<CafeteriaMenu>>>(UiState.Loading)
+            else repository.observeCafeteriaMenus(currentUserId, minDay, maxDay, live = admin).asUiState()
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
     private val _myMenuRatings = MutableStateFlow<Map<String, Int>>(emptyMap())
     val myMenuRatings: StateFlow<Map<String, Int>> = _myMenuRatings.asStateFlow()
+    private val ratingLookupsDone = mutableSetOf<String>()
+
+    val dailyLimit: StateFlow<DailyVocLimit> = repository.observeDailyVocLimit(currentUserId)
+        .catch { err ->
+            if (err is CancellationException) throw err
+            emit(DailyVocLimit())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DailyVocLimit())
+
+    // Publicaciones de las áreas (menú JPG, rutas PDF...)
+    val postsState: StateFlow<UiState<List<AreaPost>>> = accessGranted
+        .flatMapLatest { granted ->
+            if (!granted) flowOf<UiState<List<AreaPost>>>(UiState.Loading)
+            else repository.observePosts(currentUserId).asUiState()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
+
+    private val _postImages = MutableStateFlow<Map<String, PostImage>>(emptyMap())
+    val postImages: StateFlow<Map<String, PostImage>> = _postImages.asStateFlow()
+
+    // Avisos de Administración: el Master ve los enviados; cada administrador, los de sus áreas
+    val noticesState: StateFlow<UiState<List<NoticeGroup>>> = accessProfile
+        .flatMapLatest { profile ->
+            if (!profile.isAdmin) flowOf<UiState<List<NoticeGroup>>>(UiState.Success(emptyList()))
+            else repository.observeNotices(currentUserId, profile).map { groupNotices(it) }.asUiState()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState.Loading)
 
     val settingsState: StateFlow<UserWorkspaceSettings> =
         repository.observeSettings(currentUserId)
@@ -189,6 +279,13 @@ class VocViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** null mientras no se conoce el rol: así un administrador nunca se da de baja de sus áreas por error. */
+    val pushTopics: StateFlow<Set<String>?> =
+        combine(resolvedAccess, channelsState) { access, channels ->
+            if (!access.isFinal || channels !is UiState.Success) null
+            else PushTopics.forUser(currentUserId, access.profile, channels.data.map { it.id }.toSet())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     // Reply seen tracking for employee unread badge
     private val _seenReplyCounts = MutableStateFlow(replySeenStore.loadSeenCounts())
     val seenReplyCounts: StateFlow<Map<String, Long>> = _seenReplyCounts.asStateFlow()
@@ -204,6 +301,22 @@ class VocViewModel(
     val unreadReplyCount: StateFlow<Int> = combine(myRepliedTickets, _seenReplyCounts) { replied, seen ->
         replied.count { t -> t.commentCount > (seen[t.id] ?: 0L) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val unseenNoticeIds: StateFlow<Set<String>> =
+        combine(noticesState, _seenReplyCounts, accessProfile) { state, seen, profile ->
+            if (!profile.isAreaAdmin) emptySet()
+            else (state as? UiState.Success)?.data.orEmpty()
+                .map { it.groupId }
+                .filter { noticeSeenKey(it) !in seen }
+                .toSet()
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    private fun noticeSeenKey(groupId: String) = "aviso_$groupId"
+
+    fun markNoticesSeen() {
+        unseenNoticeIds.value.forEach { replySeenStore.markSeen(noticeSeenKey(it), 1L) }
+        _seenReplyCounts.value = replySeenStore.loadSeenCounts()
+    }
 
     val openUnansweredInMyAreasCount: StateFlow<Int> = combine(ticketsState, accessProfile) { state, profile ->
         if (!profile.isAdmin) 0
@@ -268,15 +381,15 @@ class VocViewModel(
         }
         viewModelScope.launch {
             cafeteriaMenusState.collect { state ->
-                val menus = (state as? UiState.Success)?.data.orEmpty()
-                if (menus.isNotEmpty()) {
-                    val missing = menus.map { it.id }.filter { it !in _myMenuRatings.value }
-                    if (missing.isNotEmpty()) {
-                        repository.loadMyMenuRatings(currentUserId, missing).onSuccess { loaded ->
-                            if (loaded.isNotEmpty()) {
-                                _myMenuRatings.value = _myMenuRatings.value + loaded
-                            }
-                        }
+                // Solo los menús que aún se pueden calificar, y una sola vez cada uno
+                val missing = (state as? UiState.Success)?.data.orEmpty()
+                    .filter { VocAnalyticsEngine.isWithinLast2DaysForRating(it.dateLabel) }
+                    .map { it.id }
+                    .filter { it !in ratingLookupsDone }
+                if (missing.isNotEmpty()) {
+                    repository.loadMyMenuRatings(currentUserId, missing).onSuccess { loaded ->
+                        ratingLookupsDone += missing
+                        _myMenuRatings.update { it + loaded }
                     }
                 }
             }
@@ -299,16 +412,20 @@ class VocViewModel(
         }
     }
 
+    private var photoJob: Job? = null
+
     fun selectTicket(ticketId: String?) {
+        photoJob?.cancel()
         _selectedTicketId.value = ticketId
         _activeTicketPhoto.value = null
+        _isLoadingPhoto.value = false
         if (ticketId != null) {
             val ticket = (ticketsState.value as? UiState.Success)?.data?.firstOrNull { it.id == ticketId }
             if (ticket != null && ticket.userId == currentUserId && ticket.commentCount > 0L) {
                 markTicketRepliesSeen(ticket.id, ticket.commentCount)
             }
             if (ticket != null && ticket.hasPhoto) {
-                viewModelScope.launch {
+                photoJob = viewModelScope.launch {
                     _isLoadingPhoto.value = true
                     repository.loadTicketPhoto(currentUserId, ticket.id)
                         .onSuccess { _activeTicketPhoto.value = it }
@@ -519,8 +636,13 @@ class VocViewModel(
         urgency: VocUrgency,
         anonymousRequested: Boolean,
         compressedPhoto: CompressedPhoto?,
-        onSuccess: (VocTicket) -> Unit = {}
+        onError: (String) -> Unit = {},
+        onSuccess: (VocSubmission) -> Unit = {}
     ) {
+        if (dailyLimit.value.isUsedOn(System.currentTimeMillis())) {
+            onError(DailyVocLimit.USED_MESSAGE)
+            return
+        }
         viewModelScope.launch {
             _isBusy.value = true
             val draft = VocTicket(
@@ -550,7 +672,7 @@ class VocViewModel(
                 // Never auto-open email app on submit in v2.0
                 onSuccess(saved)
             }.onFailure { err ->
-                _feedbackMessage.value = err.message ?: "Error al enviar el VOC."
+                onError(errorText(err, "No se pudo enviar tu VOC. Inténtalo de nuevo."))
             }
             _isBusy.value = false
         }
@@ -734,6 +856,121 @@ class VocViewModel(
         }
     }
 
+    // ------------------------------------------------------------------ Código de acceso
+    fun joinWithCode(rawCode: String, onError: (String) -> Unit) {
+        val code = AccessCode.normalize(rawCode)
+        if (!AccessCode.isValid(code)) {
+            onError(AccessCode.WRONG_MESSAGE)
+            return
+        }
+        launchBusy(onError, "No se pudo validar el código. Inténtalo de nuevo.") {
+            repository.joinWithCode(currentUserId, code)
+        }
+    }
+
+    fun saveAccessCode(rawCode: String, onError: (String) -> Unit = { showFeedback(it) }) {
+        val code = AccessCode.normalize(rawCode)
+        if (!AccessCode.isValid(code)) {
+            onError(AccessCode.FORMAT_MESSAGE)
+            return
+        }
+        launchBusy(onError, "No se pudo guardar el código.", { showFeedback("Código de acceso actualizado.") }) {
+            repository.saveAccessCode(currentUserId, accessProfile.value.isMaster, code)
+        }
+    }
+
+    fun disableAccessCode() {
+        launchBusy(::showFeedback, "No se pudo quitar el código.", { showFeedback("Acceso abierto: ya no se pide código.") }) {
+            repository.disableAccessCode(currentUserId, accessProfile.value.isMaster)
+        }
+    }
+
+    // ------------------------------------------------------------------ Avisos a áreas (Master)
+    fun publishNotice(
+        channels: List<ServiceChannel>,
+        title: String,
+        body: String,
+        linkUrl: String,
+        onError: (String) -> Unit = {},
+        onSuccess: () -> Unit
+    ) {
+        val validation = AreaContentValidator.validateNotice(title, body, linkUrl, channels.size)
+        if (validation is ValidationResult.Invalid) {
+            onError(validation.message)
+            return
+        }
+        launchBusy(onError, "No se pudo enviar el aviso.", {
+            showFeedback("Aviso enviado.")
+            onSuccess()
+        }) {
+            repository.publishNotice(
+                currentUserId, currentUserName, accessProfile.value.isMaster, channels, title, body, linkUrl
+            )
+        }
+    }
+
+    fun deleteNotice(notice: NoticeGroup) {
+        launchBusy(::showFeedback, "No se pudo eliminar el aviso.", { showFeedback("Aviso eliminado.") }) {
+            repository.deleteNotices(currentUserId, accessProfile.value.isMaster, notice.noticeIds)
+        }
+    }
+
+    // ------------------------------------------------------------------ Publicaciones de las áreas
+    fun publishPost(
+        channel: ServiceChannel,
+        title: String,
+        body: String,
+        linkUrl: String,
+        image: CompressedPhoto?,
+        onError: (String) -> Unit = {},
+        onSuccess: () -> Unit
+    ) {
+        val validation = AreaContentValidator.validatePost(title, body, linkUrl, image != null)
+        if (validation is ValidationResult.Invalid) {
+            onError(validation.message)
+            return
+        }
+        launchBusy(onError, "No se pudo publicar.", {
+            showFeedback("Publicado para todos los colaboradores.")
+            onSuccess()
+        }) {
+            repository.publishPost(
+                currentUserId, currentUserName, accessProfile.value, channel, title, body, linkUrl, image
+            )
+        }
+    }
+
+    fun deletePost(post: AreaPost) {
+        launchBusy(::showFeedback, "No se pudo eliminar la publicación.", { showFeedback("Publicación eliminada.") }) {
+            repository.deletePost(currentUserId, accessProfile.value, post)
+        }
+    }
+
+    fun requestPostImage(postId: String) {
+        val current = _postImages.value[postId]
+        if (current is PostImage.Ready || current is PostImage.Loading) return
+        _postImages.update { it + (postId to PostImage.Loading) }
+        viewModelScope.launch {
+            val image = repository.loadPostImage(currentUserId, postId).getOrNull()
+            _postImages.update { it + (postId to (image?.let { ready -> PostImage.Ready(ready) } ?: PostImage.Failed)) }
+        }
+    }
+
+    private fun launchBusy(
+        onError: (String) -> Unit,
+        fallback: String,
+        onSuccess: () -> Unit = {},
+        action: suspend () -> Result<Unit>
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            action()
+                .onSuccess { onSuccess() }
+                .onFailure { onError(errorText(it, fallback)) }
+            _isBusy.value = false
+        }
+    }
+
     // ------------------------------------------------------------------ Settings & Releases
     fun updateDefaultAnonymous(defaultAnonymous: Boolean) {
         viewModelScope.launch {
@@ -796,6 +1033,15 @@ class VocViewModel(
                 val fs = err as? FirebaseFirestoreException
                 emit(UiState.Error(if (fs != null) friendlyFirestoreMessage(fs) else (err.localizedMessage ?: "Error al cargar datos.")))
             }
+
+    /** Mensajes propios tal cual; los de Firestore (en inglés) se traducen. */
+    private fun errorText(err: Throwable, fallback: String): String {
+        if (err is IllegalArgumentException || err is IllegalStateException || err is SecurityException) {
+            return err.message ?: fallback
+        }
+        val firestoreError = generateSequence(err) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+        return if (firestoreError != null) friendlyFirestoreMessage(firestoreError) else fallback
+    }
 
     private fun friendlyFirestoreMessage(e: FirebaseFirestoreException): String = when (e.code) {
         FirebaseFirestoreException.Code.PERMISSION_DENIED -> "Permiso denegado. Verifica tus permisos en Ajustes."

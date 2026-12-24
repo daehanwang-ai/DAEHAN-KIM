@@ -31,6 +31,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,12 +56,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.FactoryNavy
 import com.example.ui.theme.SemexRadius
+import kotlinx.coroutines.launch
 
+/**
+ * [onHoldSession]: mientras vale true, la app no cambia de pantalla aunque ya exista sesión.
+ * Al crear una cuenta hay que guardar antes el nombre; si no, el VOC saldría sin él.
+ */
 @Composable
 fun AuthScreen(
+    onHoldSession: (Boolean) -> Unit,
     onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
@@ -69,6 +78,19 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var isAutoChecking by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
+    var showEmailForm by rememberSaveable { mutableStateOf(false) }
+
+    fun runEmailAction(action: suspend () -> String?, onDone: () -> Unit) {
+        errorMessage = null
+        infoMessage = null
+        isLoading = true
+        scope.launch {
+            val error = action()
+            isLoading = false
+            if (error != null) errorMessage = error else onDone()
+        }
+    }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -152,7 +174,7 @@ fun AuthScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "Voz del Colaborador · v2.0",
+                                text = "Voz del Colaborador · v${BuildConfig.VERSION_NAME}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color.White.copy(alpha = 0.85f)
                             )
@@ -225,6 +247,21 @@ fun AuthScreen(
                     }
                 }
 
+                infoMessage?.let { info ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(SemexRadius.Control),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = info,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+
                 if (errorMessage != null) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
@@ -243,6 +280,7 @@ fun AuthScreen(
                 Button(
                     onClick = {
                         errorMessage = null
+                        infoMessage = null
                         isLoading = true
                         onGoogleSignInClicked(
                             context = context,
@@ -289,6 +327,49 @@ fun AuthScreen(
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = stringResource(R.string.auth_google_button),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+
+                if (showEmailForm) {
+                    EmailSignInForm(
+                        isLoading = isLoading,
+                        onSignIn = { email, password ->
+                            runEmailAction({ EmailAuthHelper.signIn(email, password) }, onAuthSuccess)
+                        },
+                        onRegister = { name, email, password ->
+                            runEmailAction(
+                                action = {
+                                    onHoldSession(true)
+                                    try {
+                                        EmailAuthHelper.register(name, email, password)
+                                    } finally {
+                                        onHoldSession(false)
+                                    }
+                                },
+                                onDone = onAuthSuccess
+                            )
+                        },
+                        onForgotPassword = { email ->
+                            runEmailAction({ EmailAuthHelper.sendPasswordReset(email) }) {
+                                infoMessage = "Si $email tiene cuenta, te enviamos un correo para crear una contraseña nueva. Revisa también el correo no deseado."
+                            }
+                        },
+                        onInvalidInput = { errorMessage = it }
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = { showEmailForm = true },
+                        enabled = !isLoading,
+                        shape = RoundedCornerShape(SemexRadius.Control),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("show_email_form_button")
+                    ) {
+                        Text(
+                            text = "Entrar con correo y contraseña",
                             style = MaterialTheme.typography.labelLarge
                         )
                     }

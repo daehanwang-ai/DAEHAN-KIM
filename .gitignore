@@ -23,3 +23,8 @@ node_modules/
 .firebase/
 firestore-debug.log
 firebase-debug.log
+
+# Llaves de firma: nunca en el repositorio
+*.jks
+*.keystore
+app/google-services.json

@@ -66,14 +66,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.CompressedPhoto
+import com.example.data.DailyVocLimit
 import com.example.data.DefaultChannels
 import com.example.data.MealType
 import com.example.data.PhotoCompressor
 import com.example.data.ServiceChannel
 import com.example.data.ValidationResult
+import com.example.data.VocSubmission
 import com.example.data.VocTicket
 import com.example.data.VocUrgency
 import com.example.data.VocValidator
+import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.StarRatingSelector
 import com.example.ui.components.channelIconFor
 import com.example.ui.components.parseAccentColor
@@ -91,6 +94,7 @@ import java.util.Calendar
 @Composable
 fun VocComposerScreen(
     channel: ServiceChannel,
+    dailyLimit: DailyVocLimit,
     defaultAnonymous: Boolean,
     isBusy: Boolean,
     onBack: () -> Unit,
@@ -106,7 +110,8 @@ fun VocComposerScreen(
         urgency: VocUrgency,
         anonymousRequested: Boolean,
         compressedPhoto: CompressedPhoto?,
-        onSaved: (VocTicket) -> Unit
+        onError: (String) -> Unit,
+        onSaved: (VocSubmission) -> Unit
     ) -> Unit
 ) {
     BackHandler { onBack() }
@@ -138,7 +143,7 @@ fun VocComposerScreen(
     var compressedPhoto by remember { mutableStateOf<CompressedPhoto?>(null) }
     var isCompressingPhoto by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var submittedTicket by remember { mutableStateOf<VocTicket?>(null) }
+    var submission by remember { mutableStateOf<VocSubmission?>(null) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -157,12 +162,19 @@ fun VocComposerScreen(
         }
     }
 
-    if (submittedTicket != null) {
+    submission?.let { sent ->
         VocSentConfirmationScreen(
-            ticket = submittedTicket!!,
+            ticket = sent.ticket,
+            queuedOffline = sent.queuedOffline,
             onGoHome = onGoHome,
             onGoToReplies = onGoToReplies
         )
+        return
+    }
+
+    // Mientras se envía, el límite ya cuenta en el teléfono: no hay que cambiar de pantalla todavía
+    if (!isBusy && dailyLimit.isUsedOn(System.currentTimeMillis())) {
+        DailyLimitReachedScreen(channelName = channel.name, folio = dailyLimit.folio, onBack = onBack)
         return
     }
 
@@ -229,6 +241,12 @@ fun VocComposerScreen(
                         Text(
                             text = channel.subtitle.ifBlank { "Tu comentario llega directo al área responsable." },
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Puedes enviar 1 VOC por día.",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -551,9 +569,10 @@ fun VocComposerScreen(
                         rating,
                         urgency,
                         anonymousRequested,
-                        compressedPhoto
-                    ) { saved ->
-                        submittedTicket = saved
+                        compressedPhoto,
+                        { errorMessage = it }
+                    ) { sent ->
+                        submission = sent
                     }
                 },
                 enabled = !isBusy && !isCompressingPhoto,
@@ -583,9 +602,49 @@ fun VocComposerScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DailyLimitReachedScreen(channelName: String, folio: String, onBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(channelName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            EmptyStatePanel(
+                icon = Icons.Filled.CheckCircle,
+                title = "Ya enviaste tu VOC de hoy",
+                subtitle = "Folio $folio. Puedes enviar 1 VOC por día; mañana podrás enviar otro.",
+                actionLabel = "Volver",
+                onAction = onBack,
+                modifier = Modifier.testTag("daily_limit_panel")
+            )
+            Text(
+                text = "¿Es una emergencia? No esperes: avisa de inmediato a Seguridad, al Servicio Médico de planta o a tu supervisor.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = StatusHoldFg
+            )
+        }
+    }
+}
+
 @Composable
 private fun VocSentConfirmationScreen(
     ticket: VocTicket,
+    queuedOffline: Boolean,
     onGoHome: () -> Unit,
     onGoToReplies: () -> Unit
 ) {
@@ -626,7 +685,7 @@ private fun VocSentConfirmationScreen(
                     }
 
                     Text(
-                        text = "¡VOC enviado!",
+                        text = if (queuedOffline) "VOC guardado" else "¡VOC enviado!",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = TextAlign.Center
@@ -646,7 +705,11 @@ private fun VocSentConfirmationScreen(
                     }
 
                     Text(
-                        text = "Tu comentario fue recibido por ${ticket.channelName}. Cuando el área responda, lo verás en Mis respuestas.",
+                        text = if (queuedOffline) {
+                            "No hay internet en este momento. Tu VOC quedó guardado en el teléfono y se enviará solo al recuperar la conexión. No lo envíes de nuevo."
+                        } else {
+                            "Tu comentario fue recibido por ${ticket.channelName}. Cuando el área responda, lo verás en Mis respuestas."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

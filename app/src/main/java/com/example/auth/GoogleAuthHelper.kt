@@ -23,6 +23,7 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -53,6 +54,18 @@ private fun readAppSigningSha1(context: Context): String? = runCatching {
         .joinToString(":") { "%02X".format(it) }
 }.getOrNull()
 
+private const val AUTO_SIGN_IN_WAIT_MS = 6_000L
+
+private fun accountListRequest(clientId: String): GetCredentialRequest =
+    GetCredentialRequest.Builder()
+        .addCredentialOption(
+            GetGoogleIdOption.Builder()
+                .setFilterByAuthorizedAccounts(false)
+                .setServerClientId(clientId)
+                .build()
+        )
+        .build()
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -79,6 +92,11 @@ fun attemptAutoSignIn(
         .addCredentialOption(googleIdOption)
         .build()
 
+    // Si Google Play Services no contesta, la pantalla no debe quedarse en "Verificando cuenta..."
+    val unlockButtons = scope.launch {
+        delay(AUTO_SIGN_IN_WAIT_MS)
+        onUnauthenticated()
+    }
     scope.launch {
         try {
             val activity = context.findActivity() ?: context
@@ -94,6 +112,8 @@ fun attemptAutoSignIn(
             }
         } catch (_: Exception) {
             onUnauthenticated()
+        } finally {
+            unlockButtons.cancel()
         }
     }
 }
@@ -122,7 +142,12 @@ fun onGoogleSignInClicked(
         try {
             val activity = context.findActivity()
                 ?: throw IllegalStateException("Activity context unavailable for Google Sign-In")
-            val cred = credentialManager.getCredential(activity, request).credential
+            val cred = try {
+                credentialManager.getCredential(activity, request).credential
+            } catch (_: NoCredentialException) {
+                // Algunos teléfonos no ofrecen la ventana de Google; se intenta con la lista de cuentas
+                credentialManager.getCredential(activity, accountListRequest(clientId)).credential
+            }
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(
@@ -146,7 +171,7 @@ fun onGoogleSignInClicked(
                 val sha1 = readAppSigningSha1(context)
                 val shaHint = if (sha1 != null) "\nSHA-1 de esta app: $sha1" else ""
                 onAuthError(
-                    "Google bloqueó o canceló automáticamente el acceso. Verifica que tu teléfono tenga cuenta de Google, Google Play Services actualizado y que el SHA-1 esté registrado en Firebase.$shaHint"
+                    "Google canceló el acceso en este teléfono. Actualiza Google Play Services e inténtalo de nuevo, o entra con tu correo y contraseña.$shaHint"
                 )
             } else {
                 onAuthCancelled()
@@ -154,14 +179,13 @@ fun onGoogleSignInClicked(
         } catch (e: NoCredentialException) {
             Log.e("Auth", "No Google credentials available: ${e.message}", e)
             onAuthError(
-                "No se encontró una cuenta de Google disponible en este teléfono. Agrega tu cuenta en Ajustes del teléfono e inténtalo de nuevo."
+                "Este teléfono no tiene una cuenta de Google disponible. Entra con tu correo y contraseña."
             )
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
             val sha1 = readAppSigningSha1(context)
-            val detail = e.localizedMessage ?: "Error al iniciar sesión con Google."
-            val shaHint = if (sha1 != null) "\nSHA-1: $sha1" else ""
-            onAuthError("$detail$shaHint")
+            val shaHint = if (sha1 != null) "\nSHA-1 de esta app: $sha1" else ""
+            onAuthError("No se pudo entrar con Google. Entra con tu correo y contraseña, o inténtalo más tarde.$shaHint")
         }
     }
 }

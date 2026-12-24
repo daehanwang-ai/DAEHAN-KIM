@@ -20,7 +20,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PriorityHigh
 import androidx.compose.material.icons.filled.RestaurantMenu
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AccessProfile
 import com.example.data.AppReleaseInfo
+import com.example.data.AreaPost
 import com.example.data.CafeteriaMenu
 import com.example.data.DefaultChannels
 import com.example.data.ServiceChannel
@@ -77,6 +80,7 @@ fun PortalHomeScreen(
     ticketsState: UiState<List<VocTicket>>,
     menusState: UiState<List<CafeteriaMenu>>,
     myMenuRatings: Map<String, Int>,
+    posts: List<AreaPost>,
     myRepliedTickets: List<VocTicket>,
     unreadReplyCount: Int,
     appRelease: AppReleaseInfo?,
@@ -84,7 +88,7 @@ fun PortalHomeScreen(
     onOpenUpdateDownload: (String) -> Unit,
     onOpenReplies: () -> Unit,
     onOpenCafeteria: () -> Unit,
-    onOpenChannelAction: (ServiceChannel) -> Unit,
+    onOpenArea: (ServiceChannel) -> Unit,
     onOpenTicketDetail: (VocTicket) -> Unit,
     onRateMenu: (CafeteriaMenu, Int) -> Unit
 ) {
@@ -346,6 +350,7 @@ fun PortalHomeScreen(
                     }
                 }
 
+                val cafeteriaPost = posts.firstOrNull { it.channelId == DefaultChannels.CODE_CAFETERIA }
                 if (todayMenus.isEmpty()) {
                     Card(
                         shape = RoundedCornerShape(SemexRadius.Card),
@@ -360,13 +365,13 @@ fun PortalHomeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Aún no se publica el menú de hoy.",
+                                text = cafeteriaPost?.title ?: "Aún no se publica el menú de hoy.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = onOpenCafeteria) {
-                                Text("Abrir comedor")
+                                Text(if (cafeteriaPost != null) "Ver menú" else "Abrir comedor")
                             }
                         }
                     }
@@ -388,13 +393,41 @@ fun PortalHomeScreen(
             }
         }
 
-        // "Reportar un VOC" 2-column area grid
+        // Lo más reciente publicado por las áreas (rutas en PDF, comunicados...)
+        val recentPosts = posts
+            .filter { post -> activeChannels.any { it.id == post.channelId } }
+            .take(3)
+        if (recentPosts.isNotEmpty()) {
+            item(key = "recent_posts") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Publicaciones de las áreas",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    recentPosts.forEach { post ->
+                        RecentPostRow(post = post, onClick = {
+                            activeChannels.firstOrNull { it.id == post.channelId }?.let(onOpenArea)
+                        })
+                    }
+                }
+            }
+        }
+
+        // 2-column area grid
         item(key = "areas_header") {
-            Text(
-                text = "Reportar un VOC",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Elige un área",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Envía un VOC (1 por día) o consulta sus publicaciones.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         when (channelsState) {
@@ -433,10 +466,7 @@ fun PortalHomeScreen(
                             AreaGridTile(
                                 channel = ch,
                                 pendingCount = pendingCount,
-                                onClick = {
-                                    if (ch.id == DefaultChannels.CODE_CAFETERIA) onOpenCafeteria()
-                                    else onOpenChannelAction(ch)
-                                },
+                                onClick = { onOpenArea(ch) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -603,6 +633,48 @@ private fun PriorityTicketRow(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Composable
+private fun RecentPostRow(post: AreaPost, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("recent_post_${post.id}"),
+        shape = RoundedCornerShape(SemexRadius.Card),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = if (post.hasImage) Icons.Filled.Image else Icons.Filled.Description,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = post.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${post.channelName} · ${formatShortDate(post.createdAt?.toDate() ?: Date())}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
     }
 }

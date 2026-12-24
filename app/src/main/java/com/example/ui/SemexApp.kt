@@ -1,12 +1,17 @@
 package com.example.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
@@ -21,6 +26,7 @@ import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -39,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -56,13 +63,18 @@ import com.example.data.EmailDispatchRouter
 import com.example.data.FirestoreVocRepository
 import com.example.data.ServiceChannel
 import com.example.data.SharedPrefsReplySeenStore
+import com.example.push.PushSubscriptions
+import com.example.push.SemexNotifications
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.EmailDispatchDialog
 import com.example.ui.components.openExternalUpdateUrl
 import com.example.ui.screens.AdminBandejaScreen
 import com.example.ui.screens.AnalyticsBackupScreen
+import com.example.ui.screens.AreaPostActions
+import com.example.ui.screens.AreaScreen
 import com.example.ui.screens.CafeteriaScreen
 import com.example.ui.screens.EmployeeRepliesScreen
+import com.example.ui.screens.EnrollmentScreen
 import com.example.ui.screens.PortalHomeScreen
 import com.example.ui.screens.RoutingSettingsScreen
 import com.example.ui.screens.VocComposerScreen
@@ -89,7 +101,8 @@ private enum class SemexTab(
 private sealed interface SemexOverlay {
     data object None : SemexOverlay
     data object Cafeteria : SemexOverlay
-    data class NewVoc(val channel: ServiceChannel) : SemexOverlay
+    data class Area(val channel: ServiceChannel) : SemexOverlay
+    data class NewVoc(val channel: ServiceChannel, val backTo: SemexOverlay) : SemexOverlay
     data class TicketDetail(val ticketId: String, val employeeReadOnly: Boolean) : SemexOverlay
     data object AdminMyReplies : SemexOverlay
 }
@@ -98,17 +111,21 @@ private sealed interface SemexOverlay {
 fun SemexApp() {
     val auth = remember { Firebase.auth }
     var currentUser by remember { mutableStateOf(auth.currentUser) }
+    var holdSession by remember { mutableStateOf(false) }
 
     DisposableEffect(auth) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
+            if (!holdSession) currentUser = firebaseAuth.currentUser
         }
         auth.addAuthStateListener(listener)
         onDispose { auth.removeAuthStateListener(listener) }
     }
 
     if (currentUser == null) {
-        AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
+        AuthScreen(
+            onHoldSession = { holdSession = it },
+            onAuthSuccess = { currentUser = auth.currentUser }
+        )
     } else {
         val user = currentUser!!
         key(user.uid) {
@@ -138,16 +155,34 @@ fun SemexApp() {
                 }
             )
 
-            SemexAuthenticatedShell(
-                viewModel = vm,
-                onSignOut = {
-                    scope.launch {
-                        runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
-                        auth.signOut()
-                        currentUser = null
-                    }
+            val pushSubscriptions = remember(context) { PushSubscriptions(context) }
+            val accessGate by vm.accessGate.collectAsStateWithLifecycle()
+            val isBusy by vm.isBusy.collectAsStateWithLifecycle()
+            val onSignOut: () -> Unit = {
+                scope.launch {
+                    pushSubscriptions.clear()
+                    runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+                    auth.signOut()
+                    currentUser = null
                 }
-            )
+            }
+
+            when (accessGate) {
+                AccessGate.CHECKING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                AccessGate.NEEDS_CODE -> EnrollmentScreen(
+                    userEmail = user.email.orEmpty(),
+                    isBusy = isBusy,
+                    onSubmit = vm::joinWithCode,
+                    onSignOut = onSignOut
+                )
+                AccessGate.GRANTED -> SemexAuthenticatedShell(
+                    viewModel = vm,
+                    pushSubscriptions = pushSubscriptions,
+                    onSignOut = onSignOut
+                )
+            }
         }
     }
 }
@@ -155,6 +190,7 @@ fun SemexApp() {
 @Composable
 fun SemexAuthenticatedShell(
     viewModel: VocViewModel,
+    pushSubscriptions: PushSubscriptions,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -188,6 +224,30 @@ fun SemexAuthenticatedShell(
     val pendingEmailDispatch by viewModel.pendingEmailDispatch.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+
+    val dailyLimit by viewModel.dailyLimit.collectAsStateWithLifecycle()
+    val postsState by viewModel.postsState.collectAsStateWithLifecycle()
+    val postImages by viewModel.postImages.collectAsStateWithLifecycle()
+    val noticesState by viewModel.noticesState.collectAsStateWithLifecycle()
+    val unseenNoticeIds by viewModel.unseenNoticeIds.collectAsStateWithLifecycle()
+    val accessCode by viewModel.accessCode.collectAsStateWithLifecycle()
+    val pushTopics by viewModel.pushTopics.collectAsStateWithLifecycle()
+
+    LaunchedEffect(pushTopics) { pushTopics?.let(pushSubscriptions::sync) }
+    AskNotificationPermissionOnce()
+
+    val posts = (postsState as? UiState.Success)?.data.orEmpty()
+    val openLink: (String) -> Unit = { url ->
+        if (!openExternalUpdateUrl(context, url)) viewModel.showFeedback("No se pudo abrir el enlace.")
+    }
+    val postActions = remember(viewModel, context) {
+        AreaPostActions(
+            onRequestImage = viewModel::requestPostImage,
+            onOpenLink = openLink,
+            onDelete = viewModel::deletePost,
+            onPublish = viewModel::publishPost
+        )
+    }
 
     // Bottom tabs depend strictly on role
     val tabs = remember(accessProfile.isAdmin) {
@@ -223,38 +283,68 @@ fun SemexAuthenticatedShell(
     // Overlay screens take full screen with their own TopAppBar + BackHandler
     when (val currentOverlay = overlay) {
         is SemexOverlay.Cafeteria -> {
-            CafeteriaScreen(
-                channel = cafeteriaChannel,
-                accessProfile = accessProfile,
-                ticketsState = ticketsState,
-                menusState = menusState,
-                myMenuRatings = myMenuRatings,
-                isBusy = isBusy,
-                onBack = { overlay = SemexOverlay.None },
-                onOpenNewCafeteriaVoc = { overlay = SemexOverlay.NewVoc(cafeteriaChannel) },
-                onOpenAreaInBandeja = {
-                    viewModel.updateChannelFilter(DefaultChannels.CODE_CAFETERIA)
-                    overlay = SemexOverlay.None
-                    currentTab = SemexTab.BANDEJA
-                },
-                onRateMenu = { menu, stars -> viewModel.rateCafeteriaMenu(menu, stars) },
-                onAddMenu = { d, m, main, s1, s2, sides ->
-                    viewModel.addCafeteriaMenu(d, m, main, s1, s2, sides)
-                },
-                onUpdateMenu = { id, d, m, main, s1, s2, sides ->
-                    viewModel.updateCafeteriaMenu(id, d, m, main, s1, s2, sides)
-                },
-                onDeleteMenu = { id -> viewModel.deleteCafeteriaMenu(id) }
-            )
+            WithMessages(snackbarHostState) {
+                CafeteriaScreen(
+                    channel = cafeteriaChannel,
+                    accessProfile = accessProfile,
+                    ticketsState = ticketsState,
+                    menusState = menusState,
+                    myMenuRatings = myMenuRatings,
+                    posts = posts.filter { it.channelId == cafeteriaChannel.id },
+                    postImages = postImages,
+                    isBusy = isBusy,
+                    onBack = { overlay = SemexOverlay.None },
+                    onOpenNewCafeteriaVoc = {
+                        overlay = SemexOverlay.NewVoc(cafeteriaChannel, backTo = SemexOverlay.Cafeteria)
+                    },
+                    onOpenAreaInBandeja = {
+                        viewModel.updateChannelFilter(DefaultChannels.CODE_CAFETERIA)
+                        overlay = SemexOverlay.None
+                        currentTab = SemexTab.BANDEJA
+                    },
+                    onRateMenu = { menu, stars -> viewModel.rateCafeteriaMenu(menu, stars) },
+                    onAddMenu = { d, m, main, s1, s2, sides ->
+                        viewModel.addCafeteriaMenu(d, m, main, s1, s2, sides)
+                    },
+                    onUpdateMenu = { id, d, m, main, s1, s2, sides ->
+                        viewModel.updateCafeteriaMenu(id, d, m, main, s1, s2, sides)
+                    },
+                    onDeleteMenu = { id -> viewModel.deleteCafeteriaMenu(id) },
+                    postActions = postActions
+                )
+            }
+            return
+        }
+
+        is SemexOverlay.Area -> {
+            WithMessages(snackbarHostState) {
+                AreaScreen(
+                    channel = currentOverlay.channel,
+                    accessProfile = accessProfile,
+                    tickets = allTickets,
+                    posts = posts.filter { it.channelId == currentOverlay.channel.id },
+                    postImages = postImages,
+                    isBusy = isBusy,
+                    onBack = { overlay = SemexOverlay.None },
+                    onNewVoc = { overlay = SemexOverlay.NewVoc(currentOverlay.channel, backTo = currentOverlay) },
+                    onOpenInBandeja = {
+                        viewModel.updateChannelFilter(currentOverlay.channel.id)
+                        overlay = SemexOverlay.None
+                        currentTab = SemexTab.BANDEJA
+                    },
+                    postActions = postActions
+                )
+            }
             return
         }
 
         is SemexOverlay.NewVoc -> {
             VocComposerScreen(
                 channel = currentOverlay.channel,
+                dailyLimit = dailyLimit,
                 defaultAnonymous = settings.defaultAnonymous,
                 isBusy = isBusy,
-                onBack = { overlay = SemexOverlay.None },
+                onBack = { overlay = currentOverlay.backTo },
                 onGoHome = {
                     overlay = SemexOverlay.None
                     currentTab = SemexTab.INICIO
@@ -263,7 +353,7 @@ fun SemexAuthenticatedShell(
                     overlay = if (accessProfile.isAdmin) SemexOverlay.AdminMyReplies else SemexOverlay.None
                     if (!accessProfile.isAdmin) currentTab = SemexTab.RESPUESTAS
                 },
-                onSubmit = { subCat, title, content, loc, meal, rating, urgency, anon, photo, onSaved ->
+                onSubmit = { subCat, title, content, loc, meal, rating, urgency, anon, photo, onError, onSaved ->
                     viewModel.submitVoc(
                         channel = currentOverlay.channel,
                         subCategory = subCat,
@@ -275,6 +365,7 @@ fun SemexAuthenticatedShell(
                         urgency = urgency,
                         anonymousRequested = anon,
                         compressedPhoto = photo,
+                        onError = onError,
                         onSuccess = onSaved
                     )
                 }
@@ -298,31 +389,33 @@ fun SemexAuthenticatedShell(
         is SemexOverlay.TicketDetail -> {
             val ticket = allTickets.firstOrNull { it.id == currentOverlay.ticketId }
             if (ticket != null) {
-                VocDetailScreen(
-                    ticket = ticket,
-                    currentUserId = viewModel.currentUserId,
-                    accessProfile = accessProfile,
-                    employeeReadOnlyMode = currentOverlay.employeeReadOnly,
-                    commentsState = activeTicketCommentsState,
-                    photoAttachment = activeTicketPhoto,
-                    isLoadingPhoto = isLoadingPhoto,
-                    isBusy = isBusy,
-                    onBack = {
-                        viewModel.selectTicket(null)
-                        overlay = SemexOverlay.None
-                    },
-                    onChangeStatus = { newStatus -> viewModel.updateVocStatus(ticket, newStatus) },
-                    onAddAdminReply = { text, resolveAfter, onSent ->
-                        viewModel.addAdminReply(ticket, text, resolveAfter, onSent)
-                    },
-                    onDeleteComment = { commentId -> viewModel.deleteComment(ticket.id, commentId) },
-                    onForwardEmail = { viewModel.prepareOptionalEmailForward(ticket) },
-                    onDeleteTicket = {
-                        viewModel.deleteVoc(ticket) {
+                WithMessages(snackbarHostState) {
+                    VocDetailScreen(
+                        ticket = ticket,
+                        currentUserId = viewModel.currentUserId,
+                        accessProfile = accessProfile,
+                        employeeReadOnlyMode = currentOverlay.employeeReadOnly,
+                        commentsState = activeTicketCommentsState,
+                        photoAttachment = activeTicketPhoto,
+                        isLoadingPhoto = isLoadingPhoto,
+                        isBusy = isBusy,
+                        onBack = {
+                            viewModel.selectTicket(null)
                             overlay = SemexOverlay.None
+                        },
+                        onChangeStatus = { newStatus -> viewModel.updateVocStatus(ticket, newStatus) },
+                        onAddAdminReply = { text, resolveAfter, onSent ->
+                            viewModel.addAdminReply(ticket, text, resolveAfter, onSent)
+                        },
+                        onDeleteComment = { commentId -> viewModel.deleteComment(ticket.id, commentId) },
+                        onForwardEmail = { viewModel.prepareOptionalEmailForward(ticket) },
+                        onDeleteTicket = {
+                            viewModel.deleteVoc(ticket) {
+                                overlay = SemexOverlay.None
+                            }
                         }
-                    }
-                )
+                    )
+                }
             } else {
                 LaunchedEffect(Unit) { overlay = SemexOverlay.None }
             }
@@ -351,6 +444,7 @@ fun SemexAuthenticatedShell(
                             val badgeCount = when (tab) {
                                 SemexTab.RESPUESTAS -> unreadReplyCount
                                 SemexTab.BANDEJA -> openUnansweredCount
+                                SemexTab.DASHBOARD -> unseenNoticeIds.size
                                 else -> 0
                             }
                             NavigationBarItem(
@@ -382,6 +476,7 @@ fun SemexAuthenticatedShell(
                             val badgeCount = when (tab) {
                                 SemexTab.RESPUESTAS -> unreadReplyCount
                                 SemexTab.BANDEJA -> openUnansweredCount
+                                SemexTab.DASHBOARD -> unseenNoticeIds.size
                                 else -> 0
                             }
                             NavigationRailItem(
@@ -411,6 +506,7 @@ fun SemexAuthenticatedShell(
                                 ticketsState = ticketsState,
                                 menusState = menusState,
                                 myMenuRatings = myMenuRatings,
+                                posts = posts,
                                 myRepliedTickets = myRepliedTickets,
                                 unreadReplyCount = unreadReplyCount,
                                 appRelease = appRelease,
@@ -425,7 +521,13 @@ fun SemexAuthenticatedShell(
                                     else currentTab = SemexTab.RESPUESTAS
                                 },
                                 onOpenCafeteria = { overlay = SemexOverlay.Cafeteria },
-                                onOpenChannelAction = { ch -> overlay = SemexOverlay.NewVoc(ch) },
+                                onOpenArea = { ch ->
+                                    overlay = if (ch.id == DefaultChannels.CODE_CAFETERIA) {
+                                        SemexOverlay.Cafeteria
+                                    } else {
+                                        SemexOverlay.Area(ch)
+                                    }
+                                },
                                 onOpenTicketDetail = { ticket ->
                                     viewModel.selectTicket(ticket.id)
                                     overlay = SemexOverlay.TicketDetail(ticket.id, employeeReadOnly = false)
@@ -481,7 +583,13 @@ fun SemexAuthenticatedShell(
                                 managedChannels = managedChannels,
                                 ticketsState = ticketsState,
                                 menusState = menusState,
+                                noticesState = noticesState,
+                                unseenNoticeIds = unseenNoticeIds,
                                 isBusy = isBusy,
+                                onNoticesSeen = viewModel::markNoticesSeen,
+                                onSendNotice = viewModel::publishNotice,
+                                onDeleteNotice = viewModel::deleteNotice,
+                                onOpenLink = openLink,
                                 onPurgeTickets = { mode -> viewModel.purgeVocTickets(mode) },
                                 onShowMessage = viewModel::showFeedback
                             )
@@ -497,8 +605,11 @@ fun SemexAuthenticatedShell(
                                 areaAdminsState = areaAdminsState,
                                 settings = settings,
                                 appRelease = appRelease,
+                                accessCode = accessCode,
                                 isBusy = isBusy,
                                 onShowFeedback = viewModel::showFeedback,
+                                onSaveAccessCode = { code -> viewModel.saveAccessCode(code) },
+                                onDisableAccessCode = viewModel::disableAccessCode,
                                 onRefreshPermissions = viewModel::refreshPermissions,
                                 onToggleDefaultAnonymous = viewModel::updateDefaultAnonymous,
                                 onOpenUpdateDownload = { url ->
@@ -548,6 +659,35 @@ fun SemexAuthenticatedShell(
         allTickets = allTickets,
         pendingEmailDispatch = pendingEmailDispatch
     )
+}
+
+/** Las pantallas completas no llevan barra inferior; sin esto, sus avisos y errores no se verían. */
+@Composable
+private fun WithMessages(hostState: SnackbarHostState, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        content()
+        SnackbarHost(
+            hostState = hostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+        )
+    }
+}
+
+/** Android 13+: pide permiso de notificaciones una sola vez, ya dentro de la app. */
+@Composable
+private fun AskNotificationPermissionOnce() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("semex_ui", Context.MODE_PRIVATE)
+        if (!SemexNotifications.canNotify(context) && !prefs.getBoolean("asked_notifications", false)) {
+            prefs.edit().putBoolean("asked_notifications", true).apply()
+            launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 }
 
 @Composable
