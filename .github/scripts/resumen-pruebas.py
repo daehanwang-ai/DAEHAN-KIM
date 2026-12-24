@@ -16,7 +16,8 @@ for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
         if problem is not None:
             failed += 1
             lines = (problem.text or "").splitlines()
-            own_code = [line for line in lines[1:] if "com.example" in line]
-            print("      " + "\n      ".join(lines[:3] + own_code[:6]))
+            message = [line for line in lines if not line.startswith("\tat ")]
+            own_code = [line for line in lines if line.startswith("\tat com.example")]
+            print("      " + "\n      ".join(message[:12] + own_code[:6]))
 print(f"RESUMEN: {total} pruebas, {failed} con falla")
 sys.exit(1 if failed or total == 0 else 0)

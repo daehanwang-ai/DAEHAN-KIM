@@ -171,12 +171,17 @@ class PortalUiTest {
 
         scrollTo("home_area_card_cafeteria").performClick()
         scrollTo("publish_post_button").performClick()
+        rule.mainClock.autoAdvance = false
         tag("post_title_input").writeInDialog("Menú especial de fin de año")
+        rule.mainClock.advanceTimeBy(500)
         tag("confirm_publish_post_button").performClick()
+        rule.mainClock.advanceTimeBy(500)
         tag("dialog_error").assertIsDisplayed()
         tag("link_url_input").writeInDialog("https://drive.google.com/file/d/menu/view")
+        rule.mainClock.advanceTimeBy(500)
         capture("06_publicar")
         tag("confirm_publish_post_button").performClick()
+        rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         rule.onNodeWithText("Menú especial de fin de año").assertIsDisplayed()
         rule.onNodeWithText("Publicado para todos los colaboradores.").assertIsDisplayed()
