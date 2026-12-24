@@ -63,13 +63,7 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions {
-    unitTests {
-      isIncludeAndroidResources = true
-      // Permite guardar capturas de las pantallas durante las pruebas (build/pantallas)
-      all { it.systemProperty("robolectric.pixelCopyRenderMode", "hardware") }
-    }
-  }
+  testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true

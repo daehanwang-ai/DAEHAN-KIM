@@ -6,20 +6,16 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.Base64
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -34,6 +30,7 @@ import com.example.data.ServiceChannel
 import com.example.ui.SemexSession
 import com.example.ui.VocViewModel
 import com.example.ui.theme.SemexTheme
+import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -45,6 +42,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -82,9 +80,13 @@ class PortalUiTest {
         return tag(name)
     }
 
-    private fun capture(name: String, node: SemanticsNodeInteraction = rule.onRoot()) {
+    /** Guarda lo que se ve (o el diálogo abierto encima) en build/pantallas. */
+    private fun capture(name: String) {
         rule.waitForIdle()
-        val bitmap = node.captureToImage().asAndroidBitmap()
+        val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
+        val view = (dialog?.window ?: rule.activity.window).decorView
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(bitmap)) }
         File("build/pantallas").apply { mkdirs() }.resolve("$name.png").outputStream().use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
@@ -165,7 +167,7 @@ class PortalUiTest {
         tag("confirm_publish_post_button").performClick()
         tag("dialog_error").assertIsDisplayed()
         tag("link_url_input").performTextInput("https://drive.google.com/file/d/menu/view")
-        capture("06_publicar", rule.onNode(isDialog()))
+        capture("06_publicar")
         tag("confirm_publish_post_button").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Menú especial de fin de año").assertIsDisplayed()
@@ -180,7 +182,7 @@ class PortalUiTest {
         tag("notice_area_cafeteria").performClick()
         tag("notice_title_input").performTextInput("Auditoría de higiene el lunes")
         tag("notice_body_input").performTextInput("Tener lista la bitácora de temperaturas.")
-        capture("07_nuevo_aviso", rule.onNode(isDialog()))
+        capture("07_nuevo_aviso")
         tag("confirm_send_notice_button").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Auditoría de higiene el lunes").assertIsDisplayed()
@@ -225,6 +227,7 @@ class PortalUiTest {
 
     @Test
     fun acceso_con_correo_valida_antes_de_enviar() {
+        FirebaseApp.initializeApp(rule.activity)
         rule.setContent { SemexTheme(darkTheme = false) { AuthScreen(onHoldSession = {}, onAuthSuccess = {}) } }
         rule.waitForIdle()
         capture("11_acceso")
@@ -236,5 +239,14 @@ class PortalUiTest {
         tag("email_submit_button").performScrollTo().performClick()
         rule.onNodeWithText("La contraseña debe tener al menos 8 caracteres.").assertExists()
         capture("12_crear_cuenta")
+    }
+
+    @Test
+    fun sonda_dialogo_existente() {
+        openAs("owner", "Daehan Kim", AccessPolicy.OWNER_EMAIL)
+        tag("nav_tab_ajustes").performClick()
+        scrollTo("add_area_admin_button").performClick()
+        tag("area_admin_name_input").performTextInput("Jefe")
+        rule.waitForIdle()
     }
 }

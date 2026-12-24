@@ -15,6 +15,8 @@ for path in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
         print(f"{mark} {case.get('classname').split('.')[-1]}.{case.get('name')}")
         if problem is not None:
             failed += 1
-            print("      " + "\n      ".join((problem.text or "").splitlines()[:12]))
+            lines = (problem.text or "").splitlines()
+            own_code = [line for line in lines[1:] if "com.example" in line]
+            print("      " + "\n      ".join(lines[:3] + own_code[:6]))
 print(f"RESUMEN: {total} pruebas, {failed} con falla")
 sys.exit(1 if failed or total == 0 else 0)
