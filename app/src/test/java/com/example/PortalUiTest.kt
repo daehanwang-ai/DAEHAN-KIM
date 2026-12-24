@@ -83,9 +83,28 @@ class PortalUiTest {
         return tag(name)
     }
 
-    /** Escribe sin enfocar: en Robolectric, enfocar un campo dentro de un diálogo no termina nunca. */
+    /**
+     * En Robolectric un diálogo con campos de texto nunca queda en reposo (tampoco los que la app ya tenía),
+     * por eso dentro de él el reloj avanza a mano.
+     */
+    private fun insideDialog(steps: () -> Unit) {
+        rule.mainClock.autoAdvance = false
+        settle()
+        steps()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    private fun settle() = rule.mainClock.advanceTimeBy(500)
+
     private fun SemanticsNodeInteraction.writeInDialog(value: String) {
         performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(value)) }
+        settle()
+    }
+
+    private fun SemanticsNodeInteraction.clickInDialog() {
+        performClick()
+        settle()
     }
 
     /** Guarda lo que se ve (o el diálogo abierto encima) en build/pantallas. */
@@ -171,18 +190,14 @@ class PortalUiTest {
 
         scrollTo("home_area_card_cafeteria").performClick()
         scrollTo("publish_post_button").performClick()
-        rule.mainClock.autoAdvance = false
-        tag("post_title_input").writeInDialog("Menú especial de fin de año")
-        rule.mainClock.advanceTimeBy(500)
-        tag("confirm_publish_post_button").performClick()
-        rule.mainClock.advanceTimeBy(500)
-        tag("dialog_error").assertIsDisplayed()
-        tag("link_url_input").writeInDialog("https://drive.google.com/file/d/menu/view")
-        rule.mainClock.advanceTimeBy(500)
-        capture("06_publicar")
-        tag("confirm_publish_post_button").performClick()
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
+        insideDialog {
+            tag("post_title_input").writeInDialog("Menú especial de fin de año")
+            tag("confirm_publish_post_button").clickInDialog()
+            tag("dialog_error").assertIsDisplayed()
+            tag("link_url_input").writeInDialog("https://drive.google.com/file/d/menu/view")
+            capture("06_publicar")
+            tag("confirm_publish_post_button").clickInDialog()
+        }
         rule.onNodeWithText("Menú especial de fin de año").assertIsDisplayed()
         rule.onNodeWithText("Publicado para todos los colaboradores.").assertIsDisplayed()
     }
@@ -192,12 +207,13 @@ class PortalUiTest {
         openAs("owner", "Daehan Kim", AccessPolicy.OWNER_EMAIL)
         tag("nav_tab_dashboard").performClick()
         tag("new_notice_button").performClick()
-        tag("notice_area_cafeteria").performClick()
-        tag("notice_title_input").writeInDialog("Auditoría de higiene el lunes")
-        tag("notice_body_input").writeInDialog("Tener lista la bitácora de temperaturas.")
-        capture("07_nuevo_aviso")
-        tag("confirm_send_notice_button").performClick()
-        rule.waitForIdle()
+        insideDialog {
+            tag("notice_area_cafeteria").clickInDialog()
+            tag("notice_title_input").writeInDialog("Auditoría de higiene el lunes")
+            tag("notice_body_input").writeInDialog("Tener lista la bitácora de temperaturas.")
+            capture("07_nuevo_aviso")
+            tag("confirm_send_notice_button").clickInDialog()
+        }
         rule.onNodeWithText("Auditoría de higiene el lunes").assertIsDisplayed()
     }
 
