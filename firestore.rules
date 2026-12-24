@@ -1,15 +1,16 @@
 rules_version = '2';
 
 // =============================================================================
-// SEMEX · Reglas de seguridad de Firestore (v2.0)
+// SEMEX · Reglas de seguridad de Firestore (v3.0)
 //
 // Roles
 //   - Propietario: daehanwang@gmail.com (fijo en estas reglas; nadie más puede cambiarlo).
 //   - Master adjunto: hasta 3 correos en config/access.masterEmails (solo el propietario los edita).
 //   - Administrador de área: documento admins/{correo} con channelIds y active == true
 //     (lo crean los Masters). Solo ve, responde y analiza sus áreas.
-//   - Colaborador: cualquier cuenta de Google. Envía VOC, califica menús y lee
-//     únicamente las respuestas de SUS propios VOC.
+//   - Colaborador: cuenta con sesión (Google o correo) registrada con el código de acceso
+//     que define el Master. Envía 1 VOC por día, califica menús, ve las publicaciones de las
+//     áreas y lee únicamente las respuestas de SUS propios VOC.
 // =============================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -72,6 +73,27 @@ service cloud.firestore {
         || (isActiveAreaAdmin() && channelId in get(adminPath()).data.channelIds);
     }
 
+    // ------------------------------------------------------------------ Acceso de empleados
+    // config/enrollment existe solo cuando el Master activó el código de acceso.
+    function enrollmentPath() {
+      return /databases/$(database)/documents/config/enrollment;
+    }
+
+    function memberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.uid);
+    }
+
+    // Empleado: con código activo, su registro debe ser posterior al último cambio de código.
+    function isEmployee() {
+      return isSignedIn() && (
+        isOwnerAccount()
+        || !exists(enrollmentPath())
+        || (exists(memberPath())
+            && get(memberPath()).data.joinedAt >= get(enrollmentPath()).data.updatedAt)
+        || isCoMaster()
+        || isActiveAreaAdmin());
+    }
+
     // ------------------------------------------------------------------ Utilidades
     function isValidEmail(email) {
       return email is string
@@ -85,6 +107,12 @@ service cloud.firestore {
 
     function changed() {
       return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Vacío o enlace seguro (PDF, carpeta de Drive, sitio web).
+    function isOptionalHttpsUrl(value) {
+      return value is string
+        && (value == '' || (value.size() <= 500 && value.matches('^https://[^\\s]{3,490}$')));
     }
 
     function isDayKey(value) {
@@ -109,6 +137,42 @@ service cloud.firestore {
       allow get: if isMaster();
       allow create, update: if isOwnerAccount() && isValidAccessConfig(request.resource.data);
       allow delete: if isOwnerAccount();
+    }
+
+    // ------------------------------------------------------------------ código de acceso
+    // Lo define un Master. Los empleados no pueden leerlo: solo saben si se pide (config/public).
+    match /config/enrollment {
+      allow get: if isMaster();
+      allow create, update: if isMaster()
+        && request.resource.data.keys().hasOnly(['code', 'updatedBy', 'updatedAt'])
+        && request.resource.data.code is string
+        && request.resource.data.code.matches('^[A-Z0-9-]{6,20}$')
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/config/public).data.enrollmentSince == request.time;
+      allow delete: if isMaster()
+        && getAfter(/databases/$(database)/documents/config/public).data.enrollmentRequired == false;
+    }
+
+    match /config/public {
+      allow get: if isSignedIn();
+      allow create, update: if isMaster()
+        && request.resource.data.keys().hasOnly(['enrollmentRequired', 'enrollmentSince', 'updatedBy'])
+        && request.resource.data.enrollmentRequired is bool
+        && request.resource.data.enrollmentRequired == existsAfter(enrollmentPath())
+        && request.resource.data.enrollmentSince == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+    }
+
+    // Registro del empleado: se crea solo si escribe el código vigente.
+    match /members/{userId} {
+      allow get: if isSelf(userId);
+      allow create, update: if isSelf(userId)
+        && request.resource.data.keys().hasOnly(['userId', 'code', 'joinedAt'])
+        && request.resource.data.userId == userId
+        && request.resource.data.joinedAt == request.time
+        && request.resource.data.code == get(enrollmentPath()).data.code;
+      allow delete: if isMaster();
     }
 
     // ------------------------------------------------------------------ admins/{email}
@@ -150,8 +214,8 @@ service cloud.firestore {
     }
 
     match /channels/{channelId} {
-      allow get: if isSignedIn() && (resource.data.active == true || managesChannel(channelId));
-      allow list: if isSignedIn() && (resource.data.active == true || isMaster());
+      allow get: if isEmployee() && (resource.data.active == true || managesChannel(channelId));
+      allow list: if isEmployee() && (resource.data.active == true || isMaster());
       allow create: if isMaster()
         && request.resource.data.keys().hasOnly(['createdBy', 'code', 'name', 'subtitle', 'iconKey', 'accentHex', 'managerName', 'managerEmail', 'subCategories', 'sortOrder', 'builtIn', 'active', 'createdAt', 'updatedAt'])
         && isValidChannelFields(request.resource.data)
@@ -167,6 +231,34 @@ service cloud.firestore {
         && changed().hasOnly(['name', 'subtitle', 'managerName', 'managerEmail', 'subCategories', 'active', 'updatedAt'])
         && isValidChannelFields(request.resource.data)
         && request.resource.data.updatedAt == request.time;
+      allow delete: if isMaster();
+    }
+
+    // ------------------------------------------------------------------ límite: 1 VOC por día
+    // Querétaro usa UTC-6 todo el año (sin horario de verano).
+    function localDay(instant) {
+      return (instant - duration.value(6, 'h')).date();
+    }
+
+    function vocLimitPath() {
+      return /databases/$(database)/documents/voc_limits/$(request.auth.uid);
+    }
+
+    // El registro siempre acompaña a un VOC nuevo, en el mismo lote.
+    function isValidVocLimit(d) {
+      return d.keys().hasOnly(['userId', 'lastTicketId', 'lastVocAt'])
+        && d.userId == request.auth.uid
+        && isShortText(d.lastTicketId, 1, 128)
+        && d.lastVocAt == request.time
+        && !exists(/databases/$(database)/documents/voc_tickets/$(d.lastTicketId))
+        && existsAfter(/databases/$(database)/documents/voc_tickets/$(d.lastTicketId));
+    }
+
+    match /voc_limits/{userId} {
+      allow get: if isSelf(userId);
+      allow create: if isSelf(userId) && isValidVocLimit(request.resource.data);
+      allow update: if isSelf(userId) && isValidVocLimit(request.resource.data)
+        && localDay(request.time) > localDay(resource.data.lastVocAt);
       allow delete: if isMaster();
     }
 
@@ -207,7 +299,10 @@ service cloud.firestore {
       allow get, list: if isSignedIn()
         && (resource.data.userId == request.auth.uid || managesChannel(resource.data.channelId));
 
-      allow create: if isSignedIn() && isValidNewTicket(request.resource.data);
+      allow create: if isEmployee()
+        && isValidNewTicket(request.resource.data)
+        && getAfter(vocLimitPath()).data.lastTicketId == ticketId
+        && getAfter(vocLimitPath()).data.lastVocAt == request.time;
 
       allow update: if isSignedIn() && managesChannel(resource.data.channelId) && (
         // 1) Cambio de estado. Un VOC resuelto solo lo reabre un Master.
@@ -294,7 +389,7 @@ service cloud.firestore {
     }
 
     match /cafeteria_menus/{menuId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if isEmployee();
 
       allow create: if managesChannel('cafeteria')
         && request.resource.data.keys().hasOnly(['dateLabel', 'mealType', 'mainDish', 'subMenu1', 'subMenu2', 'sideDishes',
@@ -307,7 +402,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
 
-      allow update: if isSignedIn() && (
+      allow update: if isEmployee() && (
         // Edición del menú (comedor o Master). Las calificaciones no se tocan.
         (managesChannel('cafeteria')
           && changed().hasOnly(['dateLabel', 'mealType', 'mainDish', 'subMenu1', 'subMenu2', 'sideDishes', 'updatedAt'])
@@ -329,7 +424,7 @@ service cloud.firestore {
       match /ratings/{raterId} {
         allow get: if isSelf(raterId) || managesChannel('cafeteria');
         allow list: if managesChannel('cafeteria');
-        allow create: if isSelf(raterId)
+        allow create: if isSelf(raterId) && isEmployee()
           && request.resource.data.keys().hasOnly(['userId', 'stars', 'createdAt'])
           && request.resource.data.userId == raterId
           && request.resource.data.stars is int
@@ -338,6 +433,72 @@ service cloud.firestore {
           && getAfter(/databases/$(database)/documents/cafeteria_menus/$(menuId)).data.ratingCount
                == get(/databases/$(database)/documents/cafeteria_menus/$(menuId)).data.ratingCount + 1;
         allow update, delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------ notices
+    // Avisos internos de Administración a los responsables de cada área (un documento por área).
+    match /notices/{noticeId} {
+      allow get, list: if isSignedIn() && managesChannel(resource.data.channelId);
+      allow create: if isMaster()
+        && request.resource.data.keys().hasOnly(['groupId', 'channelId', 'channelName', 'title', 'body', 'linkUrl',
+                                                 'createdBy', 'authorName', 'createdAt'])
+        && isShortText(request.resource.data.groupId, 1, 128)
+        && isShortText(request.resource.data.channelId, 1, 128)
+        && isShortText(request.resource.data.channelName, 1, 40)
+        && isShortText(request.resource.data.title, 2, 100)
+        && isShortText(request.resource.data.body, 1, 2000)
+        && isOptionalHttpsUrl(request.resource.data.linkUrl)
+        && request.resource.data.createdBy == request.auth.uid
+        && isShortText(request.resource.data.authorName, 1, 80)
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isMaster();
+    }
+
+    // ------------------------------------------------------------------ area_posts
+    // Publicaciones de cada área para los empleados: imagen (menú JPG), enlace (PDF) o texto.
+    match /area_posts/{postId} {
+      function imagePath() {
+        return /databases/$(database)/documents/area_posts/$(postId)/attachments/image;
+      }
+
+      function parentPost() {
+        return /databases/$(database)/documents/area_posts/$(postId);
+      }
+
+      allow get, list: if isEmployee();
+      allow create: if isSignedIn()
+        && managesChannel(request.resource.data.channelId)
+        && request.resource.data.keys().hasOnly(['channelId', 'channelName', 'title', 'body', 'linkUrl', 'hasImage',
+                                                 'createdBy', 'authorName', 'createdAt'])
+        && isShortText(request.resource.data.channelId, 1, 128)
+        && isShortText(request.resource.data.channelName, 1, 40)
+        && isShortText(request.resource.data.title, 2, 100)
+        && request.resource.data.body is string && request.resource.data.body.size() <= 1000
+        && isOptionalHttpsUrl(request.resource.data.linkUrl)
+        && request.resource.data.hasImage is bool
+        && request.resource.data.hasImage == existsAfter(imagePath())
+        && (request.resource.data.hasImage || request.resource.data.linkUrl != '' || request.resource.data.body != '')
+        && request.resource.data.createdBy == request.auth.uid
+        && isShortText(request.resource.data.authorName, 1, 80)
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isSignedIn() && managesChannel(resource.data.channelId);
+
+      // Imagen JPG (Base64). Se crea solo junto con la publicación y no se modifica.
+      match /attachments/{attachmentId} {
+        allow get: if isEmployee();
+        allow create: if isSignedIn()
+          && attachmentId == 'image'
+          && !exists(parentPost())
+          && getAfter(parentPost()).data.createdBy == request.auth.uid
+          && getAfter(parentPost()).data.hasImage == true
+          && request.resource.data.keys().hasOnly(['mime', 'data', 'width', 'height', 'createdBy', 'createdAt'])
+          && request.resource.data.mime == 'image/jpeg'
+          && request.resource.data.data is string && request.resource.data.data.size() <= 900000
+          && request.resource.data.width is int && request.resource.data.height is int
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isSignedIn() && managesChannel(get(parentPost()).data.channelId);
       }
     }
 
