@@ -58,6 +58,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.BuildConfig
 import com.example.R
 import com.example.auth.AuthScreen
+import com.example.auth.EmailAuthHelper
+import com.example.auth.VerifyEmailCard
 import com.example.data.DefaultChannels
 import com.example.data.EmailDispatchRouter
 import com.example.data.FirestoreVocRepository
@@ -128,13 +130,15 @@ fun SemexApp() {
         )
     } else {
         val user = currentUser!!
-        key(user.uid) {
+        var isEmailVerified by remember(user.uid) { mutableStateOf(user.isEmailVerified) }
+        // Al verificar el correo cambian los permisos: se empieza una sesión nueva
+        key(user.uid, isEmailVerified) {
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
             val credentialManager = remember(context) { CredentialManager.create(context) }
 
             val vm: VocViewModel = viewModel(
-                key = "semex_vm_${user.uid}",
+                key = "semex_vm_${user.uid}_$isEmailVerified",
                 factory = object : androidx.lifecycle.ViewModelProvider.Factory {
                     @Suppress("UNCHECKED_CAST")
                     override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
@@ -159,6 +163,16 @@ fun SemexApp() {
             SemexSession(
                 viewModel = vm,
                 onPushTopics = pushSubscriptions::sync,
+                verifyEmailCard = {
+                    if (!isEmailVerified) {
+                        VerifyEmailCard(
+                            email = user.email.orEmpty(),
+                            onSend = EmailAuthHelper::sendVerification,
+                            onCheck = EmailAuthHelper::refreshVerification,
+                            onVerified = { isEmailVerified = true }
+                        )
+                    }
+                },
                 onSignOut = {
                     scope.launch {
                         pushSubscriptions.clear()
@@ -177,6 +191,7 @@ fun SemexApp() {
 fun SemexSession(
     viewModel: VocViewModel,
     onPushTopics: (Set<String>) -> Unit,
+    verifyEmailCard: @Composable () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val accessGate by viewModel.accessGate.collectAsStateWithLifecycle()
@@ -190,9 +205,10 @@ fun SemexSession(
             userEmail = viewModel.currentUserEmail,
             isBusy = isBusy,
             onSubmit = viewModel::joinWithCode,
+            verifyEmailCard = verifyEmailCard,
             onSignOut = onSignOut
         )
-        AccessGate.GRANTED -> SemexAuthenticatedShell(viewModel, onPushTopics, onSignOut)
+        AccessGate.GRANTED -> SemexAuthenticatedShell(viewModel, onPushTopics, verifyEmailCard, onSignOut)
     }
 }
 
@@ -200,6 +216,7 @@ fun SemexSession(
 fun SemexAuthenticatedShell(
     viewModel: VocViewModel,
     onPushTopics: (Set<String>) -> Unit,
+    verifyEmailCard: @Composable () -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -616,6 +633,7 @@ fun SemexAuthenticatedShell(
                                 appRelease = appRelease,
                                 accessCode = accessCode,
                                 isBusy = isBusy,
+                                verifyEmailCard = verifyEmailCard,
                                 onShowFeedback = viewModel::showFeedback,
                                 onSaveAccessCode = { code -> viewModel.saveAccessCode(code) },
                                 onDisableAccessCode = viewModel::disableAccessCode,

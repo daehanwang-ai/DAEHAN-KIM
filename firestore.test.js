@@ -601,6 +601,19 @@ test("Código de acceso: sin código la app queda abierta; con código solo entr
   await assertFails(joinWithCode(bobDb, EMP_BOB_UID, "SEMEX-2027"));
   await assertSucceeds(joinWithCode(aliceDb, EMP_ALICE_UID, "PLANTA-QRO-7"));
   await assertSucceeds(activeChannels(aliceDb));
+
+  // Al quitar el código vuelve el acceso abierto; quitarlo exige actualizar el aviso público a la vez
+  const removeCode = (db, uid, enrollmentRequired) => {
+    const batch = db.batch();
+    batch.delete(db.collection("config").doc("enrollment"));
+    batch.set(db.collection("config").doc("public"), { enrollmentRequired, enrollmentSince: ts(db), updatedBy: uid });
+    return batch.commit();
+  };
+  await assertFails(removeCode(aliceDb, EMP_ALICE_UID, false));
+  await assertFails(removeCode(ownerDb, OWNER_UID, true));
+  await assertFails(ownerDb.collection("config").doc("enrollment").delete());
+  await assertSucceeds(removeCode(ownerDb, OWNER_UID, false));
+  await assertSucceeds(activeChannels(bobDb));
 });
 
 test("Límite: 1 VOC por persona y día (hora de Querétaro), aplicado en el servidor", async () => {

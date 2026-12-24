@@ -42,6 +42,7 @@ fun EnrollmentScreen(
     userEmail: String,
     isBusy: Boolean,
     onSubmit: (code: String, onError: (String) -> Unit) -> Unit,
+    verifyEmailCard: @Composable () -> Unit,
     onSignOut: () -> Unit
 ) {
     var code by rememberSaveable { mutableStateOf("") }
@@ -110,6 +111,7 @@ fun EnrollmentScreen(
                         }
                     }
                 }
+                verifyEmailCard()
                 Text(
                     text = "Entraste como $userEmail",
                     style = MaterialTheme.typography.bodySmall,

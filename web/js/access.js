@@ -100,7 +100,24 @@ export function CodeScreen({ user }) {
       <${Problem}>${problem}<//>
       <button type="submit" class="button primary big" disabled=${busy}>${busy ? "Verificando..." : "Continuar"}</button>
     </form>
+    ${!user.emailVerified && html`<${VerifyCard} user=${user} />`}
     <p class="small centered">Entraste como ${user.email}</p>
     <button type="button" class="button quiet" onClick=${backend.leave}>Usar otra cuenta</button>
   </div></main>`;
+}
+
+/** Sin correo verificado, las reglas no dan permisos de responsable (alguien podría registrar un correo ajeno). */
+export function VerifyCard({ user }) {
+  const [isSent, setSent] = useState(false);
+  const { busy, problem, run, setProblem } = useAction();
+  const send = async () => { if (await run(backend.sendVerification, "No se pudo enviar el correo. Espera unos minutos e inténtalo de nuevo.")) setSent(true); };
+  const check = () => run(async () => {
+    if (await backend.refreshSession()) location.reload();
+    else setTimeout(() => setProblem("Aún no aparece verificado. Abre el enlace del correo y vuelve a tocar aquí."));
+  });
+  return html`<section class="card"><h2>¿Eres responsable de un área?</h2>
+    <p>${isSent ? `Enviamos un enlace a ${user.email}. Ábrelo y después toca "Ya lo verifiqué". Revisa también el correo no deseado.` : "Verifica tu correo para administrar tu área. Si solo envías VOC, no hace falta."}</p>
+    <${Problem}>${problem}<//>
+    <div class="actions"><button type="button" class="button outline" disabled=${busy} onClick=${send}>${isSent ? "Enviar otra vez" : "Verificar mi correo"}</button>
+      ${isSent && html`<button type="button" class="button primary" disabled=${busy} onClick=${check}>Ya lo verifiqué</button>`}</div></section>`;
 }

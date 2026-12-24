@@ -1,6 +1,7 @@
 // Ajustes: cuenta y, para Masters, código de acceso y administradores de área.
 import { html, useState } from "../vendor/preact-htm.js";
 import * as backend from "./backend.js";
+import { VerifyCard } from "./access.js";
 import { AdminDialog } from "./editors.js";
 import { isCodeValid, MSG, normalizeCode } from "./logic.js";
 import { Await, ConfirmDialog, Field, Icon, Problem, toast, useAction, useLive } from "./ui.js";
@@ -16,22 +17,6 @@ export function SettingsScreen({ user, profile, activeChannels }) {
       <p><strong>iPhone:</strong> abre esta página en Safari, toca Compartir y elige "Agregar a inicio".</p>
       <p><strong>Android:</strong> abre el menú de Chrome y elige "Agregar a la pantalla principal".</p></section>
   </div>`;
-}
-
-/** Sin correo verificado, las reglas no dan permisos de responsable (alguien podría registrar un correo ajeno). */
-function VerifyCard({ user }) {
-  const [isSent, setSent] = useState(false);
-  const { busy, problem, run, setProblem } = useAction();
-  const send = async () => { if (await run(backend.sendVerification, "No se pudo enviar el correo. Espera unos minutos e inténtalo de nuevo.")) setSent(true); };
-  const check = () => run(async () => {
-    if (await backend.refreshSession()) location.reload();
-    else setTimeout(() => setProblem("Aún no aparece verificado. Abre el enlace del correo y vuelve a tocar aquí."));
-  });
-  return html`<section class="card"><h2>¿Eres responsable de un área?</h2>
-    <p>${isSent ? `Enviamos un enlace a ${user.email}. Ábrelo y después toca "Ya lo verifiqué". Revisa también el correo no deseado.` : "Verifica tu correo para administrar tu área. Si solo envías VOC, no hace falta."}</p>
-    <${Problem}>${problem}<//>
-    <div class="actions"><button type="button" class="button outline" disabled=${busy} onClick=${send}>${isSent ? "Enviar otra vez" : "Verificar mi correo"}</button>
-      ${isSent && html`<button type="button" class="button primary" disabled=${busy} onClick=${check}>Ya lo verifiqué</button>`}</div></section>`;
 }
 
 function AnonymousCard({ user }) {

@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.view.children
 import com.example.auth.AuthScreen
+import com.example.auth.VerifyEmailCard
 import com.example.data.AccessPolicy
 import com.example.data.AccessRole
 import com.example.data.AccessProfile
@@ -277,6 +278,26 @@ class PortalUiTest {
         rule.waitForIdle()
         rule.onNodeWithText("Código incorrecto. Revisa el que publicó Servicios Generales.").assertIsDisplayed()
         capture("10_codigo_incorrecto")
+    }
+
+    @Test
+    fun responsable_sin_google_verifica_su_correo() {
+        var isLinkOpened = false
+        var isVerified = false
+        rule.setContent {
+            SemexTheme(darkTheme = false) {
+                VerifyEmailCard("rutas@proveedor.com", onSend = { null }, onCheck = { isLinkOpened }, onVerified = { isVerified = true })
+            }
+        }
+        tag("send_verification_button").performClick()
+        rule.onNodeWithText("Enviamos un enlace a rutas@proveedor.com.", substring = true).assertIsDisplayed()
+        tag("check_verification_button").performClick()
+        rule.onNodeWithText("Aún no aparece verificado.", substring = true).assertIsDisplayed()
+        assertFalse(isVerified)
+        isLinkOpened = true
+        tag("check_verification_button").performClick()
+        rule.waitForIdle()
+        assertTrue(isVerified)
     }
 
     @Test

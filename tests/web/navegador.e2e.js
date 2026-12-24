@@ -185,6 +185,34 @@ test("de la administración al empleado y de vuelta", async (t) => {
     await see(employee.getByText("Resuelto", { exact: true }));
   });
 
+  await t.test("un proveedor sin cuenta de Google verifica su correo y recibe su área", async () => {
+    await goTo(master, "Ajustes");
+    await master.getByRole("button", { name: "Agregar" }).click();
+    await dialog(master).getByLabel("Correo con el que inicia sesión").fill("rutas@proveedor.com");
+    await dialog(master).getByLabel("Nombre").fill("Pedro Ramos");
+    await dialog(master).getByRole("button", { name: "Transporte de personal" }).click();
+    await dialog(master).getByRole("button", { name: "Guardar" }).click();
+    await see(master.getByText("rutas@proveedor.com"));
+
+    const provider = await open();
+    await provider.getByRole("button", { name: "Entrar con correo y contraseña" }).click();
+    await provider.getByRole("button", { name: "No tengo cuenta: crear una" }).click();
+    await provider.getByLabel("Nombre y apellido").fill("Pedro Ramos");
+    await provider.getByLabel("Correo", { exact: true }).fill("rutas@proveedor.com");
+    await provider.getByLabel(/^Contraseña/).fill(PASSWORD);
+    await provider.getByRole("button", { name: "Crear cuenta" }).click();
+    await provider.getByRole("button", { name: "Verificar mi correo" }).click();
+    await provider.getByRole("button", { name: "Ya lo verifiqué" }).click();
+    await see(provider.getByText(/Aún no aparece verificado/));
+
+    const { oobCodes } = await (await fetch("http://127.0.0.1:9099/emulator/v1/projects/demo-semex/oobCodes")).json();
+    await fetch(oobCodes.find((code) => code.email === "rutas@proveedor.com" && code.requestType === "VERIFY_EMAIL").oobLink);
+    await provider.getByRole("button", { name: "Ya lo verifiqué" }).click();
+    await goTo(provider, /Bandeja/);
+    await see(provider.getByRole("heading", { name: "Bandeja" }));
+    assert.equal(await provider.getByText("La sopa llegó fría").count(), 0, "no ve los VOC del comedor");
+  });
+
   await t.test("una empleada no puede abrir la bandeja ni escribiendo la dirección", async () => {
     await employee.goto(`${SITE}/#/bandeja`);
     await see(employee.getByRole("heading", { name: "Hola, María" }));
@@ -201,7 +229,8 @@ test("entrar con Google abre la ventana de Google y vuelve con la sesión inicia
 });
 
 test("el navegador no reporta errores ni bloqueos de seguridad", () => {
-  // El código incorrecto se rechaza a propósito en el recorrido
-  const unexpected = browserErrors.filter((text) => !/permission|PERMISSION|400 \(Bad Request\)|403 \(Forbidden\)/.test(text));
-  assert.deepEqual(unexpected, []);
+  // El único rechazo esperado es el del código de acceso incorrecto, escrito a propósito en el recorrido
+  const [wrongCode, ...others] = browserErrors.filter((text) => !/403 \(Forbidden\)/.test(text));
+  assert.match(wrongCode, /false for 'create'/);
+  assert.deepEqual(others, []);
 });

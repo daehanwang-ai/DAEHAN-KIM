@@ -35,6 +35,21 @@ object EmailAuthHelper {
         Firebase.auth.sendPasswordResetEmail(email.trim()).await()
     }
 
+    suspend fun sendVerification(): String? = messageOnFailure {
+        Firebase.auth.setLanguageCode("es")
+        Firebase.auth.currentUser?.sendEmailVerification()?.await()
+    }
+
+    /** Vuelve a leer la cuenta y renueva el permiso que revisan las reglas de Firestore. */
+    suspend fun refreshVerification(): Boolean {
+        val user = Firebase.auth.currentUser ?: return false
+        messageOnFailure {
+            user.reload().await()
+            user.getIdToken(true).await()
+        }
+        return user.isEmailVerified
+    }
+
     private suspend fun messageOnFailure(action: suspend () -> Unit): String? = try {
         action()
         null

@@ -99,6 +99,7 @@ fun RoutingSettingsScreen(
     appRelease: AppReleaseInfo?,
     accessCode: String?,
     isBusy: Boolean,
+    verifyEmailCard: @Composable () -> Unit,
     onShowFeedback: (String) -> Unit,
     onSaveAccessCode: (String) -> Unit,
     onDisableAccessCode: () -> Unit,
@@ -243,6 +244,8 @@ fun RoutingSettingsScreen(
                 }
             }
         }
+
+        item(key = "verify_email_card") { verifyEmailCard() }
 
         // Default anonymous preference
         item(key = "preferences_card") {
