@@ -116,9 +116,10 @@ class PortalUiTest {
             settle()
         }
 
-        private fun settle() {
-            rule.mainClock.advanceTimeBy(500)
+        /** Primero llega el cambio de estado al hilo principal y después se dibuja con el reloj de Compose. */
+        private fun settle() = repeat(2) {
             shadowOf(Looper.getMainLooper()).idle()
+            rule.mainClock.advanceTimeBy(300)
         }
 
         private fun composeRoot(view: View): RootForTest? = when (view) {

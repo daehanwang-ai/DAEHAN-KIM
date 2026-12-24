@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -398,12 +398,7 @@ fun PostEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text("Publicar en $channelName") },
         text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            ScrollableFields(errorText) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it.take(AreaContentValidator.MAX_TITLE); errorText = null },
@@ -473,7 +468,6 @@ fun PostEditorDialog(
                         .fillMaxWidth()
                         .testTag("post_body_input")
                 )
-                errorText?.let { DialogError(it) }
             }
         },
         confirmButton = {
@@ -667,12 +661,7 @@ fun NoticeEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text("Nuevo aviso") },
         text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            ScrollableFields(errorText) {
                 Text("¿Para qué áreas? *", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -723,7 +712,6 @@ fun NoticeEditorDialog(
                         .testTag("notice_body_input")
                 )
                 LinkField(linkUrl) { linkUrl = it; errorText = null }
-                errorText?.let { DialogError(it) }
             }
         },
         confirmButton = {
@@ -755,12 +743,24 @@ private fun LinkField(value: String, onChange: (String) -> Unit) {
     )
 }
 
+/** Campos de un diálogo. El error queda fijo junto a los botones: al final del desplazamiento no se vería. */
 @Composable
-private fun DialogError(message: String) {
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.testTag("dialog_error")
-    )
+private fun ScrollableFields(errorText: String?, fields: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = fields
+        )
+        if (errorText != null) {
+            Text(
+                text = errorText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("dialog_error")
+            )
+        }
+    }
 }
