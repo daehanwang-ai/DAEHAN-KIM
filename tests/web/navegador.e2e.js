@@ -3,15 +3,27 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import { chromium } from "playwright-core";
 
-const SITE = "http://127.0.0.1:5000";
+const HOSTING = "http://127.0.0.1:5000";
+const SITE = "http://127.0.0.1:5001";
 const { firestore: [{ database }] } = JSON.parse(fs.readFileSync(new URL("../../firebase.json", import.meta.url), "utf8"));
 const PASSWORD = "clave-de-prueba-1";
 const WAIT = 15_000;
 
 let browser;
 const browserErrors = [];
+
+// Entrega lo mismo que Hosting; solo añade los emuladores (http en esta máquina) a la política de seguridad de la página
+const site = http.createServer(async (request, response) => {
+  const original = await fetch(HOSTING + request.url);
+  const type = original.headers.get("content-type") ?? "";
+  let body = Buffer.from(await original.arrayBuffer());
+  if (type.includes("text/html")) body = body.toString().replace(/(connect-src|frame-src) 'self'/g, "$1 'self' http://127.0.0.1:*");
+  response.writeHead(original.status, { "Content-Type": type });
+  response.end(body);
+});
 
 // Permiso de administrador del emulador: prepara lo que en producción ya existe
 async function setUp(url, method, body) {
@@ -24,12 +36,6 @@ const createVerifiedAccount = (email, displayName) =>
 async function open({ mobile = false } = {}) {
   const context = await browser.newContext({ locale: "es-MX", isMobile: mobile, hasTouch: mobile, viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 860 } });
   context.setDefaultTimeout(WAIT);
-  // Los emuladores están en http en esta máquina; el resto de la política de seguridad es la de producción
-  await context.route(`${SITE}/`, async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text()).replace(/(connect-src|frame-src) 'self'/g, "$1 'self' http://127.0.0.1:*");
-    await route.fulfill({ response, body });
-  });
   const page = await context.newPage();
   page.on("console", (message) => { if (message.type() === "error") browserErrors.push(message.text()); });
   page.on("pageerror", (error) => browserErrors.push(String(error)));
@@ -58,9 +64,19 @@ before(async () => {
   await setUp(`http://127.0.0.1:8085/v1/projects/demo-semex/databases/${database}/documents/config/access`, "PATCH", {
     fields: { masterEmails: { arrayValue: { values: [{ stringValue: "administracion@correo.com" }] } } },
   });
+  site.listen(5001, "127.0.0.1");
   browser = await chromium.launch({ executablePath: process.env.CHROME ?? "/usr/bin/google-chrome" });
 });
-after(() => browser?.close());
+after(async () => {
+  await browser?.close();
+  site.close();
+});
+
+test("Hosting entrega la página sin guardarla en caché y sin permitir que otro sitio la incruste", async () => {
+  const { headers } = await fetch(`${HOSTING}/`);
+  assert.equal(headers.get("cache-control"), "no-cache");
+  assert.equal(headers.get("x-frame-options"), "SAMEORIGIN");
+});
 
 test("de la administración al empleado y de vuelta", async (t) => {
   const master = await open();
