@@ -39,6 +39,7 @@ import com.example.ui.theme.SemexRadius
 @Composable
 fun EmailSignInForm(
     isLoading: Boolean,
+    messages: @Composable () -> Unit,
     onSignIn: (email: String, password: String) -> Unit,
     onRegister: (name: String, email: String, password: String) -> Unit,
     onForgotPassword: (email: String) -> Unit,
@@ -106,6 +107,8 @@ fun EmailSignInForm(
                     .fillMaxWidth()
                     .testTag("password_input")
             )
+            // Junto al botón: arriba de la pantalla quedarían fuera de la vista
+            messages()
             Button(
                 onClick = {
                     when {

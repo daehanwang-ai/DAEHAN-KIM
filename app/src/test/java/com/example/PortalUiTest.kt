@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.util.Base64
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,7 +20,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
 import com.example.auth.AuthScreen
 import com.example.data.AccessPolicy
 import com.example.data.AccessRole
@@ -78,6 +81,11 @@ class PortalUiTest {
     private fun scrollTo(name: String): SemanticsNodeInteraction {
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(name))
         return tag(name)
+    }
+
+    /** Escribe sin enfocar: en Robolectric, enfocar un campo dentro de un diálogo no termina nunca. */
+    private fun SemanticsNodeInteraction.writeInDialog(value: String) {
+        performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(value)) }
     }
 
     /** Guarda lo que se ve (o el diálogo abierto encima) en build/pantallas. */
@@ -163,10 +171,10 @@ class PortalUiTest {
 
         scrollTo("home_area_card_cafeteria").performClick()
         scrollTo("publish_post_button").performClick()
-        tag("post_title_input").performTextInput("Menú especial de fin de año")
+        tag("post_title_input").writeInDialog("Menú especial de fin de año")
         tag("confirm_publish_post_button").performClick()
         tag("dialog_error").assertIsDisplayed()
-        tag("link_url_input").performTextInput("https://drive.google.com/file/d/menu/view")
+        tag("link_url_input").writeInDialog("https://drive.google.com/file/d/menu/view")
         capture("06_publicar")
         tag("confirm_publish_post_button").performClick()
         rule.waitForIdle()
@@ -180,8 +188,8 @@ class PortalUiTest {
         tag("nav_tab_dashboard").performClick()
         tag("new_notice_button").performClick()
         tag("notice_area_cafeteria").performClick()
-        tag("notice_title_input").performTextInput("Auditoría de higiene el lunes")
-        tag("notice_body_input").performTextInput("Tener lista la bitácora de temperaturas.")
+        tag("notice_title_input").writeInDialog("Auditoría de higiene el lunes")
+        tag("notice_body_input").writeInDialog("Tener lista la bitácora de temperaturas.")
         capture("07_nuevo_aviso")
         tag("confirm_send_notice_button").performClick()
         rule.waitForIdle()
@@ -239,14 +247,5 @@ class PortalUiTest {
         tag("email_submit_button").performScrollTo().performClick()
         rule.onNodeWithText("La contraseña debe tener al menos 8 caracteres.").assertExists()
         capture("12_crear_cuenta")
-    }
-
-    @Test
-    fun sonda_dialogo_existente() {
-        openAs("owner", "Daehan Kim", AccessPolicy.OWNER_EMAIL)
-        tag("nav_tab_ajustes").performClick()
-        scrollTo("add_area_admin_button").performClick()
-        tag("area_admin_name_input").performTextInput("Jefe")
-        rule.waitForIdle()
     }
 }

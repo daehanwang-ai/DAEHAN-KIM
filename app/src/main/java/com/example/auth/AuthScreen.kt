@@ -247,35 +247,7 @@ fun AuthScreen(
                     }
                 }
 
-                infoMessage?.let { info ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(SemexRadius.Control),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = info,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                }
-
-                if (errorMessage != null) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(SemexRadius.Control),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = errorMessage!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                }
+                if (!showEmailForm) AuthMessages(errorMessage, infoMessage)
 
                 Button(
                     onClick = {
@@ -335,6 +307,7 @@ fun AuthScreen(
                 if (showEmailForm) {
                     EmailSignInForm(
                         isLoading = isLoading,
+                        messages = { AuthMessages(errorMessage, infoMessage) },
                         onSignIn = { email, password ->
                             runEmailAction({ EmailAuthHelper.signIn(email, password) }, onAuthSuccess)
                         },
@@ -376,6 +349,24 @@ fun AuthScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AuthMessages(errorMessage: String?, infoMessage: String?) {
+    val message = errorMessage ?: infoMessage ?: return
+    val isError = errorMessage != null
+    Surface(
+        color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(SemexRadius.Control),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(14.dp)
+        )
     }
 }
 

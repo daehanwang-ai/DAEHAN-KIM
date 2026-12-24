@@ -318,6 +318,10 @@ fun PortalHomeScreen(
             }
         }
 
+        // Si el comedor solo subió su menú en imagen, se ofrece aquí y no se repite más abajo
+        val cafeteriaPost = posts.firstOrNull { it.channelId == DefaultChannels.CODE_CAFETERIA }
+            ?.takeIf { todayMenus.isEmpty() }
+
         // "Menú de hoy" section
         item(key = "today_menu_section") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -350,7 +354,6 @@ fun PortalHomeScreen(
                     }
                 }
 
-                val cafeteriaPost = posts.firstOrNull { it.channelId == DefaultChannels.CODE_CAFETERIA }
                 if (todayMenus.isEmpty()) {
                     Card(
                         shape = RoundedCornerShape(SemexRadius.Card),
@@ -395,7 +398,7 @@ fun PortalHomeScreen(
 
         // Lo más reciente publicado por las áreas (rutas en PDF, comunicados...)
         val recentPosts = posts
-            .filter { post -> activeChannels.any { it.id == post.channelId } }
+            .filter { post -> post != cafeteriaPost && activeChannels.any { it.id == post.channelId } }
             .take(3)
         if (recentPosts.isNotEmpty()) {
             item(key = "recent_posts") {
