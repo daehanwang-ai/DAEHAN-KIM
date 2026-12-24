@@ -17,3 +17,9 @@ local.properties
 .env
 debug.keystore
 *-debug.log
+
+# Dependencias de pruebas, funciones y web
+node_modules/
+.firebase/
+firestore-debug.log
+firebase-debug.log

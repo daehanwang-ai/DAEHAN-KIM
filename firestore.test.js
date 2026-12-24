@@ -115,6 +115,70 @@ function buildTicket(db, uid, email, overrides = {}) {
   };
 }
 
+// Cada VOC se envía junto con voc_limits/{uid} en el mismo lote (límite: 1 por persona y día).
+function submitVoc(db, uid, ticketId, ticket, extra = () => {}) {
+  const batch = db.batch();
+  const ticketRef = db.collection("voc_tickets").doc(ticketId);
+  batch.set(ticketRef, ticket);
+  batch.set(db.collection("voc_limits").doc(uid), {
+    userId: uid,
+    lastTicketId: ticketId,
+    lastVocAt: ts(db),
+  });
+  extra(batch, ticketRef);
+  return batch.commit();
+}
+
+function areaAdminDoc(db, email, displayName, channelIds) {
+  return {
+    email,
+    displayName,
+    channelIds,
+    active: true,
+    createdBy: OWNER_UID,
+    createdAt: ts(db),
+    updatedAt: ts(db),
+  };
+}
+
+// Áreas Comedor / Transporte y un administrador de Comedor, creados por el propietario.
+async function seedAreas() {
+  const ownerDb = authedDb(OWNER_UID, OWNER_EMAIL, true);
+  await assertSucceeds(ownerDb.collection("channels").doc("cafeteria").set(buildChannel(ownerDb)));
+  await assertSucceeds(
+    ownerDb.collection("channels").doc("commuter_bus").set(
+      buildChannel(ownerDb, {
+        code: "commuter_bus",
+        name: "Transporte de personal",
+        iconKey: "bus",
+        managerEmail: "transporte-voc@semex.com",
+      })
+    )
+  );
+  await assertSucceeds(
+    ownerDb
+      .collection("admins")
+      .doc(CAFETERIA_ADMIN_EMAIL)
+      .set(areaAdminDoc(ownerDb, CAFETERIA_ADMIN_EMAIL, "Jefe Comedor", ["cafeteria"]))
+  );
+  return ownerDb;
+}
+
+function setAccessCode(db, uid, code) {
+  const batch = db.batch();
+  batch.set(db.collection("config").doc("enrollment"), { code, updatedBy: uid, updatedAt: ts(db) });
+  batch.set(db.collection("config").doc("public"), {
+    enrollmentRequired: true,
+    enrollmentSince: ts(db),
+    updatedBy: uid,
+  });
+  return batch.commit();
+}
+
+function joinWithCode(db, uid, code) {
+  return db.collection("members").doc(uid).set({ userId: uid, code, joinedAt: ts(db) });
+}
+
 test("config/access: only Owner edits co-masters (max 3, no owner); Co-master reads but cannot edit", async () => {
   const ownerDb = authedDb(OWNER_UID, OWNER_EMAIL, true);
   const coMasterDb = authedDb(COMASTER_UID, COMASTER_EMAIL, true);
@@ -222,7 +286,10 @@ test("RBAC v2.0: Area admins see ONLY their assigned channels; Employees see ONL
 
   // True anonymity: anonymousRequested == true MUST have authorName == 'Anónimo' & authorEmail == ''
   await assertFails(
-    aliceDb.collection("voc_tickets").doc("bad_anon").set(
+    submitVoc(
+      aliceDb,
+      EMP_ALICE_UID,
+      "bad_anon",
       buildTicket(aliceDb, EMP_ALICE_UID, EMP_ALICE_EMAIL, {
         anonymousRequested: true,
         authorName: "Alice",
@@ -231,7 +298,10 @@ test("RBAC v2.0: Area admins see ONLY their assigned channels; Employees see ONL
     )
   );
   await assertSucceeds(
-    aliceDb.collection("voc_tickets").doc("voc_caf_anon").set(
+    submitVoc(
+      aliceDb,
+      EMP_ALICE_UID,
+      "voc_caf_anon",
       buildTicket(aliceDb, EMP_ALICE_UID, EMP_ALICE_EMAIL, {
         anonymousRequested: true,
         authorName: "Anónimo",
@@ -242,7 +312,10 @@ test("RBAC v2.0: Area admins see ONLY their assigned channels; Employees see ONL
 
   // Bob submits RH ticket
   await assertSucceeds(
-    bobDb.collection("voc_tickets").doc("voc_hr_1").set(
+    submitVoc(
+      bobDb,
+      EMP_BOB_UID,
+      "voc_hr_1",
       buildTicket(bobDb, EMP_BOB_UID, EMP_BOB_EMAIL, {
         channelId: "labor_payroll",
         channelName: "Relaciones laborales y nómina",
@@ -285,27 +358,28 @@ test("Atomic photo attachment batch, admin-only comment transaction, and RESOLVE
   );
 
   // Create ticket + photo attachment atomically in same batch
-  const ticketRef = aliceDb.collection("voc_tickets").doc("voc_with_photo");
-  const photoRef = ticketRef.collection("attachments").doc("photo");
-  const batch = aliceDb.batch();
-  batch.set(
-    ticketRef,
-    buildTicket(aliceDb, EMP_ALICE_UID, EMP_ALICE_EMAIL, {
-      hasPhoto: true,
-      anonymousRequested: true,
-      authorName: "Anónimo",
-      authorEmail: "",
-    })
+  await assertSucceeds(
+    submitVoc(
+      aliceDb,
+      EMP_ALICE_UID,
+      "voc_with_photo",
+      buildTicket(aliceDb, EMP_ALICE_UID, EMP_ALICE_EMAIL, {
+        hasPhoto: true,
+        anonymousRequested: true,
+        authorName: "Anónimo",
+        authorEmail: "",
+      }),
+      (batch, ticketRef) =>
+        batch.set(ticketRef.collection("attachments").doc("photo"), {
+          userId: EMP_ALICE_UID,
+          mime: "image/jpeg",
+          data: "/9j/4AAQSkZJRgABAQAAAQABAAD/",
+          width: 640,
+          height: 480,
+          createdAt: ts(aliceDb),
+        })
+    )
   );
-  batch.set(photoRef, {
-    userId: EMP_ALICE_UID,
-    mime: "image/jpeg",
-    data: "/9j/4AAQSkZJRgABAQAAAQABAAD/",
-    width: 640,
-    height: 480,
-    createdAt: ts(aliceDb),
-  });
-  await assertSucceeds(batch.commit());
 
   // Author and cafeteria admin can read photo
   await assertSucceeds(aliceDb.collection("voc_tickets").doc("voc_with_photo").collection("attachments").doc("photo").get());
@@ -470,4 +544,235 @@ test("Cafeteria menus: only Comedor admin / Master manages; HR admin blocked; 1 
     updatedAt: ts(aliceDb),
   });
   await assertFails(b2.commit());
+});
+
+test("Código de acceso: sin código la app queda abierta; con código solo entran empleados registrados", async () => {
+  const ownerDb = await seedAreas();
+  const cafAdminDb = authedDb(CAFETERIA_ADMIN_UID, CAFETERIA_ADMIN_EMAIL, true);
+  const aliceDb = authedDb(EMP_ALICE_UID, EMP_ALICE_EMAIL, false);
+  const bobDb = authedDb(EMP_BOB_UID, EMP_BOB_EMAIL, false);
+  const activeChannels = (db) => db.collection("channels").where("active", "==", true).get();
+  const menus = (db) => db.collection("cafeteria_menus").get();
+
+  // Mientras el Master no defina un código, cualquier cuenta con sesión puede usar la app
+  await assertSucceeds(activeChannels(aliceDb));
+
+  // Solo un Master define el código, y el aviso público debe coincidir con la realidad
+  await assertFails(setAccessCode(aliceDb, EMP_ALICE_UID, "SEMEX-2027"));
+  await assertFails(setAccessCode(cafAdminDb, CAFETERIA_ADMIN_UID, "SEMEX-2027"));
+  await assertFails(setAccessCode(ownerDb, OWNER_UID, "abc"));
+  await assertFails(
+    ownerDb.collection("config").doc("public").set({
+      enrollmentRequired: true,
+      enrollmentSince: ts(ownerDb),
+      updatedBy: OWNER_UID,
+    })
+  );
+  await assertSucceeds(setAccessCode(ownerDb, OWNER_UID, "SEMEX-2027"));
+
+  // El empleado sabe que se pide un código, pero no puede leerlo
+  await assertSucceeds(aliceDb.collection("config").doc("public").get());
+  await assertFails(aliceDb.collection("config").doc("enrollment").get());
+
+  // Sin registro no ve áreas ni menús y no puede enviar VOC
+  await assertFails(activeChannels(aliceDb));
+  await assertFails(menus(aliceDb));
+  await assertFails(
+    submitVoc(aliceDb, EMP_ALICE_UID, "sin_registro", buildTicket(aliceDb, EMP_ALICE_UID, EMP_ALICE_EMAIL))
+  );
+
+  // Código incorrecto o registro a nombre de otro: rechazado. Código correcto: entra
+  await assertFails(joinWithCode(aliceDb, EMP_ALICE_UID, "SEMEX-2026"));
+  await assertFails(joinWithCode(aliceDb, EMP_BOB_UID, "SEMEX-2027"));
+  await assertSucceeds(joinWithCode(aliceDb, EMP_ALICE_UID, "SEMEX-2027"));
+  await assertSucceeds(activeChannels(aliceDb));
+  await assertSucceeds(menus(aliceDb));
+  await assertSucceeds(
+    submitVoc(aliceDb, EMP_ALICE_UID, "con_registro", buildTicket(aliceDb, EMP_ALICE_UID, EMP_ALICE_EMAIL))
+  );
+
+  // Master y administrador de área entran sin código (evita que el propietario se quede fuera)
+  await assertSucceeds(ownerDb.collection("channels").get());
+  await assertSucceeds(activeChannels(cafAdminDb));
+
+  // Al cambiar el código, los registros anteriores dejan de valer hasta escribir el nuevo
+  await assertSucceeds(setAccessCode(ownerDb, OWNER_UID, "PLANTA-QRO-7"));
+  await assertFails(activeChannels(aliceDb));
+  await assertFails(joinWithCode(bobDb, EMP_BOB_UID, "SEMEX-2027"));
+  await assertSucceeds(joinWithCode(aliceDb, EMP_ALICE_UID, "PLANTA-QRO-7"));
+  await assertSucceeds(activeChannels(aliceDb));
+});
+
+test("Límite: 1 VOC por persona y día (hora de Querétaro), aplicado en el servidor", async () => {
+  await seedAreas();
+  const aliceDb = authedDb(EMP_ALICE_UID, EMP_ALICE_EMAIL, false);
+  const ticket = () => buildTicket(aliceDb, EMP_ALICE_UID, EMP_ALICE_EMAIL);
+  const limitRef = aliceDb.collection("voc_limits").doc(EMP_ALICE_UID);
+  const seedLastVoc = (date) =>
+    testEnv.withSecurityRulesDisabled((ctx) =>
+      ctx.firestore().collection("voc_limits").doc(EMP_ALICE_UID).set({
+        userId: EMP_ALICE_UID,
+        lastTicketId: "anterior",
+        lastVocAt: date,
+      })
+    );
+
+  // Un VOC sin su registro de límite se rechaza (así no se puede saltar desde una app modificada)
+  await assertFails(aliceDb.collection("voc_tickets").doc("sin_limite").set(ticket()));
+
+  // Dos VOC en un mismo lote con un solo registro de límite: rechazado
+  await assertFails(
+    submitVoc(aliceDb, EMP_ALICE_UID, "lote_1", ticket(), (batch) =>
+      batch.set(aliceDb.collection("voc_tickets").doc("lote_2"), ticket())
+    )
+  );
+
+  // Primer VOC del día: aceptado. Segundo del mismo día: rechazado, también en otra área
+  await assertSucceeds(submitVoc(aliceDb, EMP_ALICE_UID, "voc_1", ticket()));
+  await assertFails(submitVoc(aliceDb, EMP_ALICE_UID, "voc_2", ticket()));
+  await assertFails(
+    submitVoc(aliceDb, EMP_ALICE_UID, "voc_2", {
+      ...ticket(),
+      channelId: "commuter_bus",
+      channelName: "Transporte de personal",
+    })
+  );
+
+  // No se puede borrar ni mover el registro para liberar otro envío
+  await assertFails(limitRef.delete());
+  await assertFails(limitRef.set({ userId: EMP_ALICE_UID, lastTicketId: "voc_9", lastVocAt: ts(aliceDb) }));
+
+  // El día cambia a medianoche de Querétaro (UTC-6), no a medianoche UTC
+  const localMidnight = new Date(Date.now() - 6 * 3600 * 1000);
+  localMidnight.setUTCHours(6, 0, 0, 0);
+  await seedLastVoc(localMidnight);
+  await assertFails(submitVoc(aliceDb, EMP_ALICE_UID, "mismo_dia", ticket()));
+  await seedLastVoc(new Date(localMidnight.getTime() - 1000));
+  await assertSucceeds(submitVoc(aliceDb, EMP_ALICE_UID, "dia_siguiente", ticket()));
+});
+
+test("Avisos: solo Masters publican; cada administrador lee únicamente los de sus áreas", async () => {
+  const ownerDb = await seedAreas();
+  const cafAdminDb = authedDb(CAFETERIA_ADMIN_UID, CAFETERIA_ADMIN_EMAIL, true);
+  const aliceDb = authedDb(EMP_ALICE_UID, EMP_ALICE_EMAIL, true);
+  const notice = (db, uid, overrides = {}) => ({
+    groupId: "g1",
+    channelId: "cafeteria",
+    channelName: "Comedor",
+    title: "Auditoría de higiene el lunes",
+    body: "Favor de tener lista la bitácora de temperaturas.",
+    linkUrl: "",
+    createdBy: uid,
+    authorName: "Administración",
+    createdAt: ts(db),
+    ...overrides,
+  });
+  const notices = (db) => db.collection("notices");
+
+  await assertSucceeds(notices(ownerDb).doc("n_caf").set(notice(ownerDb, OWNER_UID)));
+  await assertSucceeds(
+    notices(ownerDb)
+      .doc("n_bus")
+      .set(notice(ownerDb, OWNER_UID, { channelId: "commuter_bus", channelName: "Transporte de personal" }))
+  );
+  await assertFails(notices(ownerDb).doc("n_http").set(notice(ownerDb, OWNER_UID, { linkUrl: "http://x.com/a.pdf" })));
+  await assertFails(notices(ownerDb).doc("n_vacio").set(notice(ownerDb, OWNER_UID, { title: "" })));
+
+  // El administrador de Comedor no publica avisos y solo consulta los suyos
+  await assertFails(notices(cafAdminDb).doc("n_x").set(notice(cafAdminDb, CAFETERIA_ADMIN_UID)));
+  await assertSucceeds(notices(cafAdminDb).where("channelId", "==", "cafeteria").get());
+  await assertFails(notices(cafAdminDb).where("channelId", "==", "commuter_bus").get());
+  await assertFails(notices(cafAdminDb).doc("n_bus").get());
+  await assertFails(notices(cafAdminDb).doc("n_caf").delete());
+
+  // Un empleado no ve avisos internos
+  await assertFails(notices(aliceDb).where("channelId", "==", "cafeteria").get());
+
+  // El Master ve todos y puede retirarlos
+  await assertSucceeds(notices(ownerDb).get());
+  await assertSucceeds(notices(ownerDb).doc("n_caf").delete());
+});
+
+test("Publicaciones: cada área publica imagen o enlace para los empleados, solo en su propia área", async () => {
+  const ownerDb = await seedAreas();
+  const cafAdminDb = authedDb(CAFETERIA_ADMIN_UID, CAFETERIA_ADMIN_EMAIL, true);
+  const aliceDb = authedDb(EMP_ALICE_UID, EMP_ALICE_EMAIL, true);
+  const posts = (db) => db.collection("area_posts");
+  const post = (db, uid, overrides = {}) => ({
+    channelId: "cafeteria",
+    channelName: "Comedor",
+    title: "Menú de la semana 53",
+    body: "",
+    linkUrl: "",
+    hasImage: true,
+    createdBy: uid,
+    authorName: "Jefe Comedor",
+    createdAt: ts(db),
+    ...overrides,
+  });
+  const image = (db, uid, overrides = {}) => ({
+    mime: "image/jpeg",
+    data: "/9j/4AAQSkZJRgABAQAAAQABAAD/",
+    width: 1200,
+    height: 1600,
+    createdBy: uid,
+    createdAt: ts(db),
+    ...overrides,
+  });
+  const publish = (db, id, postData, imageData) => {
+    const batch = db.batch();
+    batch.set(posts(db).doc(id), postData);
+    if (imageData) batch.set(posts(db).doc(id).collection("attachments").doc("image"), imageData);
+    return batch.commit();
+  };
+
+  // Comedor publica su menú en JPG; cualquier empleado lo ve
+  await assertSucceeds(
+    publish(cafAdminDb, "menu_53", post(cafAdminDb, CAFETERIA_ADMIN_UID), image(cafAdminDb, CAFETERIA_ADMIN_UID))
+  );
+  await assertSucceeds(posts(aliceDb).orderBy("createdAt", "desc").limit(20).get());
+  await assertSucceeds(posts(aliceDb).doc("menu_53").collection("attachments").doc("image").get());
+
+  // Anunciar imagen sin adjuntarla, adjuntarla sin anunciarla o publicar vacío: rechazado
+  await assertFails(publish(cafAdminDb, "sin_imagen", post(cafAdminDb, CAFETERIA_ADMIN_UID)));
+  await assertFails(
+    publish(
+      cafAdminDb,
+      "imagen_oculta",
+      post(cafAdminDb, CAFETERIA_ADMIN_UID, { hasImage: false, body: "Texto" }),
+      image(cafAdminDb, CAFETERIA_ADMIN_UID)
+    )
+  );
+  await assertFails(publish(cafAdminDb, "vacio", post(cafAdminDb, CAFETERIA_ADMIN_UID, { hasImage: false })));
+
+  // Transporte publica un enlace PDF (https obligatorio); Comedor no puede publicar por Transporte
+  const busPdf = (db, uid, overrides = {}) =>
+    post(db, uid, {
+      channelId: "commuter_bus",
+      channelName: "Transporte de personal",
+      title: "Rutas y horarios enero",
+      hasImage: false,
+      linkUrl: "https://drive.google.com/file/d/abc/view",
+      ...overrides,
+    });
+  await assertSucceeds(publish(ownerDb, "rutas", busPdf(ownerDb, OWNER_UID)));
+  await assertFails(publish(ownerDb, "rutas_http", busPdf(ownerDb, OWNER_UID, { linkUrl: "http://x.com/r.pdf" })));
+  await assertFails(publish(ownerDb, "rutas_js", busPdf(ownerDb, OWNER_UID, { linkUrl: "javascript:alert(1)" })));
+  await assertFails(publish(cafAdminDb, "ajeno", busPdf(cafAdminDb, CAFETERIA_ADMIN_UID)));
+
+  // Un empleado no publica, no reemplaza la imagen ni borra
+  await assertFails(
+    publish(aliceDb, "falso", post(aliceDb, EMP_ALICE_UID, { hasImage: false, body: "Menú falso" }))
+  );
+  await assertFails(
+    posts(aliceDb).doc("menu_53").collection("attachments").doc("image").set(image(aliceDb, EMP_ALICE_UID))
+  );
+  await assertFails(posts(aliceDb).doc("menu_53").delete());
+
+  // El área retira solo lo suyo, con todo e imagen
+  await assertFails(posts(cafAdminDb).doc("rutas").delete());
+  const removal = cafAdminDb.batch();
+  removal.delete(posts(cafAdminDb).doc("menu_53").collection("attachments").doc("image"));
+  removal.delete(posts(cafAdminDb).doc("menu_53"));
+  await assertSucceeds(removal.commit());
 });
