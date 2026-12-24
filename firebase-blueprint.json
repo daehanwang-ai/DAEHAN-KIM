@@ -140,6 +140,98 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "stars", "createdAt"]
+    },
+    "EnrollmentCode": {
+      "title": "EnrollmentCode",
+      "description": "Employee access code. Exists only while the code is active; readable and writable by Masters only.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "updatedBy", "updatedAt"]
+    },
+    "PublicConfig": {
+      "title": "PublicConfig",
+      "description": "Tells signed-in users whether an access code is required. Always written together with EnrollmentCode.",
+      "type": "object",
+      "properties": {
+        "enrollmentRequired": { "type": "boolean" },
+        "enrollmentSince": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["enrollmentRequired", "enrollmentSince", "updatedBy"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Employee registered with the current access code.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "code": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "code", "joinedAt"]
+    },
+    "VocLimit": {
+      "title": "VocLimit",
+      "description": "One VOC per person and day (UTC-6). Must be written in the same batch as the ticket.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "lastTicketId": { "type": "string" },
+        "lastVocAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "lastTicketId", "lastVocAt"]
+    },
+    "AreaNotice": {
+      "title": "AreaNotice",
+      "description": "Internal notice from Administration to the managers of one area. One document per area, grouped by groupId.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "channelId": { "type": "string" },
+        "channelName": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "linkUrl": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "channelId", "channelName", "title", "body", "linkUrl", "createdBy", "authorName", "createdAt"]
+    },
+    "AreaPost": {
+      "title": "AreaPost",
+      "description": "Publication of an area for all employees: menu image, PDF link or text.",
+      "type": "object",
+      "properties": {
+        "channelId": { "type": "string" },
+        "channelName": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "linkUrl": { "type": "string" },
+        "hasImage": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "authorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["channelId", "channelName", "title", "body", "linkUrl", "hasImage", "createdBy", "authorName", "createdAt"]
+    },
+    "AreaPostImage": {
+      "title": "AreaPostImage",
+      "description": "Base64 JPEG (max 900,000 characters) created in the same batch as its AreaPost.",
+      "type": "object",
+      "properties": {
+        "mime": { "type": "string" },
+        "data": { "type": "string" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mime", "data", "width", "height", "createdBy", "createdAt"]
     }
   },
   "firestore": {
@@ -150,6 +242,13 @@
     "/voc_tickets/{ticketId}/comments/{commentId}": { "schema": { "$ref": "#/entities/VocComment" } },
     "/voc_tickets/{ticketId}/attachments/photo": { "schema": { "$ref": "#/entities/VocPhotoAttachment" } },
     "/cafeteria_menus/{menuId}": { "schema": { "$ref": "#/entities/CafeteriaMenu" } },
-    "/cafeteria_menus/{menuId}/ratings/{raterId}": { "schema": { "$ref": "#/entities/MenuRating" } }
+    "/cafeteria_menus/{menuId}/ratings/{raterId}": { "schema": { "$ref": "#/entities/MenuRating" } },
+    "/config/enrollment": { "schema": { "$ref": "#/entities/EnrollmentCode" } },
+    "/config/public": { "schema": { "$ref": "#/entities/PublicConfig" } },
+    "/members/{userId}": { "schema": { "$ref": "#/entities/Member" } },
+    "/voc_limits/{userId}": { "schema": { "$ref": "#/entities/VocLimit" } },
+    "/notices/{noticeId}": { "schema": { "$ref": "#/entities/AreaNotice" } },
+    "/area_posts/{postId}": { "schema": { "$ref": "#/entities/AreaPost" } },
+    "/area_posts/{postId}/attachments/image": { "schema": { "$ref": "#/entities/AreaPostImage" } }
   }
 }

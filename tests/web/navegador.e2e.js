@@ -222,6 +222,7 @@ test("de la administración al empleado y de vuelta", async (t) => {
 test("entrar con Google abre la ventana de Google y vuelve con la sesión iniciada", async () => {
   const page = await open();
   const [popup] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Entrar con Google" }).click()]);
+  await popup.waitForLoadState("load"); // antes de eso, la página de Google simulada ignora los clics
   await popup.getByText("Add new account").click();
   await popup.locator("#autogen-button").click();
   await popup.locator("#sign-in").click();
