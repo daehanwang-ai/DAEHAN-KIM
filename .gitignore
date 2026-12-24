@@ -28,3 +28,6 @@ firebase-debug.log
 *.jks
 *.keystore
 app/google-services.json
+
+# Configuración web que genera deploy/desplegar.sh
+web/firebase-config.json

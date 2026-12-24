@@ -3,11 +3,15 @@
   "private": true,
   "description": "Pruebas automáticas de SEMEX: reglas de Firestore y versión web contra los emuladores de Firebase.",
   "scripts": {
-    "reglas": "cd .. && NODE_PATH=tests/node_modules tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-semex \"node --test firestore.test.js\""
+    "reglas": "cd .. && NODE_PATH=tests/node_modules tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-semex \"node --test firestore.test.js\"",
+    "web:logica": "node --test \"web/*.test.js\"",
+    "web:navegador": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore,hosting --project demo-semex \"node --test tests/web/navegador.e2e.js\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
     "firebase": "^13.5.1",
-    "firebase-tools": "^16.0.1"
-  }
+    "firebase-tools": "^16.0.1",
+    "playwright-core": "^1.66.1"
+  },
+  "type": "module"
 }
