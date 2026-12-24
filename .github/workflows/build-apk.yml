@@ -52,7 +52,7 @@ jobs:
       - name: Preparar el archivo
         run: |
           cp app/build/outputs/apk/release/app-release.apk SEMEX.apk
-          echo "- 앱의 '새 버전 게시'에 입력할 값: 버전 코드 \`$SEMEX_VERSION_CODE\`, 버전 이름 \`3.0.$SEMEX_VERSION_CODE\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 앱 Ajustes의 'Publicar nueva versión'에 입력할 값: 버전 코드 \`$SEMEX_VERSION_CODE\`, 버전 이름 \`3.0.$SEMEX_VERSION_CODE\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v5
         with:
           name: SEMEX-APK
