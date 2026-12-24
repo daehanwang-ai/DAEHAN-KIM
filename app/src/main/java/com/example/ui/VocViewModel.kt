@@ -130,9 +130,9 @@ class VocViewModel(
         _manualProfileOverride
     ) { config, myAdmin, overrideProfile ->
         val live = AccessPolicy.resolve(normalizedUserEmail, config?.masterEmails.orEmpty(), myAdmin?.value)
-        val useOverride = overrideProfile != null && live == AccessPolicy.resolve(normalizedUserEmail, emptyList(), null)
+        val isPlainEmployee = live == AccessPolicy.resolve(normalizedUserEmail, emptyList(), null)
         ResolvedAccess(
-            profile = if (useOverride) overrideProfile!! else live,
+            profile = if (isPlainEmployee) overrideProfile ?: live else live,
             isFinal = config != null && myAdmin != null
         )
     }.stateIn(

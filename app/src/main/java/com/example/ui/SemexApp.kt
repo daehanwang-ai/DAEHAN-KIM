@@ -156,41 +156,50 @@ fun SemexApp() {
             )
 
             val pushSubscriptions = remember(context) { PushSubscriptions(context) }
-            val accessGate by vm.accessGate.collectAsStateWithLifecycle()
-            val isBusy by vm.isBusy.collectAsStateWithLifecycle()
-            val onSignOut: () -> Unit = {
-                scope.launch {
-                    pushSubscriptions.clear()
-                    runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
-                    auth.signOut()
-                    currentUser = null
+            SemexSession(
+                viewModel = vm,
+                onPushTopics = pushSubscriptions::sync,
+                onSignOut = {
+                    scope.launch {
+                        pushSubscriptions.clear()
+                        runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+                        auth.signOut()
+                        currentUser = null
+                    }
                 }
-            }
-
-            when (accessGate) {
-                AccessGate.CHECKING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                AccessGate.NEEDS_CODE -> EnrollmentScreen(
-                    userEmail = user.email.orEmpty(),
-                    isBusy = isBusy,
-                    onSubmit = vm::joinWithCode,
-                    onSignOut = onSignOut
-                )
-                AccessGate.GRANTED -> SemexAuthenticatedShell(
-                    viewModel = vm,
-                    pushSubscriptions = pushSubscriptions,
-                    onSignOut = onSignOut
-                )
-            }
+            )
         }
+    }
+}
+
+/** Sesión iniciada: primero el código de acceso (si está activo) y después la app. */
+@Composable
+fun SemexSession(
+    viewModel: VocViewModel,
+    onPushTopics: (Set<String>) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val accessGate by viewModel.accessGate.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+
+    when (accessGate) {
+        AccessGate.CHECKING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
+        }
+        AccessGate.NEEDS_CODE -> EnrollmentScreen(
+            userEmail = viewModel.currentUserEmail,
+            isBusy = isBusy,
+            onSubmit = viewModel::joinWithCode,
+            onSignOut = onSignOut
+        )
+        AccessGate.GRANTED -> SemexAuthenticatedShell(viewModel, onPushTopics, onSignOut)
     }
 }
 
 @Composable
 fun SemexAuthenticatedShell(
     viewModel: VocViewModel,
-    pushSubscriptions: PushSubscriptions,
+    onPushTopics: (Set<String>) -> Unit,
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -233,7 +242,7 @@ fun SemexAuthenticatedShell(
     val accessCode by viewModel.accessCode.collectAsStateWithLifecycle()
     val pushTopics by viewModel.pushTopics.collectAsStateWithLifecycle()
 
-    LaunchedEffect(pushTopics) { pushTopics?.let(pushSubscriptions::sync) }
+    LaunchedEffect(pushTopics) { pushTopics?.let(onPushTopics) }
     AskNotificationPermissionOnce()
 
     val posts = (postsState as? UiState.Success)?.data.orEmpty()
