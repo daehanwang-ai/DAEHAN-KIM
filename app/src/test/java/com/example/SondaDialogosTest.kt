@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.test.espresso.IdlingPolicies
 import com.example.ui.theme.SemexTheme
 import org.junit.Rule
 import org.junit.Test
@@ -34,8 +33,15 @@ class SondaDialogosTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
+    // Espresso solo está en la ruta de ejecución de las pruebas
+    private fun idleTimeout(seconds: Long) {
+        Class.forName("androidx.test.espresso.IdlingPolicies")
+            .getMethod("setMasterPolicyTimeout", Long::class.javaPrimitiveType, TimeUnit::class.java)
+            .invoke(null, seconds, TimeUnit.SECONDS)
+    }
+
     private fun probe(name: String, content: @Composable () -> Unit) {
-        IdlingPolicies.setMasterPolicyTimeout(6, TimeUnit.SECONDS)
+        idleTimeout(6)
         val result = try {
             rule.setContent { SemexTheme(darkTheme = false) { content() } }
             rule.waitForIdle()
@@ -43,7 +49,7 @@ class SondaDialogosTest {
         } catch (e: Throwable) {
             "NO queda en reposo (${e.javaClass.simpleName})"
         } finally {
-            IdlingPolicies.setMasterPolicyTimeout(60, TimeUnit.SECONDS)
+            idleTimeout(60)
         }
         println("SONDA $name: $result")
     }
