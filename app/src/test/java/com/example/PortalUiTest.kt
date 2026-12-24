@@ -4,9 +4,17 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Looper
 import android.util.Base64
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,9 +28,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.core.view.children
 import com.example.auth.AuthScreen
 import com.example.data.AccessPolicy
 import com.example.data.AccessRole
@@ -36,6 +44,7 @@ import com.example.ui.theme.SemexTheme
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -84,32 +93,44 @@ class PortalUiTest {
     }
 
     /**
-     * En Robolectric un diálogo con campos de texto nunca queda en reposo (tampoco los que la app ya tenía),
-     * por eso dentro de él el reloj avanza a mano.
+     * Para Compose, en Robolectric un diálogo con campos de texto nunca queda en reposo (ni el más simple),
+     * y las funciones onNode... esperan ese reposo. Aquí se actúa directamente sobre el árbol del diálogo abierto.
      */
-    private fun insideDialog(steps: () -> Unit) {
-        rule.mainClock.autoAdvance = false
-        settle()
-        steps()
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-    }
+    private inner class OpenDialog {
+        init { settle() }
 
-    private fun settle() = rule.mainClock.advanceTimeBy(500)
+        private fun nodeOrNull(tag: String): SemanticsNode? =
+            composeRoot(ShadowDialog.getLatestDialog().window!!.decorView)!!.semanticsOwner
+                .getAllSemanticsNodes(mergingEnabled = false)
+                .firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
 
-    private fun SemanticsNodeInteraction.writeInDialog(value: String) {
-        performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString(value)) }
-        settle()
-    }
+        fun has(tag: String): Boolean = nodeOrNull(tag) != null
 
-    private fun SemanticsNodeInteraction.clickInDialog() {
-        performClick()
-        settle()
+        fun click(tag: String) = act { nodeOrNull(tag)!!.config[SemanticsActions.OnClick].action!!() }
+
+        fun write(tag: String, value: String) =
+            act { nodeOrNull(tag)!!.config[SemanticsActions.SetText].action!!(AnnotatedString(value)) }
+
+        private fun act(action: () -> Unit) {
+            rule.runOnUiThread(action)
+            settle()
+        }
+
+        private fun settle() {
+            rule.mainClock.advanceTimeBy(500)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        private fun composeRoot(view: View): RootForTest? = when (view) {
+            is RootForTest -> view
+            is ViewGroup -> view.children.firstNotNullOfOrNull(::composeRoot)
+            else -> null
+        }
     }
 
     /** Guarda lo que se ve (o el diálogo abierto encima) en build/pantallas. */
-    private fun capture(name: String) {
-        rule.waitForIdle()
+    private fun capture(name: String, waitForIdle: Boolean = true) {
+        if (waitForIdle) rule.waitForIdle()
         val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }
         val view = (dialog?.window ?: rule.activity.window).decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
@@ -190,14 +211,16 @@ class PortalUiTest {
 
         scrollTo("home_area_card_cafeteria").performClick()
         scrollTo("publish_post_button").performClick()
-        insideDialog {
-            tag("post_title_input").writeInDialog("Menú especial de fin de año")
-            tag("confirm_publish_post_button").clickInDialog()
-            tag("dialog_error").assertIsDisplayed()
-            tag("link_url_input").writeInDialog("https://drive.google.com/file/d/menu/view")
-            capture("06_publicar")
-            tag("confirm_publish_post_button").clickInDialog()
+        OpenDialog().run {
+            write("post_title_input", "Menú especial de fin de año")
+            click("confirm_publish_post_button")
+            assertTrue("sin imagen, enlace ni texto no se publica", has("dialog_error"))
+            write("link_url_input", "https://drive.google.com/file/d/menu/view")
+            assertFalse("el error se quita al corregir", has("dialog_error"))
+            capture("06_publicar", waitForIdle = false)
+            click("confirm_publish_post_button")
         }
+        rule.waitForIdle()
         rule.onNodeWithText("Menú especial de fin de año").assertIsDisplayed()
         rule.onNodeWithText("Publicado para todos los colaboradores.").assertIsDisplayed()
     }
@@ -207,13 +230,14 @@ class PortalUiTest {
         openAs("owner", "Daehan Kim", AccessPolicy.OWNER_EMAIL)
         tag("nav_tab_dashboard").performClick()
         tag("new_notice_button").performClick()
-        insideDialog {
-            tag("notice_area_cafeteria").clickInDialog()
-            tag("notice_title_input").writeInDialog("Auditoría de higiene el lunes")
-            tag("notice_body_input").writeInDialog("Tener lista la bitácora de temperaturas.")
-            capture("07_nuevo_aviso")
-            tag("confirm_send_notice_button").clickInDialog()
+        OpenDialog().run {
+            click("notice_area_cafeteria")
+            write("notice_title_input", "Auditoría de higiene el lunes")
+            write("notice_body_input", "Tener lista la bitácora de temperaturas.")
+            capture("07_nuevo_aviso", waitForIdle = false)
+            click("confirm_send_notice_button")
         }
+        rule.waitForIdle()
         rule.onNodeWithText("Auditoría de higiene el lunes").assertIsDisplayed()
     }
 
