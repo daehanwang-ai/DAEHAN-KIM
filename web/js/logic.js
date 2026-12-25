@@ -114,7 +114,11 @@ export function dayTitle(day, today) {
   return `${WEEKDAYS[utc(day).getUTCDay()]} ${shortDay(day)}`;
 }
 export const momentTitle = (ms, today) => `${dayTitle(dayOf(ms), today)}, ${clockOf(ms)}`;
-export const rangeTitle = (from, to) => (from === to ? shortDay(from) : `${shortDay(from)} al ${shortDay(to)}`);
+export function rangeTitle(from, to) {
+  if (from === to) return shortDay(from);
+  const year = (day) => (from.slice(0, 4) === to.slice(0, 4) ? "" : ` ${day.slice(0, 4)}`);
+  return `${shortDay(from)}${year(from)} al ${shortDay(to)}${year(to)}`;
+}
 
 /** Servicio que se propone según la hora: la gente califica poco después de usarlo. */
 export function likelyOption(areaId, ms) {
@@ -140,7 +144,7 @@ export const isCurrentPeriod = (period, today) => periodOf(period.kind, today).s
 export function periodTitle({ kind, start }) {
   if (kind === "year") return start;
   if (kind === "month") return `${capital(MONTHS[Number(start.slice(5)) - 1])} ${start.slice(0, 4)}`;
-  return `${rangeTitle(start, addDays(start, 6))} ${addDays(start, 6).slice(0, 4)}`;
+  return `${shortDay(start)} al ${shortDay(addDays(start, 6))} ${addDays(start, 6).slice(0, 4)}`;
 }
 /** Etiqueta con la que el servidor cuenta el periodo completo; el año se suma por meses. */
 export const periodTag = ({ kind, start }) => (kind === "week" ? `s${start}` : kind === "month" ? `m${start}` : null);

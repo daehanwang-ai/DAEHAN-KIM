@@ -49,6 +49,9 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
 
   // ------------------------------------------------------------ Empleados
   const me = () => storage.get("me");
+  /** Código de la planta: llega en el QR y se guarda en el teléfono para que nadie tenga que escribirlo. */
+  const savedCode = () => storage.get("code") ?? "";
+  const saveCode = (code) => (code ? storage.set("code", code) : storage.remove("code"));
 
   /** Llave secreta de 256 bits. Se calcula en el teléfono; el NIP nunca se envía. */
   async function keyOf(number, nip) {
@@ -82,12 +85,18 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   }
   const signOut = () => storage.remove("me");
 
+  const sentOf = (rows) => rows.map((row) => ({ slot: row.id, ...row.data }));
   /** Lo que la persona ha enviado, de lo más nuevo a lo más antiguo. */
-  async function mySent() {
+  async function mySent(limit = 60) {
+    const session = me();
+    return session ? sentOf(await open.list(`personal/${session.key}/sent`, { orderBy: "createdAt", descending: true, limit })) : [];
+  }
+  /** Solo lo de hoy: los identificadores empiezan con la fecha, así que basta leer del día en adelante. */
+  async function mySentToday() {
     const session = me();
     if (!session) return [];
-    const rows = await open.list(`personal/${session.key}/sent`, { orderBy: "createdAt", descending: true, limit: 60 });
-    return rows.map((row) => ({ slot: row.id, ...row.data }));
+    const path = `personal/${session.key}/sent`;
+    return sentOf(await open.list(path, { after: open.nameOf(`${path}/${dayOf(serverNow())}`) }));
   }
 
   /** Guarda un envío y gasta el recibo de hoy. Si ya había uno: Problem("used"). */
@@ -241,8 +250,8 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
         await panel.commit([portal.data ? panel.merge("public/portal", data, portal.updateTime) : panel.create("public/portal", data)]);
         return;
       } catch (error) {
-        if (attempt === 5 || !["conflict", "busy", "exists"].includes(error.code)) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 100 + Math.random() * 400));
+        if (attempt === 15 || !["conflict", "busy", "exists"].includes(error.code)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * 250 * (attempt + 1)));
       }
     }
   }
@@ -326,7 +335,7 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
 
   return {
     serverNow, openPortal, readFile,
-    me, isRegistered, signIn, register, signOut, mySent, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto,
+    me, savedCode, saveCode, isRegistered, signIn, register, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto,
     admin, signInAdmin, signOutAdmin, isAdminValid,
     countTags, forgetCounts, listRatings, listVoc, listCheers, replyVoc, removeSent,
     publish, removePost, showCheer, listNotices, sendNotice, markRead, removeNotice,

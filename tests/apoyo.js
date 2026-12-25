@@ -1,5 +1,5 @@
 // Apoyo de las pruebas contra los emuladores oficiales: teléfonos y paneles simulados que usan el mismo código que la página.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createBackend } from "../web/js/backend.js";
 import { randomText } from "../web/js/logic.js";
@@ -37,6 +37,11 @@ export function deploy(command, password = "") {
     cwd: root, input: password, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"],
     env: { ...process.env, TOKEN: "owner", PROJECT, DATABASE, AUTH_URL: `${AUTH}/identitytoolkit.googleapis.com`, FIRESTORE_URL: FIRESTORE },
   });
+}
+/** La prueba real que hace el instalador al terminar (deploy/comprobar.mjs), contra los emuladores. */
+export function check(password) {
+  const { status, stdout, stderr } = spawnSync("node", ["deploy/comprobar.mjs"], { cwd: root, encoding: "utf8", env: { ...process.env, TOKEN: "owner", PROJECT, DATABASE, SITE: "", OWNER_PASSWORD: password, CONFIG: JSON.stringify(config), FIRESTORE_URL: FIRESTORE } });
+  return { status, text: stdout + stderr };
 }
 export async function eraseAll() {
   await fetch(`${FIRESTORE}/emulator/v1/projects/${PROJECT}/databases/${DATABASE}/documents`, { method: "DELETE" });

@@ -3,22 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com https://apis.google.com; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; connect-src 'self' https://*.googleapis.com; frame-src 'self' https://*.firebaseapp.com; form-action 'self'; base-uri 'none'">
-  <title>SEMEX, Voz del Colaborador</title>
-  <meta name="description" content="Envía tus comentarios sobre dormitorio, comedor, transporte y relaciones laborales.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; form-action 'none'; base-uri 'none'">
+  <title>SEMEX, servicios de la planta</title>
+  <meta name="description" content="Califica los servicios de la planta, reporta un problema y consulta menús y rutas.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#1428A0">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="img/icono-192.png">
+  <link rel="icon" href="img/icono-48.png" sizes="48x48">
   <link rel="apple-touch-icon" href="img/icono-180.png">
   <meta name="apple-mobile-web-app-title" content="SEMEX">
+  <link rel="preload" href="fonts/rubik.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/app.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
-  <div id="app">
-    <div class="center"><p class="loading" id="boot-message">Abriendo SEMEX...</p></div>
-  </div>
-  <noscript><p class="center">SEMEX necesita JavaScript. Actívalo en tu navegador y vuelve a cargar la página.</p></noscript>
+  <div id="app"><p class="center" id="arranque">Abriendo SEMEX</p></div>
+  <noscript><p class="center">Esta página necesita JavaScript. Actívalo en tu navegador y vuelve a cargarla.</p></noscript>
 </body>
 </html>

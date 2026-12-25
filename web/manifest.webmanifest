@@ -1,11 +1,11 @@
 {
-  "name": "SEMEX, Voz del Colaborador",
+  "name": "SEMEX, servicios de la planta",
   "short_name": "SEMEX",
   "lang": "es-MX",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#F4F7FB",
+  "background_color": "#F3F5FA",
   "theme_color": "#1428A0",
   "icons": [
     { "src": "img/icono-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },

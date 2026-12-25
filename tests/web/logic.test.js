@@ -26,6 +26,7 @@ test("periodos: avanzar, retroceder, título y días", () => {
   assert.deepEqual(logic.movePeriod({ kind: "year", start: "2026" }, -1), { kind: "year", start: "2025" });
   assert.equal(logic.periodTitle({ kind: "week", start: "2026-12-28" }), "28 dic al 3 ene 2027");
   assert.equal(logic.periodTitle({ kind: "month", start: "2026-12" }), "Diciembre 2026");
+  assert.deepEqual([["2026-12-24", "2026-12-24"], ["2026-12-21", "2026-12-27"], ["2026-12-24", "2027-12-23"]].map(([from, to]) => logic.rangeTitle(from, to)), ["24 dic", "21 dic al 27 dic", "24 dic 2026 al 23 dic 2027"]);
   assert.equal(logic.bucketsOf({ kind: "month", start: "2028-02" }).length, 29);
   assert.equal(logic.bucketsOf({ kind: "month", start: "2026-12" }).at(-1).tag, "d2026-12-31");
   assert.equal(logic.bucketsOf({ kind: "year", start: "2026" })[11].tag, "m2026-12");

@@ -1,0 +1,112 @@
+// Datos de ejemplo: tres meses de calificaciones, VOC, ánimos, menú y rutas. Nada de esto es real.
+import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, ratingTags } from "../web/js/logic.js";
+import { createRest, SERVER_TIME } from "../web/js/rest.js";
+
+export const DEMO_PASSWORDS = { [OWNER]: "demo-dueno", ...Object.fromEntries(AREA_IDS.map((id) => [id, `demo-${id}`])) };
+export const DEMO_CODE = "DEMO27";
+
+// Siempre los mismos números "al azar"
+function dice(seed) {
+  let state = seed;
+  return () => {
+    state = (state + 0x6D2B79F5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const COMMENTS = {
+  comedor: [["La sopa llegó fría a la segunda barra.", 2, "temperatura"], ["Muy ricas las enchiladas, repitan ese menú.", 5, "sabor"], ["Falta más verdura en la cena.", 3, "variedad"], ["Las personas de la barra 1 atienden muy bien.", 5, "atencion"], ["Esperé 20 minutos en la fila.", 2, "espera"], ["Buena porción de carne hoy.", 4, "cantidad"], ["Las charolas estaban mojadas.", 3, "limpieza"], ["El pozole estuvo excelente.", 5, "sabor"]],
+  transporte: [["Pasó 10 minutos tarde por Juriquilla.", 2, "puntualidad"], ["El operador maneja con mucho cuidado.", 5, "manejo"], ["No sirve el clima de la unidad 14.", 2, "comodidad"], ["Llegamos a tiempo toda la semana.", 5, "puntualidad"], ["Viene muy lleno en el turno 1.", 3, "cupo"]],
+  limpieza: [["No había jabón en el baño de planta 2.", 2, "insumos"], ["Los baños de planta 1 siempre están limpios.", 5, "limpieza"]],
+  mantenimiento: [["Arreglaron la fuga el mismo día.", 5, "rapidez"]], dormitorio: [["El agua caliente se termina a las 6.", 2, "agua"]], vigilancia: [["Muy amables en la caseta 1.", 5, "trato"]],
+  uniformes: [["Tardaron dos semanas con el cambio de talla.", 2, "entrega"]], general: [], nomina: [],
+};
+const VOCS = [
+  ["comedor", "menu", "Barra 2", "Propongo un día a la semana con opción vegetariana para las personas que no comen carne.", 1, "new", "", ""],
+  ["comedor", "higiene", "Barra 1", "Encontré un cabello en el arroz de la comida.", 5, "new", "", "Ext. 2214"],
+  ["comedor", "sabor", "", "La salsa verde está demasiado salada desde el lunes.", 3, "progress", "Gracias por avisarnos. Ajustamos la receta y la revisará el chef mañana.", ""],
+  ["comedor", "instalaciones", "Comedor norte", "Dos ventiladores no funcionan y hace mucho calor.", 12, "done", "Ya se cambiaron los dos ventiladores. Gracias por el reporte.", ""],
+  ["transporte", "retraso", "Ruta 3, Juriquilla", "La ruta 3 llegó 15 minutos tarde dos días seguidos.", 2, "new", "", ""],
+  ["transporte", "unidad", "Ruta 1", "El asiento 12 tiene el cinturón roto.", 8, "done", "Se reparó el cinturón y se revisaron todos los de la unidad.", ""],
+  ["limpieza", "insumos", "Baño planta 2", "No hay papel ni jabón desde la mañana.", 1, "progress", "Ya mandamos material. Revisaremos el surtido dos veces por turno.", ""],
+  ["mantenimiento", "luz", "Pasillo B", "Lámpara parpadeando frente a los lockers.", 4, "new", "", ""],
+  ["dormitorio", "agua", "Edificio A, 203", "Sale muy poca agua en la regadera.", 6, "done", "Se limpió la válvula y ya tiene presión normal.", ""],
+];
+const ROUTES = [
+  ["Ruta 1 Centro", [["05:50", "Alameda Hidalgo"], ["06:05", "Av. 5 de Febrero"], ["06:20", "Plaza del Parque"], ["06:40", "Bernardo Quintana"], ["07:15", "Planta, acceso 1"]]],
+  ["Ruta 2 El Marqués", [["05:45", "La Cañada"], ["06:00", "Saldarriaga"], ["06:25", "La Pradera"], ["07:10", "Planta, acceso 1"]]],
+  ["Ruta 3 Juriquilla", [["05:40", "Juriquilla Santa Fe"], ["05:55", "Jurica"], ["06:15", "Plaza Boulevares"], ["06:35", "San Pedrito Peñuelas"], ["07:15", "Planta, acceso 2"]]],
+  ["Ruta 4 Corregidora", [["05:35", "El Pueblito"], ["05:50", "Candiles"], ["06:10", "Constituyentes"], ["07:10", "Planta, acceso 2"]]],
+];
+
+export function fillDemo(firebase, { config, now, menu, menuSize, routePdf, routePage, routeSize }) {
+  const db = createRest({ host: "https://firestore.googleapis.com", root: `projects/${config.projectId}/databases/${config.databaseId}/documents`, apiKey: "demo", fetch: null });
+  const random = dice(20261224);
+  const bytes = (size) => Uint8Array.from({ length: size }, () => Math.floor(random() * 256));
+  const today = dayOf(now);
+  const at = (day, hour) => Date.parse(`${day}T06:00:00Z`) + hour * 3600e3; // medianoche de Querétaro más [hour]
+  const put = (path, data, ms = now) => firebase.commit([db.set(path, data)], new Date(ms).toISOString());
+
+  for (const id of [OWNER, ...AREA_IDS]) {
+    if (id !== "nomina") {
+      firebase.addAccount(`${id}@demo`, DEMO_PASSWORDS[id], `uid-${id}`);
+      put(`access/${id}`, { account: `${id}@demo`, uid: `uid-${id}`, changedAt: SERVER_TIME }, at(addDays(today, -20), 10));
+    }
+  }
+  put("private/registration", { code: DEMO_CODE, rosterOn: false, roster: [] });
+  for (let n = 0; n < 342; n++) put(`registered/${70000 + n}`, { createdAt: SERVER_TIME });
+
+  const mood = { comedor: 4.05, transporte: 3.85, limpieza: 4.1, mantenimiento: 4.2, dormitorio: 3.7, vigilancia: 4.4, uniformes: 3.6, general: 4.3 };
+  const people = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, uniformes: 3, general: 2 };
+  for (const [area, daily] of Object.entries(people)) {
+    const { options, aspects } = AREAS[area];
+    for (let back = 84; back >= 0; back--) {
+      const day = addDays(today, -back);
+      const isSunday = new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
+      const drift = mood[area] + 0.35 * Math.sin(back / 9) + (area === "comedor" ? (84 - back) * 0.004 : 0);
+      const total = Math.round(daily * (isSunday ? 0.25 : 0.75 + random() * 0.5));
+      for (let n = 0; n < total; n++) {
+        const stars = Math.max(1, Math.min(5, Math.round(drift + (random() + random() + random() - 1.5) * 1.9)));
+        const option = options.length ? options[Math.floor(random() ** 0.8 * options.length)][0] : "";
+        const note = random() < 0.12 ? COMMENTS[area].filter(([, s]) => (s >= 4) === (stars >= 4))[Math.floor(random() * 4)] : null;
+        const aspect = note?.[2] ?? (stars <= 2 || random() < 0.6 ? aspects[Math.floor(random() ** 1.6 * aspects.length)][0] : "");
+        const rating = { day, stars: note?.[1] ?? stars, option, aspect, comment: note?.[0] ?? "" };
+        const ms = Math.min(at(day, 7 + random() * 13), now - n * 1000);
+        put(`areas/${area}/ratings/${newId(ms, bytes(16))}`, { ...rating, tags: ratingTags(rating), receipt: "", createdAt: SERVER_TIME }, ms);
+      }
+    }
+  }
+  for (const [area, topic, place, text, back, status, reply, contact] of VOCS) {
+    const day = addDays(today, -back);
+    const ms = at(day, 11 + random() * 5);
+    const id = newId(ms, bytes(16));
+    const path = `areas/${area}/voc/${id}`;
+    put(path, { day, week: mondayOf(day), month: monthOf(day), topic, place, text, contact, photo: false, status: "new", reply: "", receipt: "", createdAt: SERVER_TIME }, ms);
+    if (status !== "new") firebase.commit([db.merge(path, { status, reply, repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })], new Date(ms + (4 + random() * 20) * 3600e3).toISOString());
+  }
+  const wall = [];
+  for (const [i, text] of ["¡Gracias por su trabajo!", "Las señoras de la barra 2 siempre nos reciben con una sonrisa.", "¡La comida de hoy fue excelente!", "Se nota el esfuerzo del equipo."].entries()) {
+    const day = addDays(today, -i);
+    const ms = at(day, 13) > now ? now - 3600e3 : at(day, 13);
+    const id = newId(ms, bytes(16));
+    put(`areas/comedor/cheers/${id}`, { day, week: mondayOf(day), month: monthOf(day), text, receipt: "", createdAt: SERVER_TIME }, ms);
+    if (i === 1 || i === 2) wall.push({ id, text, day });
+  }
+  put(`areas/comedor/notices/${newId(now, bytes(16))}`, { title: "Auditoría de higiene", text: "El lunes a las 10:00 visitaremos la cocina y el almacén. Tengan a la mano las bitácoras de temperatura.", createdAt: SERVER_TIME }, now - 5 * 3600e3);
+
+  put("files/menu", { area: "comedor", type: "image/jpeg", data: menu, createdAt: SERVER_TIME });
+  put("files/ruta", { area: "transporte", type: "image/jpeg", data: routePage, createdAt: SERVER_TIME });
+  put("files/rutapdf", { area: "transporte", type: "application/pdf", data: routePdf, createdAt: SERVER_TIME });
+  const monday = mondayOf(today);
+  const post = { text: "", urgent: false, shift: "", stops: [], pages: [], pdf: null, from: today, to: addDays(today, 7) };
+  put("public/portal", {
+    settings: { areas: {} }, last: "comedor",
+    comedor: { wall, posts: [{ ...post, id: "menu", kind: "menu", title: "Menú de la semana", from: monday, to: addDays(monday, 6), pages: [{ id: "menu", ...menuSize }], at: now }] },
+    transporte: { wall: [], posts: [
+      { ...post, id: "retraso", kind: "notice", title: "Ruta 3: hoy sale 15 minutos más tarde", text: "Hay obras en Boulevard Universitario. Mañana vuelve a su horario normal.", urgent: true, to: today, at: now },
+      ...ROUTES.map(([title, stops], i) => ({ ...post, id: `ruta${i}`, kind: "route", title, shift: "Turno 1", stops: stops.map(([time, name]) => ({ time, name })), to: addDays(today, 300), at: now - i, ...(i === 0 && { pages: [{ id: "ruta", ...routeSize }], pdf: { name: "ruta-1-centro.pdf", ids: ["rutapdf"] } }) })),
+    ] },
+    uniformes: { wall: [], posts: [{ ...post, id: "entrega", kind: "notice", title: "Entrega de uniformes de invierno", text: "Del lunes al viernes de 12:00 a 15:00 en el almacén de uniformes. Lleva tu gafete.", to: addDays(today, 14), at: now - 5 }] },
+  });
+}

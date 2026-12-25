@@ -100,6 +100,7 @@ export function createRest({ host, root, apiKey, fetch, getToken = () => null, h
   const split = (path) => (path.includes("/") ? [path.slice(0, path.lastIndexOf("/")), path.slice(path.lastIndexOf("/") + 1)] : ["", path]);
 
   return {
+    nameOf,
     /** { data, updateTime, readAt } o { data: null, readAt } si no existe. readAt es la hora del servidor. */
     async get(path) {
       const [result] = await read("", "batchGet", { documents: [nameOf(path)] });

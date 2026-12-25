@@ -7,9 +7,11 @@
     "logica": "node --test \"web/*.test.js\" \"deploy/*.test.js\"",
     "reglas": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-semex \"node --test --test-concurrency=1 tests/reglas/reglas.test.js\"",
     "carga": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-semex \"node --test --test-concurrency=1 tests/reglas/carga.test.js\"",
-    "navegador": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore,hosting --project demo-semex \"node --test --test-concurrency=1 tests/web/navegador.e2e.js\""
+    "navegador": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore,hosting --project demo-semex \"node --test --test-concurrency=1 tests/web/navegador.e2e.js\"",
+    "local": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore,hosting --project demo-semex \"node tests/web/servidor.js\""
   },
   "devDependencies": {
+    "axe-core": "^4.11.0",
     "firebase-tools": "^16.0.1",
     "playwright": "^1.66.1"
   }

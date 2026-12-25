@@ -1,0 +1,250 @@
+// Propietario (1차 관리자): comparativo, contraseñas de cada área, avisos a proveedores, códigos QR, empleados y áreas.
+import { html, useEffect, useState } from "../vendor/preact-htm.js";
+import { countStars, go, PeriodBar, Shell } from "./admin.js";
+import { api } from "./api.js";
+import { hours } from "./charts.js";
+import {
+  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, isLate, isNumber, LIMITS, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, passwordProblem,
+  periodOf, periodTag, randomText, readRoster, summarize, vocStats,
+} from "./logic.js";
+import { Poster, qrPng, QrPicture } from "./qr.js";
+import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
+import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Sign, toast, useAction, useLoad } from "./ui.js";
+
+const TABS = [["resumen", "Comparativo"], ["accesos", "Contraseñas"], ["avisos", "Avisos"], ["qr", "Códigos QR"], ["empleados", "Empleados"], ["areas", "Áreas"]];
+const random = (size) => crypto.getRandomValues(new Uint8Array(size));
+const newPassword = () => randomText(random(8)).replace(/(.{4})/, "$1-");
+const siteUrl = () => `${location.origin}${location.pathname}`;
+
+export function Owner({ tab = "resumen", onLeave, onDenied }) {
+  const [poster, setPoster] = useState(null);
+  if (poster) return html`<${Poster} ...${poster} onClose=${() => setPoster(null)} />`;
+  return html`<${Shell} title="Propietario" icon="key" color="#1428A0" tabs=${TABS} tab=${tab} base="#/admin/owner" onLeave=${onLeave}>
+    ${tab === "accesos" ? html`<${Passwords} />` : tab === "avisos" ? html`<${NoticesToAreas} />` : tab === "qr" ? html`<${QrCodes} onPrint=${setPoster} />`
+      : tab === "empleados" ? html`<${Employees} />` : tab === "areas" ? html`<${AreaSettings} />` : html`<${Comparison} onDenied=${onDenied} />`}
+  <//>`;
+}
+
+// ---------------------------------------------------------------- Comparativo
+async function loadComparison(period) {
+  const areas = activeAreas();
+  const now = api.serverNow();
+  return Promise.all(areas.map(async (area) => {
+    const tags = period.kind === "year" ? bucketsOf(period).map(({ tag }) => tag) : [periodTag(period)];
+    const [counts, before, vocs, open] = await Promise.all([
+      countStars(area.id, tags.filter((tag) => tag.slice(1) <= dayOf(now))),
+      period.kind === "year" ? null : countStars(area.id, [periodTag(movePeriod(period, -1))]),
+      period.kind === "year" ? null : api.listVoc(area.id, period.kind, period.start),
+      Promise.all(["new", "progress"].map((status) => api.listVoc(area.id, "status", status))),
+    ]);
+    const { total, average } = summarize(addCounts(counts));
+    return { area, total, average, before: before && summarize(before[0]).average, stats: vocs && vocStats(vocs, now), open: open.flat().length, late: open.flat().filter((voc) => isLate(voc, now)).length };
+  }));
+}
+function Comparison({ onDenied }) {
+  const [period, setPeriod] = useState(() => periodOf("month", dayOf(api.serverNow())));
+  const board = useLoad(() => loadComparison(period), [period.kind, period.start]);
+  const access = useLoad(() => api.listAccess(), []);
+  useEffect(() => { if (["denied", "expired"].includes((board.error ?? access.error)?.code)) onDenied(); }, [board.error, access.error]);
+  const change = ({ average, before }) => {
+    if (average === null || before === null || before === undefined) return "–";
+    const gap = Number((average - before).toFixed(1));
+    return gap === 0 ? "=" : `${gap > 0 ? "▲" : "▼"} ${Math.abs(gap).toFixed(1)}`;
+  };
+  return html`${access.data && !Object.keys(access.data).length && html`<section class="card first-steps"><h2>Primeros pasos</h2><ol>
+      <li><a href="#/admin/owner/accesos">Crea la contraseña de cada área</a> y mándala a su proveedor.</li><li>Entra a cada área y publica el menú y las rutas, o pide al proveedor que lo haga.</li><li><a href="#/admin/owner/qr">Imprime los códigos QR</a> y colócalos en la planta.</li></ol></section>`}
+    <${PeriodBar} period=${period} onChange=${setPeriod} />
+    <${Await} of=${board}>${(rows) => html`<div class="table-scroll"><table class="comparison"><thead><tr><th>Área</th><th>Promedio</th><th>Cambio</th><th>Calificaciones</th><th>VOC</th><th>Sin resolver</th><th>1ª respuesta</th></tr></thead>
+      <tbody>${rows.map((row) => html`<tr key=${row.area.id}><th scope="row"><a href=${`#/admin/${row.area.id}`}><${Sign} area=${row.area} size="tiny" />${row.area.name}</a></th>
+        <td data-label="Promedio"><strong>${oneDecimal(row.average)}</strong></td><td data-label="Cambio">${change(row)}</td><td data-label="Calificaciones">${row.total}</td><td data-label="VOC">${row.stats ? row.stats.total : "–"}</td>
+        <td data-label="Sin resolver">${row.open}${row.late > 0 && html` <span class="badge late">${row.late} con más de 3 días</span>`}</td><td data-label="1ª respuesta">${hours(row.stats?.hours ?? null)}</td></tr>`)}</tbody></table></div>
+      <p class="hint">Toca un área para abrir su panel. El cambio compara el promedio con el periodo anterior.</p>`}<//>`;
+}
+
+// ---------------------------------------------------------------- Contraseñas
+function Passwords() {
+  const access = useLoad(() => api.listAccess(), []);
+  const [chosen, setChosen] = useState(null); // área a la que se le cambia la contraseña
+  const [removing, setRemoving] = useState(null);
+  const [isMine, setMine] = useState(false);
+  const { busy, problem, run } = useAction();
+  const { today } = useStore();
+  const remove = async () => { if (!(await run(() => api.removePassword(removing.id)))) { setRemoving(null); toast("Acceso cerrado"); access.reload(); } };
+  return html`<section class="stack"><h2>Una contraseña por área</h2><p>Al cambiarla, quien usaba la anterior queda fuera de inmediato. Por seguridad no se puede volver a ver: si se olvida, crea otra.</p>
+    <${Await} of=${access}>${(list) => html`<ul class="settings-list">${AREA_IDS.map(areaOf).filter((area) => area.on || list[area.id]).map((area) => html`<li key=${area.id} class="card"><${Sign} area=${area} size="small" />
+      <div><strong>${area.name}</strong><p class="hint">${list[area.id] ? `Activa. Cambió: ${momentTitle(list[area.id].changedAt, today).toLowerCase()}` : "Sin contraseña: nadie puede entrar"}</p></div>
+      <div class="buttons"><button type="button" class="button outline" onClick=${() => setChosen(area)}>${list[area.id] ? "Cambiar" : "Crear"}</button>${list[area.id] && html`<button type="button" class="link danger" onClick=${() => setRemoving(area)}>Cerrar acceso</button>`}</div></li>`)}</ul>`}<//>
+    <div class="card row-card"><div><strong>Tu contraseña de propietario</strong><p class="hint">Si la olvidas, se repone con el instalador en Cloud Shell.</p></div><button type="button" class="button outline" onClick=${() => setMine(true)}>Cambiar</button></div>
+    ${chosen && html`<${PasswordForArea} key=${chosen.id} area=${chosen} onSaved=${access.reload} onClose=${() => setChosen(null)} />`}
+    ${removing && html`<${Confirm} title=${`Cerrar el acceso de ${removing.name}`} action="Cerrar acceso" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>El proveedor saldrá del panel y no podrá volver a entrar hasta que crees otra contraseña. No se borra ningún dato.<//>`}
+    ${isMine && html`<${MyPassword} onClose=${() => setMine(false)} />`}
+  </section>`;
+}
+function PasswordForArea({ area, onSaved, onClose }) {
+  const [password, setPassword] = useState(newPassword);
+  const [message, setMessage] = useState(null);
+  const { busy, problem, run, setProblem } = useAction();
+  const save = async (event) => {
+    event.preventDefault();
+    const bad = passwordProblem(password);
+    if (bad) return setProblem(bad);
+    if (await run(() => api.setPassword(area.id, password), "No se pudo guardar la contraseña. Inténtalo de nuevo.")) return undefined;
+    setMessage(`Acceso al panel SEMEX, ${area.name}\n${siteUrl()}#/admin/${area.id}\nContraseña: ${password}\n\nAhí puedes ver las calificaciones, responder los VOC y publicar para los empleados. No compartas la contraseña fuera de tu equipo.`);
+    onSaved();
+    return undefined;
+  };
+  if (message) return html`<${Dialog} title="Contraseña guardada" onClose=${onClose}><div class="stack"><p>Manda este mensaje al proveedor ahora. La contraseña no se podrá volver a ver.</p><p class="text quoted message">${message}</p>
+    <${ShareButtons} text=${message} /><button type="button" class="button quiet" onClick=${onClose}>Listo</button></div><//>`;
+  return html`<${Dialog} title=${`Contraseña de ${area.name}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
+    <${Field} label="Contraseña nueva" hint="Puedes usar la sugerida o escribir otra de al menos 8 caracteres." value=${password} autocomplete="off" autocapitalize="none" spellcheck=${false} onInput=${setPassword} />
+    <button type="button" class="link" onClick=${() => setPassword(newPassword())}><${Icon} name="refresh" />Sugerir otra</button><${ProblemText}>${problem}<//>
+    <button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar contraseña"}</button></form><//>`;
+}
+export function ShareButtons({ text }) {
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); toast("Mensaje copiado"); } catch { toast("No se pudo copiar. Mantén presionado el texto para copiarlo."); }
+  };
+  return html`<div class="buttons"><button type="button" class="button" onClick=${copy}><${Icon} name="copy" />Copiar mensaje</button>
+    ${navigator.share && html`<button type="button" class="button outline" onClick=${() => navigator.share({ text }).catch(() => {})}>Compartir</button>`}</div>`;
+}
+function MyPassword({ onClose }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const { busy, problem, run, setProblem } = useAction();
+  const save = async (event) => {
+    event.preventDefault();
+    const bad = !current ? "Escribe tu contraseña actual." : passwordProblem(next);
+    if (bad) return setProblem(bad);
+    if (!(await run(() => api.changeOwnerPassword(current, next)))) { toast("Contraseña de propietario cambiada"); onClose(); }
+    return undefined;
+  };
+  return html`<${Dialog} title="Cambiar mi contraseña" onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
+    <${Field} label="Contraseña actual" type="password" value=${current} autocomplete="current-password" onInput=${setCurrent} /><${Field} label="Contraseña nueva" type="password" hint="Al menos 8 caracteres." value=${next} autocomplete="new-password" onInput=${setNext} />
+    <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar"}</button></form><//>`;
+}
+
+// ---------------------------------------------------------------- Avisos a proveedores
+function NoticesToAreas() {
+  const { today } = useStore();
+  const [isNew, setNew] = useState(false);
+  const [removing, setRemoving] = useState(null);
+  const { busy, problem, run } = useAction();
+  const sent = useLoad(async () => {
+    const groups = new Map(); // un aviso enviado a varias áreas se guarda una vez por área, con la misma hora
+    for (const notice of (await Promise.all(activeAreas().map((area) => api.listNotices(area.id)))).flat()) {
+      const key = `${notice.createdAt}${notice.title}`;
+      groups.set(key, [...(groups.get(key) ?? []), notice]);
+    }
+    return [...groups.values()].sort((a, b) => b[0].createdAt - a[0].createdAt);
+  }, []);
+  const remove = async () => { if (!(await run(() => Promise.all(removing.map(api.removeNotice))))) { setRemoving(null); toast("Aviso retirado"); sent.reload(); } };
+  return html`<section class="stack"><div class="section-head"><h2>Avisos a proveedores</h2><button type="button" class="button" onClick=${() => setNew(true)}><${Icon} name="add" />Nuevo aviso</button></div>
+    <p class="hint">Solo los ve el proveedor en su panel. Para avisar a los empleados, publica desde el área correspondiente.</p>
+    <${Await} of=${sent}>${(groups) => (groups.length ? html`<ul class="publications">${groups.map((group) => html`<li key=${group[0].id} class="card"><div><h3>${group[0].title}</h3><p class="text">${group[0].text}</p><p class="hint">${momentTitle(group[0].createdAt, today)}</p>
+      <p class="meta">${group.map((notice) => html`<span key=${notice.area} class=${`badge ${notice.readAt ? "done" : ""}`}>${areaOf(notice.area).name}: ${notice.readAt ? "leído" : "sin leer"}</span>`)}</p></div>
+      <button type="button" class="link danger" onClick=${() => setRemoving(group)}><${Icon} name="remove" />Retirar</button></li>`)}</ul>` : html`<${Empty} title="Todavía no envías avisos" />`)}<//>
+    ${isNew && html`<${NoticeDialog} onSent=${sent.reload} onClose=${() => setNew(false)} />`}
+    ${removing && html`<${Confirm} title="Retirar este aviso" action="Retirar" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>Dejará de verse en los paneles.<//>`}</section>`;
+}
+function NoticeDialog({ onSent, onClose }) {
+  const areas = activeAreas();
+  const [chosen, setChosen] = useState([]);
+  const [title, setTitle] = useState("");
+  const [text, setText] = useState("");
+  const { busy, problem, run, setProblem } = useAction();
+  const toggle = (id) => setChosen(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
+  const send = async (event) => {
+    event.preventDefault();
+    if (!chosen.length) return setProblem("Elige al menos un área.");
+    if (title.trim().length < 2) return setProblem("Escribe un título.");
+    if (!(await run(() => api.sendNotice(chosen, { title, text })))) { toast("Aviso enviado"); onSent(); onClose(); }
+    return undefined;
+  };
+  return html`<${Dialog} title="Nuevo aviso a proveedores" onClose=${onClose}><form class="stack" onSubmit=${send} novalidate>
+    <fieldset class="choices"><legend>¿Para qué áreas?</legend><div class="chips"><button type="button" class="chip" aria-pressed=${chosen.length === areas.length ? "true" : "false"} onClick=${() => setChosen(chosen.length === areas.length ? [] : areas.map(({ id }) => id))}>Todas</button>
+      ${areas.map((area) => html`<button type="button" class="chip" key=${area.id} aria-pressed=${chosen.includes(area.id) ? "true" : "false"} onClick=${() => toggle(area.id)}>${area.name}</button>`)}</div></fieldset>
+    <${Field} label="Título" value=${title} max=${LIMITS.title} onInput=${setTitle} /><${Field} label="Mensaje" multiline value=${text} max=${LIMITS.notice} onInput=${setText} />
+    <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Enviando" : "Enviar aviso"}</button></form><//>`;
+}
+
+// ---------------------------------------------------------------- Códigos QR
+function QrCodes({ onPrint }) {
+  const registration = useLoad(() => api.readRegistration(), []);
+  const [chosen, setChosen] = useState("");
+  const [place, setPlace] = useState("");
+  const [asks, setAsks] = useState(false);
+  const { busy, problem, run } = useAction();
+  const renew = async (current) => { if (!(await run(async () => { const code = randomText(random(6)); await api.saveRegistration({ ...current, code }); api.saveCode(code); }))) { setAsks(false); toast("Código nuevo. Imprime otra vez los QR."); registration.reload(); } };
+  return html`<${Await} of=${registration}>${(current) => {
+    const area = chosen ? areaOf(chosen) : null;
+    const url = `${siteUrl()}#/${chosen ? `a/${chosen}` : ""}?${place.trim() && chosen ? `l=${encodeURIComponent(place.trim())}&` : ""}c=${current.code}`;
+    const card = { url, area, place: chosen ? place.trim() : "", code: current.code };
+    return html`<section class="stack"><h2>Códigos QR para la planta</h2><p>Al escanearlo se abre la página sin instalar nada. Un QR por área lleva directo a esa área; si escribes el lugar, el VOC ya lo trae puesto.</p>
+      <div class="qr-layout"><div class="stack"><div class="field"><label for="qr-area">¿A dónde lleva?</label><select id="qr-area" value=${chosen} onChange=${(event) => setChosen(event.target.value)}><option value="">Página de inicio</option>${activeAreas().map(({ id, name }) => html`<option key=${id} value=${id}>${name}</option>`)}</select></div>
+          ${chosen && html`<${Field} label="Lugar (opcional)" hint="Por ejemplo: Baño planta 1, Ruta 3, Barra 2." value=${place} max=${LIMITS.place} onInput=${setPlace} />`}
+          <div class="buttons"><button type="button" class="button" onClick=${() => onPrint(card)}><${Icon} name="print" />Imprimir cartel</button><button type="button" class="button outline" onClick=${async () => saveFile(await qrPng(url), `qr-semex-${chosen || "inicio"}.png`)}><${Icon} name="download" />Descargar imagen</button></div>
+          <p class="hint link-text">${url}</p></div>
+        <${QrPicture} text=${url} /></div>
+      <div class="card row-card"><div><strong>Código de la planta: ${current.code}</strong><p class="hint">Va dentro del QR y hace falta para registrarse por primera vez. Cámbialo si alguien lo compartió fuera de la planta: los empleados ya registrados siguen entrando igual.</p></div><button type="button" class="button outline" onClick=${() => setAsks(true)}>Cambiar código</button></div>
+      ${asks && html`<${Confirm} title="Cambiar el código de la planta" action="Cambiar código" busy=${busy} problem=${problem} onConfirm=${() => renew(current)} onClose=${() => setAsks(false)}>Los QR ya impresos abrirán la página, pero no servirán para registrarse. Tendrás que imprimirlos de nuevo.<//>`}</section>`;
+  }}<//>`;
+}
+
+// ---------------------------------------------------------------- Empleados
+function Employees() {
+  const registration = useLoad(() => api.readRegistration(), []);
+  const count = useLoad(() => api.countRegistered(), []);
+  const [number, setNumber] = useState("");
+  const [asks, setAsks] = useState(false);
+  const { busy, problem, run, setProblem } = useAction();
+  const clean = cleanNumber(number);
+  const ask = async (event) => {
+    event.preventDefault();
+    if (!isNumber(clean)) return setProblem("Escribe el número de empleado.");
+    const error = await run(async () => { if (!(await api.isRegistered(clean))) throw Object.assign(new Error(`El número ${clean} no está registrado.`), { friendly: true, code: "missing" }); });
+    if (!error) setAsks(true);
+    return undefined;
+  };
+  const release = async () => { if (!(await run(() => api.resetNumber(clean)))) { setAsks(false); setNumber(""); toast(`Número ${clean} liberado`); count.reload(); } };
+  return html`<section class="stack"><h2>Empleados registrados: ${count.data ?? "–"}</h2>
+    <form class="card stack" onSubmit=${ask} novalidate><h3>Alguien olvidó su NIP</h3><p class="hint">Libera su número para que elija un NIP nuevo. Su historial anterior ya no aparecerá en su teléfono; las calificaciones y los VOC se conservan en los paneles.</p>
+      <${Field} label="Número de empleado" value=${number} max=${20} autocomplete="off" onInput=${setNumber} /><${ProblemText}>${!asks && problem}<//><button class="button outline" disabled=${busy}>Liberar número</button></form>
+    <${Await} of=${registration}>${(current) => html`<${Roster} current=${current} onSaved=${registration.reload} />`}<//>
+    ${asks && html`<${Confirm} title=${`Liberar el número ${clean}`} action="Liberar" busy=${busy} problem=${problem} onConfirm=${release} onClose=${() => setAsks(false)}>Confirma que la persona está contigo: cualquiera con el código QR podrá registrar ese número de nuevo.<//>`}</section>`;
+}
+function Roster({ current, onSaved }) {
+  const [isOn, setOn] = useState(current.rosterOn);
+  const [text, setText] = useState(current.roster.join("\n"));
+  const { busy, problem, run, setProblem } = useAction();
+  const roster = readRoster(text);
+  const save = async (event) => {
+    event.preventDefault();
+    if (isOn && !roster.length) return setProblem("Pega al menos un número, o desactiva la lista.");
+    if (roster.length > LIMITS.roster) return setProblem(`La lista admite hasta ${LIMITS.roster} números.`);
+    if (!(await run(() => api.saveRegistration({ code: current.code, rosterOn: isOn, roster })))) { toast(isOn ? `Lista activa con ${roster.length} números` : "Lista desactivada"); onSaved(); }
+    return undefined;
+  };
+  return html`<form class="card stack" onSubmit=${save} novalidate><h3>Lista de números válidos (opcional)</h3><p class="hint">Es la protección más fuerte contra calificaciones falsas: con la lista activa, un número inventado no puede registrarse. Pega la columna de números desde Excel; no hacen falta nombres.</p>
+    <label class="check"><input type="checkbox" checked=${isOn} onChange=${() => setOn(!isOn)} />Permitir solo los números de la lista</label>
+    <${Field} label="Números de empleado" multiline rows="5" hint=${`${roster.length} números distintos`} value=${text} onInput=${setText} /><${ProblemText}>${problem}<//><button class="button outline" disabled=${busy}>${busy ? "Guardando" : "Guardar lista"}</button></form>`;
+}
+
+// ---------------------------------------------------------------- Áreas
+function AreaSettings() {
+  useStore();
+  const [areas, setAreas] = useState(() => Object.fromEntries(AREA_IDS.map((id) => { const { on, name } = areaOf(id); return [id, { on, name }]; })));
+  const { busy, problem, run, setProblem } = useAction();
+  const edit = (id, part) => setAreas({ ...areas, [id]: { ...areas[id], ...part } });
+  const save = async (event) => {
+    event.preventDefault();
+    if (!Object.values(areas).some(({ on }) => on)) return setProblem("Deja al menos un área visible.");
+    if (Object.values(areas).some(({ name }) => name.trim().length < 2)) return setProblem("Cada área necesita un nombre.");
+    const clean = Object.fromEntries(Object.entries(areas).map(([id, { on, name }]) => [id, { on, name: name.trim() }]));
+    if (!(await run(async () => { await api.saveAreas(clean); await loadPortal(); }))) toast("Áreas guardadas");
+    return undefined;
+  };
+  return html`<form class="stack" onSubmit=${save} novalidate><h2>Áreas que ven los empleados</h2><p>Oculta las que no uses o cambia su nombre. Ocultar un área no borra sus datos.</p>
+    <ul class="settings-list">${AREA_IDS.map((id) => html`<li key=${id} class="card"><${Sign} area=${AREAS[id]} size="small" /><${Field} label=${`Nombre de ${AREAS[id].name}`} value=${areas[id].name} max=${40} onInput=${(name) => edit(id, { name })} />
+      <label class="check"><input type="checkbox" checked=${areas[id].on} onChange=${() => edit(id, { on: !areas[id].on })} />Visible</label></li>`)}</ul>
+    <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar áreas"}</button></form>`;
+}

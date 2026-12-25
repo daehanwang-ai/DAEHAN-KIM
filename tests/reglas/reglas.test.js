@@ -4,7 +4,7 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { addDays, dayOf, mondayOf, monthOf, newId, ratingTags, slotOf } from "../../web/js/logic.js";
 import { SERVER_TIME } from "../../web/js/rest.js";
-import { deploy, device, intruder, OWNER_PASSWORD, server, start } from "../apoyo.js";
+import { check, deploy, device, intruder, OWNER_PASSWORD, server, start } from "../apoyo.js";
 
 const denied = (work, message) => assert.rejects(work, (error) => ["denied", "exists", "conflict"].includes(error.code), message);
 const problem = (code) => (error) => error.code === code;
@@ -85,6 +85,7 @@ test("un solo envío al día por persona, también desde otro teléfono o en ven
   await hidden.sendVoc("comedor", voc);
   await assert.rejects(phone.sendVoc("transporte", { ...voc, topic: "retraso" }), problem("used"), "el VOC es uno al día en total");
   await phone.sendCheer("comedor", "¡Gracias!");
+  assert.deepEqual((await phone.mySentToday()).map(({ slot }) => slot.slice(11)).sort(), ["cheer_comedor", "rate_comedor", "rate_transporte", "voc"]);
   await assert.rejects(hidden.sendCheer("comedor", "¡Gracias otra vez!"), problem("used"));
 });
 
@@ -314,4 +315,15 @@ test("red cortada justo al enviar: no se pierde ni se duplica", async () => {
 test("semana y mes: el servidor y la página calculan lo mismo", async () => {
   const [{ data }] = await server.list("areas/comedor/voc", { limit: 1 });
   assert.deepEqual([data.week, data.month], [mondayOf(data.day), monthOf(data.day)]);
+});
+
+test("prueba real del instalador: pasa, no deja rastro y avisa si algo está mal", async () => {
+  const before = await Promise.all(["receipts", "registered", "employees", "personal", "areas/general/ratings"].map((path) => server.count(path)));
+  const good = check(OWNER_PASSWORD);
+  assert.equal(good.status, 0, good.text);
+  assert.equal(good.text.match(/✔/g).length, 9, good.text);
+  assert.deepEqual(await Promise.all(["receipts", "registered", "employees", "personal", "areas/general/ratings"].map((path) => server.count(path))), before);
+  const bad = check("no-es-la-clave");
+  assert.equal(bad.status, 1);
+  assert.match(bad.text, /✖.*1차 관리자/);
 });

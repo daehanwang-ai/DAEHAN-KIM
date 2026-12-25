@@ -1,0 +1,75 @@
+// Lo que comparten las pantallas: portal, lo enviado hoy y si hay respuestas nuevas.
+import { useEffect, useState } from "../vendor/preact-htm.js";
+import { api } from "./api.js";
+import { AREA_IDS, AREAS, cleanPortal, dayOf } from "./logic.js";
+
+const state = { areas: null, error: null, today: null, sent: [], news: 0 };
+const listeners = new Set();
+let version = 0; // sube con cada cambio
+let loadedAt = 0;
+
+function change(part) {
+  Object.assign(state, part);
+  version++;
+  for (const listener of listeners) listener();
+}
+export function useStore() {
+  const [, setSeen] = useState(version);
+  useEffect(() => {
+    const listener = () => setSeen(version);
+    listeners.add(listener);
+    listener(); // los datos pudieron llegar entre dibujar la pantalla y suscribirse: sin esto se quedaba en "Cargando"
+    return () => listeners.delete(listener);
+  }, []);
+  return state;
+}
+
+export async function loadPortal() {
+  try {
+    const areas = cleanPortal(await api.openPortal());
+    loadedAt = Date.now();
+    change({ areas, error: null, today: dayOf(api.serverNow()) });
+  } catch (error) {
+    if (!state.areas) change({ error });
+  }
+}
+/** Al volver a la página después de un rato, trae lo nuevo. */
+export function refreshOnReturn() {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || Date.now() - loadedAt < 3 * 60e3) return;
+    loadPortal();
+    loadMine();
+  });
+}
+
+/** Datos de un área: los fijos más el nombre y las publicaciones que vienen del portal. */
+export const areaOf = (id) => ({ ...AREAS[id], ...state.areas[id], id });
+export const activeAreas = () => AREA_IDS.filter((id) => state.areas[id].on).map(areaOf);
+
+// ---------------------------------------------------------------- Lo enviado por esta persona
+const MEMORY = "semex-vistos";
+const readSeen = () => { try { return JSON.parse(localStorage.getItem(MEMORY)) ?? {}; } catch { return {}; } };
+const writeSeen = (seen) => { try { localStorage.setItem(MEMORY, JSON.stringify(seen)); } catch { /* sin memoria no hay aviso de novedades, nada más */ } };
+
+/** Vigila la respuesta de un VOC. { area, at: última respuesta vista, open } */
+export function watchVoc(id, area, voc) {
+  const seen = readSeen();
+  seen[id] = { area, at: voc?.updatedAt ?? 0, open: voc?.status !== "done" };
+  writeSeen(seen);
+  change({ news: 0 });
+}
+export async function loadMine() {
+  if (!api.me()) return change({ sent: [], news: 0 });
+  try {
+    change({ sent: await api.mySentToday() });
+    const open = Object.entries(readSeen()).filter(([, item]) => item.open).slice(-3);
+    const vocs = await Promise.all(open.map(async ([id, item]) => ({ item, voc: await api.readVoc(item.area, id) })));
+    change({ news: vocs.filter(({ item, voc }) => (voc?.updatedAt ?? 0) > item.at).length });
+  } catch { /* sin red: se intentará al volver */ }
+}
+export function leave() {
+  api.signOut();
+  writeSeen({});
+  change({ sent: [], news: 0 });
+}
+export const sentToday = (kind, areaId) => state.sent.find((item) => item.kind === kind && (kind === "voc" || item.area === areaId));
