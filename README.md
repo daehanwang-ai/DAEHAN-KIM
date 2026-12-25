@@ -43,7 +43,7 @@ git clone https://github.com/daehanwang-ai/DAEHAN-KIM.git semex && bash semex/de
 
 ## 시험
 
-`main`에 올릴 때마다 GitHub Actions가 공식 Firebase 에뮬레이터에서 실행합니다. 직접 실행하려면 `tests`에서 `npm ci` 후 아래 명령을 씁니다(Java 21 이상 필요).
+코드를 올릴 때마다 GitHub Actions가 공식 Firebase 에뮬레이터에서 실행합니다. 직접 실행하려면 `tests`에서 `npm ci` 후 아래 명령을 씁니다(Java 21 이상 필요).
 
 | 명령 | 내용 |
 | --- | --- |

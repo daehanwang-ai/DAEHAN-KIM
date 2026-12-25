@@ -13,7 +13,7 @@ import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
 import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Segments, Sign, StarRow, StatusBadge, toast, useAction, useLoad } from "./ui.js";
 
 const STARS = [1, 2, 3, 4, 5];
-export const go = (hash) => { location.hash = hash; };
+const go = (hash) => { location.hash = hash; };
 
 // ---------------------------------------------------------------- Entrada
 export function Admin({ path }) {

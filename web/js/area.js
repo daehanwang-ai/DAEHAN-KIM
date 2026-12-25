@@ -7,7 +7,7 @@ import {
   AREAS, CHEERS, findRoutes, folio, isLive, likelyOption, LIMITS, rangeTitle, ratingProblem, STAR_WORDS, vocProblem,
 } from "./logic.js";
 import { areaOf, loadMine, sentToday, useStore, watchVoc } from "./store.js";
-import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Sign, Stars, StarRow, toast, useAction, useBlobUrl, Viewer } from "./ui.js";
+import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, toast, useAction, useBlobUrl, Viewer } from "./ui.js";
 
 export function AreaPage({ id, place = "" }) {
   const { today } = useStore();

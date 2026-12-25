@@ -1,10 +1,10 @@
 // Propietario (1차 관리자): comparativo, contraseñas de cada área, avisos a proveedores, códigos QR, empleados y áreas.
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
-import { countStars, go, PeriodBar, Shell } from "./admin.js";
+import { countStars, PeriodBar, Shell } from "./admin.js";
 import { api } from "./api.js";
 import { hours } from "./charts.js";
 import {
-  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, isLate, isNumber, LIMITS, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, passwordProblem,
+  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, isLate, isNumber, LIMITS, momentTitle, movePeriod, oneDecimal, passwordProblem,
   periodOf, periodTag, randomText, readRoster, summarize, vocStats,
 } from "./logic.js";
 import { Poster, qrPng, QrPicture } from "./qr.js";

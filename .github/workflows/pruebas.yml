@@ -60,8 +60,13 @@ jobs:
           cache-dependency-path: tests/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: tests
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: navegador-${{ matrix.navegador }}-${{ hashFiles('tests/package-lock.json') }}
       - run: npx playwright install --with-deps ${{ matrix.navegador }}
         working-directory: tests
+        timeout-minutes: 8
       - run: npm run navegador
         working-directory: tests
         env:

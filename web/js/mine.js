@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { Identity } from "./identity.js";
 import { AREAS, dayTitle, folio, labelOf, momentTitle } from "./logic.js";
 import { areaOf, leave, loadMine, useStore, watchVoc } from "./store.js";
-import { Await, Dialog, Empty, Icon, LoadProblem, Loading, ProblemText, Sign, StarRow, StatusBadge, useAction, useBlobUrl, useLoad } from "./ui.js";
+import { Await, Dialog, Empty, Icon, LoadProblem, Loading, ProblemText, Sign, StarRow, StatusBadge, useBlobUrl, useLoad } from "./ui.js";
 
 const PAGE = 30;
 const KINDS = { rate: "Calificación", voc: "VOC", cheer: "Ánimo" };
