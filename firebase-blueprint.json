@@ -1,155 +1,483 @@
 {
   "entities": {
-    "AccessConfig": {
-      "title": "AccessConfig",
-      "description": "Co-master email list (max 3), writable only by fixed Owner account daehanwang@gmail.com.",
+    "Portal": {
+      "title": "Portal",
+      "description": "Todo lo que se ve al abrir la página, en una sola lectura. Una clave por área ({posts, wall}), settings (nombre y visibilidad de las áreas) y last (última área que guardó).",
       "type": "object",
       "properties": {
-        "masterEmails": { "type": "array", "items": { "type": "string" } },
-        "updatedBy": { "type": "string" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "settings": {
+          "type": "object"
+        },
+        "last": {
+          "type": "string"
+        }
       },
-      "required": ["masterEmails", "updatedBy", "updatedAt"]
+      "required": []
     },
-    "AreaAdmin": {
-      "title": "AreaAdmin",
-      "description": "Per-area administrator assignment stored at admins/{lowercaseEmail}.",
+    "Rating": {
+      "title": "Rating",
+      "description": "Calificación de 1 a 5 estrellas. Sin número de empleado. tags: etiquetas con las que cuenta el tablero.",
       "type": "object",
       "properties": {
-        "email": { "type": "string" },
-        "displayName": { "type": "string" },
-        "channelIds": { "type": "array", "items": { "type": "string" } },
-        "active": { "type": "boolean" },
-        "createdBy": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "day": {
+          "type": "string",
+          "format": "date"
+        },
+        "stars": {
+          "type": "integer"
+        },
+        "option": {
+          "type": "string"
+        },
+        "aspect": {
+          "type": "string"
+        },
+        "comment": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "receipt": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["email", "displayName", "channelIds", "active", "createdBy", "createdAt", "updatedAt"]
+      "required": [
+        "day",
+        "stars",
+        "option",
+        "aspect",
+        "comment",
+        "tags",
+        "receipt",
+        "createdAt"
+      ]
     },
-    "ServiceChannel": {
-      "title": "ServiceChannel",
-      "description": "Service area (dormitory, cafeteria, commuter_bus, labor_payroll, and custom areas).",
+    "Voc": {
+      "title": "Voc",
+      "description": "Reporte o sugerencia. El identificador es secreto: solo lo tienen quien lo envió y los paneles.",
       "type": "object",
       "properties": {
-        "createdBy": { "type": "string" },
-        "code": { "type": "string" },
-        "name": { "type": "string" },
-        "subtitle": { "type": "string" },
-        "iconKey": { "type": "string" },
-        "accentHex": { "type": "string" },
-        "managerName": { "type": "string" },
-        "managerEmail": { "type": "string" },
-        "subCategories": { "type": "array", "items": { "type": "string" } },
-        "sortOrder": { "type": "integer" },
-        "builtIn": { "type": "boolean" },
-        "active": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "day": {
+          "type": "string",
+          "format": "date"
+        },
+        "week": {
+          "type": "string",
+          "format": "date"
+        },
+        "month": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "place": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "photo": {
+          "type": "boolean"
+        },
+        "contact": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "progress",
+            "done"
+          ]
+        },
+        "reply": {
+          "type": "string"
+        },
+        "receipt": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "repliedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["createdBy", "code", "name", "managerEmail", "subCategories", "sortOrder", "builtIn", "active", "createdAt", "updatedAt"]
+      "required": [
+        "day",
+        "week",
+        "month",
+        "topic",
+        "place",
+        "text",
+        "photo",
+        "contact",
+        "status",
+        "reply",
+        "receipt",
+        "createdAt"
+      ]
     },
-    "VocTicket": {
-      "title": "VocTicket",
-      "description": "Employee VOC submission with true anonymity, optional photo attachment flag, and first-reply tracking.",
+    "VocPhoto": {
+      "title": "VocPhoto",
+      "description": "Foto del VOC en JPG (bytes, máximo 700 KB).",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "channelId": { "type": "string" },
-        "channelName": { "type": "string" },
-        "subCategory": { "type": "string" },
-        "title": { "type": "string" },
-        "content": { "type": "string" },
-        "locationOrMeta": { "type": "string" },
-        "mealType": { "type": "string" },
-        "rating": { "type": "integer" },
-        "urgency": { "type": "string" },
-        "status": { "type": "string" },
-        "anonymousRequested": { "type": "boolean" },
-        "authorName": { "type": "string" },
-        "authorEmail": { "type": "string" },
-        "managerName": { "type": "string" },
-        "managerEmail": { "type": "string" },
-        "emailNotified": { "type": "boolean" },
-        "commentCount": { "type": "integer" },
-        "hasPhoto": { "type": "boolean" },
-        "firstReplyAt": { "type": "string", "format": "date-time" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "data": {
+          "type": "string"
+        }
       },
-      "required": ["userId", "channelId", "channelName", "subCategory", "title", "content", "mealType", "rating", "urgency", "status", "anonymousRequested", "authorName", "authorEmail", "managerEmail", "emailNotified", "commentCount", "hasPhoto", "createdAt", "updatedAt"]
+      "required": [
+        "data"
+      ]
     },
-    "VocComment": {
-      "title": "VocComment",
-      "description": "Official reply created by a Master or Area Admin inside a transaction incrementing ticket.commentCount.",
+    "Cheer": {
+      "title": "Cheer",
+      "description": "Mensaje de ánimo para el equipo de un área.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "ticketId": { "type": "string" },
-        "ticketAuthorId": { "type": "string" },
-        "channelId": { "type": "string" },
-        "authorName": { "type": "string" },
-        "authorRole": { "type": "string" },
-        "content": { "type": "string" },
-        "managerEmail": { "type": "string" },
-        "emailNotified": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "day": {
+          "type": "string",
+          "format": "date"
+        },
+        "week": {
+          "type": "string",
+          "format": "date"
+        },
+        "month": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "receipt": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["userId", "ticketId", "ticketAuthorId", "channelId", "authorName", "authorRole", "content", "managerEmail", "emailNotified", "createdAt"]
+      "required": [
+        "day",
+        "week",
+        "month",
+        "text",
+        "receipt",
+        "createdAt"
+      ]
     },
-    "VocPhotoAttachment": {
-      "title": "VocPhotoAttachment",
-      "description": "Compressed JPEG photo (Base64 <= 880k) stored at voc_tickets/{ticketId}/attachments/photo.",
+    "Notice": {
+      "title": "Notice",
+      "description": "Aviso del propietario para el proveedor de un área.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "mime": { "type": "string" },
-        "data": { "type": "string" },
-        "width": { "type": "integer" },
-        "height": { "type": "integer" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "title": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "readAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["userId", "mime", "data", "width", "height", "createdAt"]
+      "required": [
+        "title",
+        "text",
+        "createdAt"
+      ]
     },
-    "CafeteriaMenu": {
-      "title": "CafeteriaMenu",
-      "description": "Daily cafeteria menu for LUNCH (Comida) or LATE_NIGHT (Turno nocturno) with Main Dish + 2 Sub-Menus.",
+    "PublishedFile": {
+      "title": "PublishedFile",
+      "description": "Imagen de una página o parte de un PDF publicado (bytes).",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "visibility": { "type": "string" },
-        "dateLabel": { "type": "string" },
-        "mealType": { "type": "string" },
-        "mainDish": { "type": "string" },
-        "subMenu1": { "type": "string" },
-        "subMenu2": { "type": "string" },
-        "sideDishes": { "type": "string" },
-        "ratingSum": { "type": "integer" },
-        "ratingCount": { "type": "integer" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "area": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "image/jpeg",
+            "application/pdf"
+          ]
+        },
+        "data": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["userId", "visibility", "dateLabel", "mealType", "mainDish", "ratingSum", "ratingCount", "createdAt", "updatedAt"]
+      "required": [
+        "area",
+        "type",
+        "data",
+        "createdAt"
+      ]
     },
-    "MenuRating": {
-      "title": "MenuRating",
-      "description": "Per-user once-only menu rating at cafeteria_menus/{menuId}/ratings/{uid}.",
+    "Access": {
+      "title": "Access",
+      "description": "Cuenta de Firebase Authentication que vale hoy para cada panel. owner es el propietario. No contiene la contraseña.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "stars": { "type": "integer" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "account": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "changedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
       },
-      "required": ["userId", "stars", "createdAt"]
+      "required": [
+        "account",
+        "uid",
+        "changedAt"
+      ]
+    },
+    "Registration": {
+      "title": "Registration",
+      "description": "Código de la planta que va en el QR y lista opcional de números válidos. Solo la lee el propietario.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "rosterOn": {
+          "type": "boolean"
+        },
+        "roster": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "code",
+        "rosterOn",
+        "roster"
+      ]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Huella SHA-256 de la llave de cada empleado. Nadie la puede leer.",
+      "type": "object",
+      "properties": {
+        "print": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "print",
+        "code",
+        "createdAt"
+      ]
+    },
+    "Registered": {
+      "title": "Registered",
+      "description": "Indica si un número ya está registrado.",
+      "type": "object",
+      "properties": {
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "createdAt"
+      ]
+    },
+    "Personal": {
+      "title": "Personal",
+      "description": "Historial de una persona. Solo lo abre quien conoce la llave completa.",
+      "type": "object",
+      "properties": {
+        "number": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "number",
+        "createdAt"
+      ]
+    },
+    "SentItem": {
+      "title": "SentItem",
+      "description": "Un envío dentro del historial. El identificador es día, tipo y área.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "rate",
+            "voc",
+            "cheer"
+          ]
+        },
+        "item": {
+          "type": "string"
+        },
+        "stars": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "area",
+        "kind",
+        "item",
+        "stars",
+        "text",
+        "createdAt"
+      ]
+    },
+    "Receipt": {
+      "title": "Receipt",
+      "description": "Recibo que se gasta con cada envío: garantiza uno por persona y día. Nadie lo puede leer.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "number": {
+          "type": "string"
+        },
+        "slot": {
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "key",
+        "number",
+        "slot",
+        "item",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
-    "/config/access": { "schema": { "$ref": "#/entities/AccessConfig" } },
-    "/admins/{email}": { "schema": { "$ref": "#/entities/AreaAdmin" } },
-    "/channels/{channelId}": { "schema": { "$ref": "#/entities/ServiceChannel" } },
-    "/voc_tickets/{ticketId}": { "schema": { "$ref": "#/entities/VocTicket" } },
-    "/voc_tickets/{ticketId}/comments/{commentId}": { "schema": { "$ref": "#/entities/VocComment" } },
-    "/voc_tickets/{ticketId}/attachments/photo": { "schema": { "$ref": "#/entities/VocPhotoAttachment" } },
-    "/cafeteria_menus/{menuId}": { "schema": { "$ref": "#/entities/CafeteriaMenu" } },
-    "/cafeteria_menus/{menuId}/ratings/{raterId}": { "schema": { "$ref": "#/entities/MenuRating" } }
+    "/public/portal": {
+      "schema": {
+        "$ref": "#/entities/Portal"
+      }
+    },
+    "/files/{fileId}": {
+      "schema": {
+        "$ref": "#/entities/PublishedFile"
+      }
+    },
+    "/areas/{area}/ratings/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/Rating"
+      }
+    },
+    "/areas/{area}/voc/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/Voc"
+      }
+    },
+    "/areas/{area}/voc/{itemId}/photo/1": {
+      "schema": {
+        "$ref": "#/entities/VocPhoto"
+      }
+    },
+    "/areas/{area}/cheers/{itemId}": {
+      "schema": {
+        "$ref": "#/entities/Cheer"
+      }
+    },
+    "/areas/{area}/notices/{noticeId}": {
+      "schema": {
+        "$ref": "#/entities/Notice"
+      }
+    },
+    "/access/{panel}": {
+      "schema": {
+        "$ref": "#/entities/Access"
+      }
+    },
+    "/private/registration": {
+      "schema": {
+        "$ref": "#/entities/Registration"
+      }
+    },
+    "/employees/{number}": {
+      "schema": {
+        "$ref": "#/entities/Employee"
+      }
+    },
+    "/registered/{number}": {
+      "schema": {
+        "$ref": "#/entities/Registered"
+      }
+    },
+    "/personal/{key}": {
+      "schema": {
+        "$ref": "#/entities/Personal"
+      }
+    },
+    "/personal/{key}/sent/{slot}": {
+      "schema": {
+        "$ref": "#/entities/SentItem"
+      }
+    },
+    "/receipts/{receiptId}": {
+      "schema": {
+        "$ref": "#/entities/Receipt"
+      }
+    }
   }
 }

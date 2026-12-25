@@ -1,39 +1,55 @@
-# SEMEX · Voz del Colaborador
+# SEMEX 총무 서비스 웹
 
-임직원이 총무성 서비스(기숙사·식당·통근버스·노무)에 VOC를 남기고 담당자가 회신하는 앱입니다.
-Android 앱과 웹 버전(iPhone·Android·PC)이 같은 Firebase 데이터를 사용합니다.
+직원이 QR 코드를 찍어 식당, 통근버스 등 총무 서비스에 별점을 주고 VOC와 응원 메시지를 보내는 웹 페이지입니다. 업체는 화면 위 **Admin** 버튼을 누르고 영역별 비밀번호로 들어가 결과를 보고 회신합니다. 설치할 앱이 없고, Firebase 무료 요금제로 운영됩니다.
 
-## 구성
+## 누가 무엇을 하는가
 
-| 폴더·파일 | 내용 |
-| --- | --- |
-| `app/` | Android 앱 (Kotlin, Jetpack Compose) |
-| `web/` | 웹 버전. 빌드 과정이 없으며 파일 그대로 배포됩니다 |
-| `functions/` | 푸시 알림 서버 (Firebase Blaze 요금제 필요) |
-| `firestore.rules` | 권한 규칙. 권한 판단은 모두 여기서 이루어집니다 |
-| `deploy/desplegar.sh` | 규칙·로그인·웹·푸시·서명 키를 한 번에 배포 |
-| `tests/`, `firestore.test.js` | 자동 테스트 |
+| 구분 | 들어가는 방법 | 할 수 있는 일 |
+| --- | --- | --- |
+| 직원 | QR 코드. 처음 참여할 때만 사번과 6자리 NIP 입력 | 별점(영역마다 하루 1회), VOC(하루 1회), 응원(영역마다 하루 1회), 메뉴·노선·공지 보기, 내 이력과 회신 확인 |
+| 업체 | Admin > 영역 선택 > 비밀번호 | 주·월·연 대시보드, 의견 보기, VOC 회신, 메뉴·노선·공지 게시, 엑셀 내려받기 |
+| 1차 관리자 | Admin > Propietario > 비밀번호 | 영역 비교, 업체 비밀번호 발급·교체, 업체 공지와 읽음 확인, QR 코드 인쇄, 사번 목록, 영역 이름·표시 설정, 부적절한 글 삭제 |
+
+영역: 식당, 통근버스, 청소·화장실, 시설 보수, 기숙사, 경비·출입, 유니폼·사물함, 기타. 노무·급여는 준비되어 있으나 숨겨져 있습니다. 표시 여부와 이름은 1차 관리자 화면(Áreas)에서 바꿉니다.
 
 ## 배포
 
-1. **웹·규칙·푸시**: Firebase 콘솔의 Cloud Shell에서 저장소를 내려받아 `bash deploy/desplegar.sh`를 실행합니다. 여러 번 실행해도 됩니다.
-2. **Android APK**: `main`에 반영되면 GitHub Actions의 `Build SEMEX APK`가 서명된 APK를 만듭니다. GitHub Secret `SEMEX_RELEASE`가 필요하며, 1번 스크립트가 등록할 값을 만들어 줍니다.
+Google Cloud Shell에서 프로젝트 소유자 계정으로 실행합니다. 여러 번 실행해도 됩니다.
 
-서명 키가 바뀌면 직원 휴대폰에서 업데이트가 거부됩니다. `SEMEX_RELEASE.txt`는 안전한 곳에 따로 보관하십시오.
-
-## 테스트
-
-푸시할 때마다 GitHub Actions의 `Pruebas SEMEX`가 전체를 검사합니다. 개별 실행은 `tests/`에서 `npm ci` 후 다음과 같습니다.
-
-```
-npm run reglas          # 권한 규칙 (Java 필요)
-npm run web:logica      # 웹 로직
-npm run web:navegador   # 브라우저 전체 시나리오 (Java, Chrome 필요)
-npm run despliegue      # 배포 스크립트
+```bash
+git clone https://github.com/daehanwang-ai/DAEHAN-KIM.git semex && bash semex/deploy/desplegar.sh
 ```
 
-## 수정할 때 주의할 점
+보안 규칙과 페이지를 올리고, 1차 관리자 비밀번호를 정한 뒤, 실제 서버에서 등록·별점·중복 차단·로그인을 점검하고 점검 자료를 지웁니다.
 
-- AI Studio에서 작업하기 전에 GitHub 변경분을 먼저 **Pull** 합니다. Pull 없이 Push하면 이 저장소의 파일이 지워질 수 있습니다.
-- Firestore 데이터 구조를 바꾸면 `firestore.rules`, Android의 `data/`, 웹의 `web/js/backend.js`를 함께 고칩니다.
-- `app/google-services.json`, 서명 키, `web/firebase-config.json`은 저장소에 올리지 않습니다.
+## 부정 참여를 막는 방식
+
+- 직원 휴대폰이 사번과 NIP로 비밀 열쇠를 계산합니다. 서버에는 열쇠의 지문만 남습니다.
+- 참여할 때마다 그날의 영수증(`receipts`)을 하나 씁니다. 영수증 번호는 열쇠, 날짜, 영역으로 정해지므로 다른 휴대폰이나 시크릿 창에서도 두 번째 참여는 서버가 거절합니다.
+- 별점과 VOC에는 사번도 열쇠도 남지 않아 업체와 관리자 화면에서는 작성자를 알 수 없습니다. Firebase 콘솔 권한자는 `receipts`를 대조하면 확인할 수 있습니다.
+- 등록에는 QR에 들어 있는 공장 코드가 필요합니다. 1차 관리자가 사번 목록을 켜면 목록에 없는 번호는 등록되지 않습니다.
+
+## 구성
+
+| 위치 | 내용 |
+| --- | --- |
+| `web/` | 웹 페이지. 빌드 과정이 없습니다. `js/backend.js`와 `js/rest.js`만 Firebase를 다룹니다 |
+| `web/js/logic.js` | 영역, 별점 항목, 날짜 계산. 영역을 바꾸려면 여기와 `firestore.rules`의 `isArea`를 함께 고칩니다 |
+| `firestore.rules` | 보안 규칙 |
+| `deploy/` | 배포 스크립트와 실제 서버 점검 |
+| `demo/` | 예시 데이터로 움직이는 체험판 |
+| `tests/` | 자동 시험 |
+| `app/` | 이전 Android 앱. 웹에서는 쓰지 않으며, 새 보안 규칙을 배포하면 동작하지 않습니다 |
+
+## 시험
+
+`main`에 올릴 때마다 GitHub Actions가 공식 Firebase 에뮬레이터에서 실행합니다. 직접 실행하려면 `tests`에서 `npm ci` 후 아래 명령을 씁니다(Java 21 이상 필요).
+
+| 명령 | 내용 |
+| --- | --- |
+| `npm run logica` | 날짜·집계 계산과 배포 스크립트 |
+| `npm run reglas` | 보안 규칙. 페이지를 거치지 않는 직접 공격 포함 |
+| `npm run carga` | 300명 동시 참여, 한 사람의 40회 동시 시도, 업체 9곳 동시 게시 |
+| `npm run navegador` | 직원·업체·1차 관리자가 함께 쓰는 전체 흐름. `NAVEGADOR=chromium`, `webkit`, `firefox`와 `VUELTAS=5`처럼 지정 |
+| `npm run sabotaje` | 보안 규칙을 하나씩 일부러 빼고 시험이 알아차리는지 확인 |
+| `npm run local` | 에뮬레이터로 페이지를 직접 열어 보기 |

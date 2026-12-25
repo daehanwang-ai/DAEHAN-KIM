@@ -204,7 +204,7 @@ function VocSheet({ area, place: firstPlace, onClose }) {
         ${photo ? html`<div class="photo-preview"><img src=${photo.url} alt="Foto que vas a enviar" /><button type="button" class="link" onClick=${() => setPhoto(null)}>Quitar foto</button></div>`
           : html`<label class="button outline file-button"><${Icon} name="camera" />${photoAction.busy ? "Preparando la foto" : "Agregar foto"}<input type="file" accept="image/*" onChange=${choosePhoto} /></label>`}
         <${ProblemText}>${photoAction.problem}<//></div>
-      <${Field} label="¿A quién buscamos? (opcional)" hint="Tu envío es anónimo. Escribe tu nombre o extensión solo si quieres que te contacten." value=${contact} max=${LIMITS.contact} autocomplete="off" onInput=${setContact} />
+      <${Field} label="Tu nombre o extensión (opcional)" hint="El envío es anónimo. Escríbelo solo si quieres que te contacten." value=${contact} max=${LIMITS.contact} autocomplete="off" onInput=${setContact} />
       <${ProblemText}>${problem}<//>
       <button class="button" disabled=${busy || photoAction.busy}>${busy ? "Enviando" : "Enviar VOC"}</button>
     </form>`}
