@@ -20,7 +20,7 @@ const SABOTAGE = [
   ["proveedores que borran calificaciones", "allow delete: if isOwner();", "allow delete: if manages(area);"],
   ["proveedores que entran a otra área", "(isOwner() || holds(area))", "request.auth != null"],
   ["contraseñas anteriores que siguen sirviendo", "&& get(/databases/$(database)/documents/access/$(id)).data.uid == request.auth.uid;", ";"],
-  ["proveedores que cambian el texto de un VOC", "hasOnly(['status', 'reply', 'due', 'repliedAt', 'updatedAt'])", "hasOnly(['status', 'reply', 'due', 'repliedAt', 'updatedAt', 'text'])"],
+  ["proveedores que cambian el texto de un VOC", "hasOnly(['status', 'reply', 'due', 'repliedAt', 'updatedAt', 'fixed'])", "hasOnly(['status', 'reply', 'due', 'repliedAt', 'updatedAt', 'fixed', 'text'])"],
   ["mejorar la hora de la primera respuesta", /&& d\.repliedAt == \(.*\);/, ";"],
   ["fotos agregadas al VOC de otra persona", "return !exists(voc) && getAfter(voc).data.photo == true", "return true"],
   ["proveedores que cambian la página de otra área", "&& d.diff(resource.data).affectedKeys().hasOnly([d.last, 'last'])", ""],

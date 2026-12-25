@@ -164,7 +164,7 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   async function vote(area, ballot, choice) {
     await sign(`${area}/${ballot}`, (id) => open.set(`areas/${area}/votes/${id}`, { tag: `${ballot}|${choice}`, day: today() }));
     const { [`${area}/${ballot}`]: _, ...others } = storage.get("votes") ?? {};
-    storage.set("votes", Object.fromEntries([...Object.entries(others).slice(-80), [`${area}/${ballot}`, choice]]));
+    storage.set("votes", Object.fromEntries([...Object.entries(others).slice(-200), [`${area}/${ballot}`, choice]]));
   }
   /** { opción: votos }. Con [isClosed] la cuenta ya no cambia y se guarda en el equipo. */
   async function countVotes(area, ballot, choices, { isClosed = false } = {}) {

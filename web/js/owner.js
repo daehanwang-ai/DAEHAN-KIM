@@ -74,7 +74,7 @@ function ReportDialog({ period, rows, onClose }) {
   const tags = period.kind === "year" ? bucketsOf(period).map(({ tag }) => tag) : [periodTag(period)];
   const report = useLoad(async () => {
     const today = dayOf(api.serverNow());
-    const reached = tags.filter((tag) => tag[0] === "s" || !isFutureTag(tag, today));
+    const reached = tags.filter((tag) => !isFutureTag(tag, today));
     const causes = await Promise.all(rows.map(async ({ area }) => {
       const counts = await api.countTags(area.id, area.aspects.flatMap(([id]) => reached.map((tag) => `${tag}|bad|${id}`)));
       return area.aspects.map(([, label], i) => [label, counts.slice(i * reached.length, (i + 1) * reached.length).reduce((sum, count) => sum + count, 0)]);

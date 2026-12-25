@@ -1,5 +1,5 @@
 // Publicar y corregir menús, rutas y avisos: imagen, PDF, texto o paradas.
-import { html, useEffect, useRef, useState } from "./html.js";
+import { html, useCallback, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { compressImage, PDF_PAGES, readPdf } from "./files.js";
 import { addDays, checkStops, isExpired, isLive, labelOf, LIMITS, menuTitle, Problem, rangeTitle, readOptions, routeName, routeTimes } from "./logic.js";
@@ -68,7 +68,8 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
   const { busy, problem, run, setProblem } = useAction();
   const form = useRef(null);
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
-  useEffect(() => { if (post) { form.current.focus({ preventScroll: true }); form.current.scrollIntoView(); } }, []);
+  // El cursor pasa a la corrección al dibujarla y no después: así no se pierde lo que alguien ya empezó a escribir
+  const start = useCallback((element) => { form.current = element; if (element && post) { element.focus({ preventScroll: true }); element.scrollIntoView(); } }, []);
 
   const chooseKind = (next) => { setKind(next); setTo(addDays(from, DAYS[next])); };
   const chooseFile = (event) => {
@@ -109,7 +110,7 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
     return undefined;
   };
 
-  return html`<form class="stack" ref=${form} tabindex="-1" aria-label=${post ? `Editar ${routeName(post)}` : undefined} onSubmit=${save} novalidate style=${{ "--area": area.color }}>
+  return html`<form class="stack" ref=${start} tabindex="-1" aria-label=${post ? `Editar ${routeName(post)}` : undefined} onSubmit=${save} novalidate style=${{ "--area": area.color }}>
     ${!first && html`<${Choices} label="¿Qué vas a publicar?" options=${area.kinds} value=${kind} onChange=${chooseKind} />`}
     ${kind === "menu" && html`<${Choices} label="¿Cuál menú?" options=${area.menus} value=${area.menus.find(([id]) => menuTitle(area, id) === title)?.[0]} onChange=${(id) => setTitle(menuTitle(area, id))} />`}
     <${Field} label=${isRoute ? "Nombre de la ruta" : isPoll ? "Pregunta" : "Título"} name="title" value=${title} max=${LIMITS.title} onInput=${setTitle} /><${TranslateDraft} text=${title} onChange=${(next) => setTitle(next.slice(0, LIMITS.title))} />

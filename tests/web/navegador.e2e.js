@@ -60,6 +60,17 @@ async function login(page, number, password) {
 /** Página nueva: su nombre está en la pestaña y el cursor en su título, donde empieza a leer el lector de pantalla. */
 const arrives = (page, title) => page.waitForFunction((expected) => document.title === expected && document.activeElement.tagName === "H1", title);
 const hasFocus = (locator) => locator.evaluate((element) => element === document.activeElement);
+/** Toca [opener] y enfoca el primer [selector] en cuanto aparece: ¿sigue ahí un momento después? */
+const keepsFocus = (page, opener, selector) => opener.first().evaluate(async (element, selector) => {
+  const drawn = new Promise((done) => {
+    const watcher = new MutationObserver(() => { const field = document.querySelector(selector); if (field) { watcher.disconnect(); field.focus(); done(field); } });
+    watcher.observe(document.body, { childList: true, subtree: true });
+  });
+  element.click();
+  const field = await drawn;
+  await new Promise((done) => setTimeout(done, 300));
+  return document.activeElement === field;
+}, selector);
 const stopValues = (scope) => scope.locator(".line.editable input").evaluateAll((inputs) => inputs.map(({ value }) => value));
 /** Lo que recibe un campo al pegar celdas copiadas de Excel. */
 const pasteCells = (locator, text) => locator.evaluate((input, value) => {
@@ -366,7 +377,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.deepEqual(await stopValues(form), before);
       await press(form, "Quitar la parada 1");
       await press(form, "Cancelar");
-      await press(bus, "Editar Ruta 1 Centro, Turno 1");
+      assert.ok(await keepsFocus(bus, button(bus, "Editar Ruta 1 Centro, Turno 1"), ".line.editable input"), "quien toca un campo en cuanto se abre no pierde el cursor");
       assert.deepEqual(await stopValues(form), before, "Cancelar no cambia nada");
 
       await form.getByLabel("Hora de la parada 2").fill("610");
@@ -719,8 +730,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       const search = employee.getByLabel("Busca un platillo, parada o servicio");
       await search.fill("alameda");
       await employee.getByRole("link", { name: /Ruta 1 Centro, Turno 1/ }).click();
-      await see(employee.locator(".route", { hasText: "Alameda Hidalgo" }).first());
-      assert.equal(await employee.getByLabel("Busca tu parada o colonia").count() ? await employee.getByLabel("Busca tu parada o colonia").inputValue() : "Alameda Hidalgo", "Alameda Hidalgo");
+      assert.equal(await employee.getByLabel("Busca tu parada o colonia").inputValue(), "Alameda Hidalgo", "la búsqueda queda a la vista para poder borrarla");
+      await see(employee.locator(".route", { hasText: "Ruta 1 Centro" }));
       await employee.evaluate(() => { navigator.share = async (data) => { globalThis.shared = data; }; });
       await employee.locator(".route .share").first().click();
       const shared = await employee.evaluate(() => globalThis.shared);
@@ -916,6 +927,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await reload(employee);
       await see(employee.getByText("Buzón general"));
       await press(employee, /Emergencia/);
+      await see(dialog(employee).getByRole("link", { name: /911/ }));
       assert.deepEqual(await dialog(employee).getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), ["tel:911", "tel:4425550111", "tel:4425550100"]);
       await press(dialog(employee), "Cerrar");
       assert.equal(await employee.locator(".tile").count(), 7);

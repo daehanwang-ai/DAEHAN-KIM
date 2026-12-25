@@ -56,6 +56,13 @@ if (config) {
     created.push(`areas/${AREA}/ratings/${id}`, `receipts/${rating.receipt}`, `personal/${phone.me().key}/sent/${slot}`);
   });
   await check("같은 날 두 번째 별점은 막힙니다", () => mustFail(() => phone.sendRating(AREA, { stars: 1, option: "", aspect: "trato", comment: "" }), ["used"]));
+  await check("투표는 한 사람당 한 표만 셉니다", async () => {
+    const ballot = `prueba-${NUMBER.toLowerCase()}`;
+    for (const choice of ["o1", "o2"]) await phone.vote(AREA, ballot, choice); // cambia de opinión
+    const { o1, o2 } = await phone.countVotes(AREA, ballot, ["o1", "o2"]);
+    for (const { id } of await server.list(`areas/${AREA}/votes`, { where: ["tag", "EQUAL", `${ballot}|o2`] })) created.push(`areas/${AREA}/votes/${id}`, `stubs/${id}`);
+    if (o1 !== 0 || o2 !== 1) throw new Error(`${o1 + o2}표로 집계되었습니다`);
+  });
   await check("직원 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get(`accounts/${NUMBER}`), ["denied"]));
   await check("업체 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get("vault/comedor"), ["denied"]));
   await check("외부인은 의견을 볼 수 없습니다", () => mustFail(() => stranger.list(`areas/${AREA}/ratings`, { limit: 1 }), ["denied"]));

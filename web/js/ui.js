@@ -1,5 +1,5 @@
 // Piezas de interfaz que comparten todas las pantallas.
-import { html, useEffect, useRef, useState } from "./html.js";
+import { html, useCallback, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { language, translate } from "./idioma.js";
@@ -94,10 +94,10 @@ export function LanguageButton() {
 let isFirstPage = true;
 /** Título de la página. Al cambiar de página recibe el cursor, para que el teclado y el lector de pantalla empiecen ahí. [name]: el de la pestaña. */
 export function Title({ name, children }) {
-  const heading = useRef(null);
+  // Al dibujarse y no después: así no le quita el cursor a quien ya empezó a escribir
+  const start = useCallback((heading) => { if (heading && !isFirstPage) heading.focus({ preventScroll: true }); if (heading) isFirstPage = false; }, []);
   useEffect(() => { document.title = [...[name ?? children].flat().filter(Boolean).map((part) => translate(part)), "SEMEX"].join(" - "); });
-  useEffect(() => { if (!isFirstPage) heading.current.focus({ preventScroll: true }); isFirstPage = false; }, []);
-  return html`<h1 ref=${heading} tabindex="-1">${children}</h1>`;
+  return html`<h1 ref=${start} tabindex="-1">${children}</h1>`;
 }
 
 export function Toasts() {

@@ -57,5 +57,5 @@ export function InstallHint() {
     return hide();
   };
   return html`<div class="install"><button type="button" class="action" onClick=${add}><${Icon} name="install" /><span><strong>Poner SEMEX en tu pantalla</strong><small>Se abre como una aplicación, sin descargar nada</small></span></button><button type="button" class="icon-button" onClick=${hide}><${Icon} name="close" label="No mostrar más" /></button></div>
-    ${showsSteps && html`<${Dialog} title="Poner SEMEX en tu pantalla" onClose=${() => setShowsSteps(false)}><ol class="steps"><li>Toca el botón Compartir de Safari.</li><li>Elige "Agregar a inicio".</li><li>Abre SEMEX desde el icono nuevo. Te pedirá tu número y contraseña una vez más.</li></ol><//>`}`;
+    ${showsSteps && html`<${Dialog} title="Poner SEMEX en tu pantalla" onClose=${() => setShowsSteps(false)}><ol class="steps"><li>Toca el botón Compartir del navegador.</li><li>Elige "Agregar a inicio".</li><li>Abre SEMEX desde el icono nuevo. Te pedirá tu número y contraseña una vez más.</li></ol><//>`}`;
 }

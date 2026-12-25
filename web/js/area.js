@@ -119,7 +119,7 @@ function Routes({ area, posts, first }) {
   };
   const found = findRoutes(posts, search).sort((a, b) => (routeName(b) === pinned) - (routeName(a) === pinned) || routeName(a).localeCompare(routeName(b), "es", { numeric: true }));
   return html`<section class="posts"><h2>Rutas y horarios</h2>
-    ${posts.length > 3 && html`<label class="search"><${Icon} name="search" /><input type="search" placeholder="Busca tu parada o colonia" aria-label="Busca tu parada o colonia" value=${search} onInput=${(event) => setSearch(event.target.value)} /></label>`}
+    ${(posts.length > 3 || first) && html`<label class="search"><${Icon} name="search" /><input type="search" placeholder="Busca tu parada o colonia" aria-label="Busca tu parada o colonia" value=${search} onInput=${(event) => setSearch(event.target.value)} /></label>`}
     ${!posts.length && html`<${Empty} title="Todavía no hay rutas publicadas">Aparecerán aquí en cuanto transporte las suba.<//>`}
     ${posts.length > 0 && !found.length && html`<${Empty} title="Ninguna ruta pasa por ahí">Prueba con otra colonia o avenida.<//>`}
     ${found.map((post) => html`<${Route} key=${post.id} area=${area} post=${post} stop=${mine?.route === routeName(post) ? mine.stop : null} onStop=${(stop) => chooseStop(routeName(post), stop)} isPinned=${routeName(post) === pinned} isOpen=${routeName(post) === pinned || (search !== "" && found.length === 1)} onPin=${() => pin(routeName(post))} />`)}
