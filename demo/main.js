@@ -3,6 +3,7 @@
 import { setApi } from "../web/js/api.js";
 import { startApp } from "../web/js/app.js";
 import { createBackend } from "../web/js/backend.js";
+import { language } from "../web/js/idioma.js";
 import { AREA_IDS, OWNER } from "../web/js/logic.js";
 import { toast } from "../web/js/ui.js";
 import coreano from "./archivos/menu-coreano.jpg";
@@ -12,7 +13,7 @@ import { DEMO_EMPLOYEE, DEMO_PASSWORDS, fillDemo } from "./datos.js";
 import { createFakeFirebase } from "./firebase-falso.js";
 
 globalThis.semexPdfjs = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
-const PREFIX = "semex-demo4-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
+const PREFIX = "semex-demo5-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
 const temporary = new Map();
 const storage = {
   get: (key) => { try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? temporary.get(key) ?? null; } catch { return temporary.get(key) ?? null; } },
@@ -38,7 +39,7 @@ isReady = true;
 const backend = createBackend({ config, storage, files: { get: async () => undefined, set: async () => {} }, fetch: firebase.fetch, now });
 backend.saveFile = async (blob, name) => {
   const downloads = await globalThis.claude?.use?.("downloads").catch(() => null);
-  if (!downloads) return toast("En la demostración no se pueden descargar archivos.");
+  if (!downloads) return toast(language() === "ko" ? "체험판에서는 파일을 내려받을 수 없습니다." : "En la demostración no se pueden descargar archivos.");
   return downloads.save({ filename: name, data: blob }).catch(() => {});
 };
 setApi(backend);
@@ -47,7 +48,7 @@ const bar = document.getElementById("barra");
 bar.querySelector("[data-dia]").textContent = days ? `${days}일 뒤로 이동한 상태` : "";
 bar.addEventListener("click", ({ target }) => {
   if (target.dataset.accion === "dia") storage.set("dias", days + 1);
-  else if (target.dataset.accion === "borrar") for (const key of ["inicio", "dias", "diario", "me", "admin", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
+  else if (target.dataset.accion === "borrar") for (const key of ["inicio", "dias", "diario", "me", "admin", "votes", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
   else return;
   location.reload();
 });

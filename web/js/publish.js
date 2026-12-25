@@ -2,13 +2,15 @@
 import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { compressImage, PDF_PAGES, readPdf } from "./files.js";
-import { addDays, checkStops, isExpired, isLive, labelOf, LIMITS, menuTitle, Problem, rangeTitle, routeName, routeTimes } from "./logic.js";
+import { addDays, checkStops, isExpired, isLive, labelOf, LIMITS, menuTitle, Problem, rangeTitle, readOptions, routeName, routeTimes } from "./logic.js";
 import { newRow, StopsEditor } from "./stops.js";
 import { loadPortal, useStore } from "./store.js";
+import { TranslateDraft } from "./traducir.js";
 import { Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, toast, useAction, useBlobUrl } from "./ui.js";
+import { ballotOf, pollOptions, Results } from "./votes.js";
 
-const DAYS = { menu: 6, route: 364, notice: 7, doc: 90, found: 30 };
-const NAMES = { menu: "menú", route: "ruta", notice: "aviso", doc: "documento", found: "objeto" };
+const DAYS = { menu: 6, route: 364, notice: 7, doc: 90, found: 30, poll: 7 };
+const NAMES = { menu: "menú", route: "ruta", notice: "aviso", doc: "documento", found: "objeto", poll: "encuesta" };
 const hasFile = (post) => post.pages.length > 0 || post.pdf !== null;
 const written = (stops) => JSON.stringify(stops.filter(({ time, name }) => time || name).map(({ time, name }) => [time, name]));
 
@@ -18,6 +20,7 @@ export function Publications({ area }) {
   const [editing, setEditing] = useState(null); // identificador de la publicación abierta para corregir
   const [copying, setCopying] = useState(null);
   const [removing, setRemoving] = useState(null);
+  const [counted, setCounted] = useState(null); // encuesta o aviso con el resultado a la vista
   const back = useRef(null); // al cerrar la corrección, el cursor vuelve al botón de esa publicación
   const { busy, problem, run } = useAction();
   // Otra persona pudo publicar o corregir algo: se pide lo más nuevo al entrar y al cancelar una corrección
@@ -33,8 +36,9 @@ export function Publications({ area }) {
       ? html`<li key=${post.id} class="card editing"><${PostForm} area=${area} today=${today} post=${post} onDone=${close} onCancel=${() => { close(); loadPortal(); }} /></li>`
       : html`<li key=${post.id} class="card"><div><p class="meta"><span class=${`badge ${isLive(post, today) ? "done" : ""}`}>${state(post)}</span><span>${labelOf(area.kinds, post.kind) || "Aviso"}</span><span>${rangeTitle(post.from, post.to)}</span></p>
         <h3>${post.title}</h3>${routeTimes(post) && html`<p>${routeTimes(post)}</p>`}
-        <p class="hint">${[post.stops.length && `${post.stops.length} paradas`, post.pages.length && `${post.pages.length} ${post.pages.length === 1 ? "imagen" : "imágenes"}`, post.pdf && "PDF"].filter(Boolean).join(", ")}</p></div>
-        <div class="buttons"><button type="button" class="button outline" aria-label=${`Editar ${routeName(post)}`} onClick=${() => setEditing(post.id)}
+        <p class="hint">${[post.stops.length && `${post.stops.length} paradas`, post.pages.length && `${post.pages.length} ${post.pages.length === 1 ? "imagen" : "imágenes"}`, post.pdf && "PDF"].filter(Boolean).join(", ")}</p>
+        ${counted === post.id && html`<${Results} area=${area} ballot=${ballotOf(post)} options=${post.kind === "poll" ? pollOptions(post) : [["ok", "Confirmaron que lo leyeron"]]} />`}</div>
+        <div class="buttons">${(post.kind === "poll" || post.ack) && html`<button type="button" class="button outline" aria-label=${`${post.kind === "poll" ? "Ver votos" : "Ver confirmaciones"} de ${post.title}`} aria-expanded=${counted === post.id ? "true" : "false"} onClick=${() => setCounted(counted === post.id ? null : post.id)}><${Icon} name=${post.kind === "poll" ? "poll" : "groups"} />${post.kind === "poll" ? "Ver votos" : "Ver confirmaciones"}</button>`}<button type="button" class="button outline" aria-label=${`Editar ${routeName(post)}`} onClick=${() => setEditing(post.id)}
             ref=${(button) => { if (button && back.current === post.id) { back.current = null; button.focus(); } }}><${Icon} name="edit" />Editar</button>
           ${post.kind === "route" && html`<button type="button" class="link" aria-label=${`Copiar ${routeName(post)} a otro turno`} onClick=${() => setCopying(post)}><${Icon} name="copy" />Copiar</button>`}
           <button type="button" class="link danger" aria-label=${`Retirar ${routeName(post)}`} onClick=${() => setRemoving(post)}><${Icon} name="remove" />Retirar</button></div></li>`))}</ul>
@@ -56,6 +60,8 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
   const [from, setFrom] = useState(post?.from ?? today);
   const [to, setTo] = useState(post?.to ?? addDays(today, DAYS[kind]));
   const [urgent, setUrgent] = useState(first?.urgent ?? false);
+  const [ack, setAck] = useState(first?.ack ?? false);
+  const [options, setOptions] = useState("");
   const [keepsFile, setKeepsFile] = useState(Boolean(post && hasFile(post)));
   const [file, setFile] = useState(null); // archivo nuevo: { name, pages, pdf, total, url }
   const reading = useAction();
@@ -75,19 +81,22 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
     });
   };
   const isRoute = kind === "route";
+  const isPoll = kind === "poll"; // las opciones no se cambian después: ya hay votos
   const changedStops = keepsFile && isRoute && written(rows) !== written(first.stops);
 
   const ask = (name, message) => { form.current.elements[name].focus(); setProblem(message); };
   const save = async (event) => {
     event.preventDefault();
-    if (title.trim().length < 2) return ask("title", isRoute ? "Escribe el nombre de la ruta." : "Escribe un título.");
+    if (title.trim().length < 2) return ask("title", isRoute ? "Escribe el nombre de la ruta." : isPoll ? "Escribe la pregunta." : "Escribe un título.");
+    if (isPoll && !post && readOptions(options).length < 2) return ask("options", "Escribe al menos dos opciones, una por renglón.");
+    if (isPoll && !post && readOptions(options).length > LIMITS.options) return ask("options", `Escribe ${LIMITS.options} opciones como máximo.`);
     if (base && title.trim() === base.title && ["", base.shift].includes(shift.trim())) return ask("shift", "Escribe el turno para distinguirla de la original.");
     const { stops, ...missing } = isRoute ? checkStops(rows) : { stops: [] };
     setWrong(missing.key ? missing : null);
     if (!stops) return setProblem(missing.key ? null : missing.text);
     if (!from || !to || to < from) return setProblem("La fecha final no puede ser anterior a la inicial.");
-    if (!file && !keepsFile && !text.trim() && !stops.length) return setProblem(kind === "menu" ? "Agrega la imagen o el PDF del menú." : isRoute ? "Agrega las paradas o un archivo." : "Agrega un archivo o escribe el contenido.");
-    const content = { title: title.trim(), text: text.trim(), shift: isRoute ? shift.trim() : "", stops, from, to, urgent: kind === "notice" && urgent };
+    if (!isPoll && !file && !keepsFile && !text.trim() && !stops.length) return setProblem(kind === "menu" ? "Agrega la imagen o el PDF del menú." : isRoute ? "Agrega las paradas o un archivo." : "Agrega un archivo o escribe el contenido.");
+    const content = { title: title.trim(), text: text.trim(), shift: isRoute ? shift.trim() : "", stops, from, to, urgent: kind === "notice" && urgent, ack: kind === "notice" && ack, ...(isPoll && !post && { options: readOptions(options) }) };
     const error = await run(async () => {
       if (post) await api.changePost(area.id, first, content, file ?? (keepsFile ? undefined : {}));
       else {
@@ -103,7 +112,9 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
   return html`<form class="stack" ref=${form} tabindex="-1" aria-label=${post ? `Editar ${routeName(post)}` : undefined} onSubmit=${save} novalidate style=${{ "--area": area.color }}>
     ${!first && html`<${Choices} label="¿Qué vas a publicar?" options=${area.kinds} value=${kind} onChange=${chooseKind} />`}
     ${kind === "menu" && html`<${Choices} label="¿Cuál menú?" options=${area.menus} value=${area.menus.find(([id]) => menuTitle(area, id) === title)?.[0]} onChange=${(id) => setTitle(menuTitle(area, id))} />`}
-    <${Field} label=${isRoute ? "Nombre de la ruta" : "Título"} name="title" value=${title} max=${LIMITS.title} onInput=${setTitle} />
+    <${Field} label=${isRoute ? "Nombre de la ruta" : isPoll ? "Pregunta" : "Título"} name="title" value=${title} max=${LIMITS.title} onInput=${setTitle} /><${TranslateDraft} text=${title} onChange=${(next) => setTitle(next.slice(0, LIMITS.title))} />
+    ${isPoll && !post && html`<${Field} label="Opciones, una por renglón" name="options" hint=${`De 2 a ${LIMITS.options}. Después de publicar ya no se pueden cambiar.`} multiline rows="4" value=${options} onInput=${setOptions} /><${TranslateDraft} text=${options} onChange=${setOptions} />`}
+    ${isPoll && post && html`<p class="hint">Opciones: ${post.options.join(", ")}</p>`}
     ${isRoute && html`<${Field} label=${base ? "Turno" : "Turno (opcional)"} name="shift" hint=${base && (base.shift ? `La original es ${base.shift}. Escribe otro.` : "La original no tiene turno. Escribe uno.")} value=${shift} max=${40} onInput=${setShift} />
       <${StopsEditor} rows=${rows} wrong=${wrong} onChange=${(next) => { setWrong(null); setRows(next); }} />`}
     <div class="field"><span class="label">${kind === "menu" ? "Imagen o PDF del menú" : "Imagen o PDF (opcional)"}</span>
@@ -112,10 +123,11 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
       ${changedStops && html`<p class="note"><${Icon} name="warning" /><span>El archivo no cambia solo. Si todavía muestra el horario anterior, quítalo o sube el nuevo.</span></p>`}
       ${!file && !keepsFile && html`<label class="button outline file-button"><${Icon} name="document" />${reading.busy ? "Preparando el archivo" : "Elegir archivo"}<input type="file" accept="image/*,application/pdf,.pdf" onChange=${chooseFile} /></label>`}
       <${ProblemText}>${reading.problem}<//></div>
-    <${Field} label="Texto (opcional)" multiline rows="3" value=${text} max=${LIMITS.post} onInput=${setText} />
+    <${Field} label="Texto (opcional)" multiline rows="3" value=${text} max=${LIMITS.post} onInput=${setText} /><${TranslateDraft} text=${text} onChange=${setText} />
     <div class="pair"><${Field} label="Se muestra desde" type="date" value=${from} onInput=${setFrom} /><${Field} label="Hasta" type="date" value=${to} min=${from} onInput=${setTo} /></div>
     ${kind === "found" && html`<p class="hint">Escribe dónde se recoge. No publiques nombres ni fotos de identificaciones.</p>`}
-    ${kind === "notice" && html`<label class="check"><input type="checkbox" checked=${urgent} onChange=${() => setUrgent(!urgent)} />Urgente: mostrar arriba en la página de inicio</label>`}
+    ${kind === "notice" && html`<label class="check"><input type="checkbox" checked=${urgent} onChange=${() => setUrgent(!urgent)} />Urgente: mostrar arriba en la página de inicio</label>
+      <label class="check"><input type="checkbox" checked=${ack} onChange=${() => setAck(!ack)} />Pedir que confirmen que lo leyeron</label>`}
     ${post ? html`<div class="save-bar"><${ProblemText}>${problem}<//><div class="buttons"><button class="button" disabled=${busy || reading.busy}>${busy ? "Guardando" : "Guardar"}</button><button type="button" class="button quiet" onClick=${onCancel}>Cancelar</button></div></div>`
       : html`<${ProblemText}>${problem}<//><button class="button" disabled=${busy || reading.busy}>${busy ? "Publicando" : `Publicar ${NAMES[kind]}`}</button>`}
   </form>`;

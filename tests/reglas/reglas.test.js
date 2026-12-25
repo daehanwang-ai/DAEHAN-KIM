@@ -209,6 +209,81 @@ test("VOC: foto con límite, respuesta solo del área y sin tocar lo que escribi
   assert.deepEqual([last.status, last.reply, last.repliedAt], ["done", "Ya quedó.", first.repliedAt]);
 });
 
+test("votos: uno por persona y pregunta, se puede cambiar y nadie sabe de quién es", async () => {
+  const [phone, other] = [await site.employee("2800", "clave-2800"), await site.employee("2801")];
+  const count = () => site.owner.countVotes("comedor", "post-1", ["o1", "o2"]);
+  await phone.vote("comedor", "post-1", "o1");
+  await other.vote("comedor", "post-1", "o1");
+  assert.deepEqual(await count(), { o1: 2, o2: 0 });
+  await phone.vote("comedor", "post-1", "o2");
+  assert.equal(phone.myVote("comedor", "post-1"), "o2");
+  const second = device(); // otro teléfono de la misma persona: cambia su voto, no agrega otro
+  await second.signIn("2800", "clave-2800");
+  await second.vote("comedor", "post-1", "o2");
+  assert.deepEqual(await device().countVotes("comedor", "post-1", ["o1", "o2"]), { o1: 1, o2: 1 }, "el resultado lo ve cualquiera");
+  const votes = await server.list("areas/comedor/votes");
+  assert.ok(votes.every(({ data }) => Object.keys(data).sort().join() === "day,tag"));
+  for (const who of [intruder, site.owner.direct, (await site.vendor("comedor")).direct]) {
+    await denied(who.get(`stubs/${votes[0].id}`), "talón");
+    await denied(who.list("stubs"), "lista de talones");
+  }
+});
+
+test("directo: no se puede votar sin cuenta, dos veces, por otra persona ni con el talón de otra pregunta", async () => {
+  const [phone, other] = [await site.employee("2810"), await site.employee("2811")];
+  const today = dayOf(Date.now());
+  const ballot = async ({ about = "comedor/post-2", area = "comedor", tag = "post-2|o1", day = today, voter = {}, extra = {} } = {}) => {
+    const stub = { ...phone.me(), about, at: SERVER_TIME, ...voter };
+    const id = await sha(`${stub.key}|${about}`);
+    return [server.set(`stubs/${extra.stub ?? id}`, { key: stub.key, login: stub.login, number: stub.number, about, at: SERVER_TIME }), server.set(`areas/${area}/votes/${extra.vote ?? id}`, { tag, day, ...extra.data })];
+  };
+  await denied(intruder.commit((await ballot()).slice(1)), "sin talón");
+  await denied(intruder.commit(await ballot({ extra: { vote: "f".repeat(64) } })), "segundo voto con otro nombre");
+  await denied(intruder.commit(await ballot({ extra: { stub: "e".repeat(64), vote: "e".repeat(64) } })), "talón con otro nombre");
+  await denied(intruder.commit(await ballot({ about: "comedor/post-9" })), "talón de otra pregunta");
+  await denied(intruder.commit(await ballot({ area: "transporte" })), "talón de otra área");
+  await denied(intruder.commit(await ballot({ voter: { key: "b".repeat(64) } })), "llave inventada");
+  await denied(intruder.commit(await ballot({ voter: { key: other.me().key } })), "llave de otra persona");
+  await denied(intruder.commit(await ballot({ voter: { login: "c".repeat(64) } })), "cuenta que no existe");
+  await denied(intruder.commit(await ballot({ day: addDays(today, 1) })), "otro día");
+  await denied(intruder.commit(await ballot({ tag: "post-2|o1|o1" })), "opción mal escrita");
+  await denied(intruder.commit(await ballot({ extra: { data: { number: "2810" } } })), "campo de más");
+  await intruder.commit(await ballot());
+  const [, vote] = await ballot({ tag: "post-2|o2" });
+  await denied(intruder.commit([vote]), "cambiar el voto de alguien sin conocer su llave");
+  await site.owner.removeAccount("2810");
+  await denied(intruder.commit(await ballot({ tag: "post-2|o2" })), "cuenta dada de baja");
+  assert.deepEqual(await site.owner.countVotes("comedor", "post-2", ["o1", "o2"]), { o1: 1, o2: 0 });
+});
+
+test("VOC resuelto: solo quien lo envió lo confirma o lo reabre; el proveedor no puede confirmarse a sí mismo", async () => {
+  const [phone, other] = [await site.employee("2820"), await site.employee("2821")];
+  const vendor = await site.vendor("comedor");
+  const item = await phone.sendVoc("comedor", voc);
+  const read = () => phone.readVoc("comedor", item);
+  await assert.rejects(phone.judgeVoc("comedor", item, true), problem("stale"), "todavía no está resuelto");
+  await vendor.replyVoc({ ...(await read()), area: "comedor" }, { status: "done", reply: "Ya quedó", photo: bytes(1000) });
+  assert.equal((await phone.readVocPhoto("comedor", item, 2)).size, 1000, "foto del trabajo terminado");
+  await assert.rejects(other.judgeVoc("comedor", item, true), problem("stale"), "otra persona");
+  for (const [who, name] of [[intruder, "público"], [vendor.direct, "proveedor"], [site.owner.direct, "propietario"]]) {
+    await denied(who.commit([server.merge(`areas/comedor/voc/${item}`, { verdict: "yes", again: "", status: "done", proof: "a".repeat(64), verdictAt: SERVER_TIME })]), name);
+  }
+  await phone.judgeVoc("comedor", item, false, "Sigue fría");
+  const open = await read();
+  assert.deepEqual([open.status, open.verdict, open.again], ["progress", "no", "Sigue fría"]);
+  await assert.rejects(phone.judgeVoc("comedor", item, true), problem("stale"), "ya está abierto otra vez");
+  await vendor.replyVoc({ ...open, area: "comedor" }, { status: "done", reply: "Se cambió la mesa caliente" });
+  await phone.judgeVoc("comedor", item, true);
+  const closed = await read();
+  assert.deepEqual([closed.status, closed.verdict, closed.again, closed.repliedAt === open.repliedAt], ["done", "yes", "", true]);
+  const plain = await other.sendVoc("comedor", voc);
+  await denied(vendor.direct.commit([server.set(`areas/comedor/voc/${plain}/photo/2`, { data: bytes(10) })]), "foto sin respuesta");
+  await denied(intruder.commit([server.set(`areas/comedor/voc/${item}/photo/2`, { data: bytes(10) })]), "público");
+  await denied((await site.vendor("transporte")).direct.commit([server.set(`areas/comedor/voc/${item}/photo/2`, { data: bytes(10) })]), "otra área");
+  await site.owner.removeSent("comedor", "voc", { id: item, photo: false, fixed: true });
+  assert.equal((await server.get(`areas/comedor/voc/${item}/photo/2`)).data, null);
+});
+
 test("borrar: el proveedor no puede quitar malas calificaciones; el propietario sí", async () => {
   const phone = await site.employee("2700");
   const item = await phone.sendRating("comedor", { ...good, stars: 1 });
@@ -292,7 +367,22 @@ test("materiales: los sube solo MRO y cualquiera consulta si hay", async () => {
   await denied(food.saveCatalog(rows), "otra área");
   await denied(intruder.commit([server.set("catalog/mro", { text: "", at: SERVER_TIME })]), "público");
   await denied(store.direct.commit([server.set("catalog/mro", { text: "x".repeat(600_001), at: SERVER_TIME })]), "lista enorme");
-  await denied(site.owner.direct.commit([server.set("catalog/comedor", { text: "", at: SERVER_TIME })]), "solo existe el de MRO");
+  await denied(site.owner.direct.commit([server.set("catalog/comedor", { text: "", at: SERVER_TIME })]), "no existe");
+});
+
+test("platillos: los de días pasados se archivan al agregar otro y solo los lee el comedor", async () => {
+  const vendor = await site.vendor("comedor");
+  const dish = (day, name) => ({ day, name, meal: "comida", menu: "coreano", kcal: 0, tags: [] });
+  const today = dayOf(Date.now());
+  await vendor.saveDish(dish(today, "Sopa de hoy"));
+  const portal = (await server.get("public/portal")).data;
+  await server.commit([server.merge("public/portal", { comedor: { ...portal.comedor, dishes: [{ ...dish(addDays(today, -1), "Pozole de ayer"), id: "ayer" }, ...portal.comedor.dishes] } })]);
+  for (const name of ["Tacos", "Flan"]) await vendor.saveDish(dish(addDays(today, 1), name));
+  assert.deepEqual((await vendor.readDishes()).map(({ name }) => name), ["Pozole de ayer"]);
+  assert.deepEqual((await device().openPortal()).comedor.dishes.map(({ name }) => name), ["Sopa de hoy", "Tacos", "Flan"]);
+  await denied(intruder.get("catalog/platillos"), "público");
+  await denied((await site.vendor("transporte")).readDishes(), "otra área");
+  await denied((await site.vendor("transporte")).direct.commit([server.set("catalog/platillos", { text: "", at: SERVER_TIME })]), "otra área");
 });
 
 test("corregir una ruta: cambia horas y paradas sin perder el archivo, y no pisa lo que otra persona acaba de guardar", async () => {

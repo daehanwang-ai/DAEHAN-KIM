@@ -19,8 +19,9 @@ export function AverageChart({ rows, title }) {
   return html`<figure class="chart"><figcaption><h2>${title}</h2><p class="readout" aria-hidden="true">${point ? `${point.title}: ${point.average === null ? "sin calificaciones" : `${oneDecimal(point.average)} de 5, ${people(point.total)}`}` : "Toca una columna para ver su detalle."}</p></figcaption>
     <div class=${`columns ${isDense ? "dense" : rows.length === 12 ? "months" : ""}`} role="group" aria-label=${title} onKeyDown=${move}>
       <div class="grid" aria-hidden="true">${[5, 4, 3, 2, 1].map((n) => html`<span key=${n} style=${{ bottom: `${n * 20}%` }}>${n}</span>`)}</div>
-      ${points.map((row, i) => html`<button type="button" key=${row.title} class=${`column ${i === chosen ? "chosen" : ""}`} tabindex=${i === focused ? "0" : "-1"} aria-label=${`${row.title}: ${row.average === null ? "sin calificaciones" : `${oneDecimal(row.average)} de 5, ${people(row.total)}`}`}
+      ${points.map((row, i) => html`<button type="button" key=${row.title} class=${`column ${i === chosen ? "chosen" : ""}`} tabindex=${i === focused ? "0" : "-1"}
         onClick=${() => setChosen(i)} onPointerEnter=${() => setChosen(i)} onFocus=${() => setChosen(i)}>
+        <span class="hidden">${row.title}: ${row.average === null ? "sin calificaciones" : `${oneDecimal(row.average)} de 5, ${people(row.total)}`}</span>
         <span class="plot" aria-hidden="true"><span class="bar" style=${{ height: `${(row.average ?? 0) * 20}%` }}>${!isDense && row.average !== null && html`<b>${oneDecimal(row.average)}</b>`}</span></span>
         <small aria-hidden="true">${!isDense || i === 0 || (i + 1) % 5 === 0 ? row.short : ""}</small></button>`)}
     </div>

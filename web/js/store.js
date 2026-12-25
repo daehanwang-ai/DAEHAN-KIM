@@ -2,9 +2,9 @@
 import { useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { changeLanguage } from "./idioma.js";
-import { AREA_IDS, AREAS, cleanPortal, dayOf } from "./logic.js";
+import { AREA_IDS, AREAS, cleanPortal, dayOf, medicalOf } from "./logic.js";
 
-const state = { areas: null, error: null, today: null, sent: [], news: 0, ended: false }; // ended: la cuenta dejó de valer en este teléfono
+const state = { areas: null, medical: "", error: null, today: null, sent: [], news: 0, ended: false }; // ended: la cuenta dejó de valer en este teléfono
 const listeners = new Set();
 let version = 0; // sube con cada cambio
 let loadedAt = 0;
@@ -31,9 +31,9 @@ export async function switchLanguage() {
 }
 export async function loadPortal() {
   try {
-    const areas = cleanPortal(await api.openPortal());
+    const portal = await api.openPortal();
     loadedAt = Date.now();
-    change({ areas, error: null, today: dayOf(api.serverNow()) });
+    change({ areas: cleanPortal(portal), medical: medicalOf(portal), error: null, today: dayOf(api.serverNow()) });
   } catch (error) {
     if (!state.areas) change({ error });
   }

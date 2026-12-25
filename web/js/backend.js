@@ -1,6 +1,6 @@
 // Único archivo que conoce Firebase. El resto de la página usa las funciones que devuelve createBackend().
 // La versión de demostración (demo/backend.js) ofrece las mismas funciones con datos de ejemplo.
-import { addDays, AREA_IDS, dayOf, isClosedTag, LIMITS, mondayOf, monthOf, newId, openCatalog, OWNER, packCatalog, Problem, randomDigits, ratingTags, slotOf } from "./logic.js";
+import { addDays, AREA_IDS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, Problem, randomDigits, ratingTags, slotOf } from "./logic.js";
 import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 
 const FILE_BYTES = 900_000;
@@ -74,7 +74,7 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     if (isValid) storage.set("me", { ...session, checked: today() }); else signOut();
     return isValid;
   }
-  const signOut = () => storage.remove("me");
+  const signOut = () => { storage.remove("me"); storage.remove("votes"); };
 
   const sentOf = (rows) => rows.map((row) => ({ slot: row.id, ...row.data }));
   /** Lo que la persona ha enviado, de lo más nuevo a lo más antiguo. */
@@ -138,11 +138,52 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     const { data } = await open.get(`areas/${area}/voc/${id}`);
     return data && { id, area, ...data };
   }
-  async function readVocPhoto(area, id) {
-    const { data } = await open.get(`areas/${area}/voc/${id}/photo/1`);
+  /** [n]: 1, la que envió la persona; 2, la del trabajo terminado. */
+  async function readVocPhoto(area, id, n = 1) {
+    const { data } = await open.get(`areas/${area}/voc/${id}/photo/${n}`);
     if (!data) throw new Problem("missing", "La foto ya no está disponible.");
     return new Blob([data.data], { type: "image/jpeg" });
   }
+
+  // ------------------------------------------------------------ Votos: uno por persona y pregunta, y se puede cambiar
+  /** Escribe con el talón que demuestra quién es la persona. [about]: de qué se trata. */
+  async function sign(about, write, isRetry = false) {
+    const session = me();
+    if (!session) throw new Problem("stale");
+    const id = await sha256(`${session.key}|${about}`);
+    try {
+      await open.commit([open.set(`stubs/${id}`, { key: session.key, login: session.login, number: session.number, about, at: SERVER_TIME }), write(id)]);
+    } catch (error) {
+      if (error.code !== "denied") throw error;
+      if (isRetry) throw new Problem("stale");
+      await openPortal(); // pudo cambiar el día a medianoche
+      await sign(about, write, true);
+    }
+  }
+  const myVote = (area, ballot) => storage.get("votes")?.[`${area}/${ballot}`] ?? "";
+  async function vote(area, ballot, choice) {
+    await sign(`${area}/${ballot}`, (id) => open.set(`areas/${area}/votes/${id}`, { tag: `${ballot}|${choice}`, day: today() }));
+    const { [`${area}/${ballot}`]: _, ...others } = storage.get("votes") ?? {};
+    storage.set("votes", Object.fromEntries([...Object.entries(others).slice(-80), [`${area}/${ballot}`, choice]]));
+  }
+  /** { opción: votos }. Con [isClosed] la cuenta ya no cambia y se guarda en el equipo. */
+  async function countVotes(area, ballot, choices, { isClosed = false } = {}) {
+    const saved = isClosed ? storage.get(`counts-${area}`)?.[ballot] : null;
+    if (saved) return saved;
+    const counts = await Promise.all(choices.map((choice) => open.count(`areas/${area}/votes`, ["tag", "EQUAL", `${ballot}|${choice}`])));
+    const result = Object.fromEntries(choices.map((choice, i) => [choice, counts[i]]));
+    if (isClosed) storage.set(`counts-${area}`, { ...storage.get(`counts-${area}`), [ballot]: result });
+    return result;
+  }
+  /** Votos de cada platillo ya servido: [{ name, up, down }]. */
+  async function countDishes(dishes) {
+    const rows = [];
+    await inParallel(dishes, 15, async ({ id, name, day }) => rows.push({ name, ...await countVotes("comedor", `dish-${id}`, ["up", "down"], { isClosed: day < today() }) }));
+    return rows;
+  }
+  /** La persona dice si su VOC quedó resuelto. Si no, se vuelve a abrir. */
+  const judgeVoc = (area, id, isSolved, again = "") => sign(`voc/${id}`, (proof) =>
+    open.merge(`areas/${area}/voc/${id}`, { verdict: isSolved ? "yes" : "no", again: isSolved ? "" : again.trim(), status: isSolved ? "done" : "progress", proof, verdictAt: SERVER_TIME }));
 
   // ------------------------------------------------------------ Sesión del panel
   const admin = () => storage.get("admin");
@@ -223,11 +264,12 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   const listVoc = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/voc`, { where: [field, "EQUAL", value], limit: 1000 }));
   const listCheers = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/cheers`, { where: [field, "EQUAL", value], limit: 1000 }));
 
-  const replyVoc = (voc, { status, reply, due = "" }) => panel.commit([
-    panel.merge(`areas/${voc.area}/voc/${voc.id}`, { status, reply: reply.trim(), due, updatedAt: SERVER_TIME, ...(!voc.repliedAt && { repliedAt: SERVER_TIME }) }),
+  const replyVoc = (voc, { status, reply, due = "", photo = null }) => panel.commit([
+    panel.merge(`areas/${voc.area}/voc/${voc.id}`, { status, reply: reply.trim(), due, ...(photo && { fixed: true }), updatedAt: SERVER_TIME, ...(!voc.repliedAt && { repliedAt: SERVER_TIME }) }),
+    ...(photo ? [panel.set(`areas/${voc.area}/voc/${voc.id}/photo/2`, { data: photo })] : []),
   ]);
   async function removeSent(area, collection, item) {
-    await panel.commit([panel.remove(`areas/${area}/${collection}/${item.id}`), ...(item.photo === true ? [panel.remove(`areas/${area}/voc/${item.id}/photo/1`)] : [])]);
+    await panel.commit([panel.remove(`areas/${area}/${collection}/${item.id}`), ...[item.photo === true && 1, item.fixed === true && 2].filter(Boolean).map((n) => panel.remove(`areas/${area}/voc/${item.id}/photo/${n}`))]);
     forgetCounts();
   }
 
@@ -320,13 +362,19 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     return { board: board.some(({ id }) => id === next.id) ? board.map((old) => (old.id === next.id ? next : old)) : [...board, next].slice(-LIMITS.board) };
   });
   const removeRow = (area, id) => changePortal(area, ({ board = [] }) => ({ board: board.filter((row) => row.id !== id) }));
-  /** Agrega o corrige un platillo. De paso quita los de días pasados. */
-  const saveDish = (dish) => changePortal("comedor", ({ dishes = [] }) => {
-    const next = { ...dish, id: dish.id ?? newId(serverNow(), random(16)) };
-    const kept = dishes.filter(({ id, day }) => id !== next.id && day >= dayOf(serverNow()));
-    if (kept.length >= LIMITS.dishes) throw new Problem("full", `Hay ${LIMITS.dishes} platillos. Quita alguno antes de agregar otro.`);
-    return { dishes: [...kept, next].filter(({ day }) => day >= dayOf(serverNow())) };
-  });
+  /** Platillos que ya se sirvieron: salen del portal, pero hacen falta para saber cuáles gustaron. */
+  const readDishes = async () => openDishes((await panel.get("catalog/platillos")).data?.text);
+  /** Agrega o corrige un platillo. De paso archiva los de días pasados. */
+  async function saveDish(dish) {
+    const served = ((await panel.get("public/portal")).data?.comedor?.dishes ?? []).filter(({ day }) => day < today());
+    if (served.length) await panel.commit([panel.set("catalog/platillos", { text: packDishes(keepDishes(await readDishes(), served, addDays(today(), -100))), at: SERVER_TIME })]);
+    await changePortal("comedor", ({ dishes = [] }) => {
+      const next = { ...dish, id: dish.id ?? newId(serverNow(), random(16)) };
+      const kept = dishes.filter(({ id, day }) => id !== next.id && day >= today());
+      if (kept.length >= LIMITS.dishes) throw new Problem("full", `Hay ${LIMITS.dishes} platillos. Quita alguno antes de agregar otro.`);
+      return { dishes: [...kept, next].filter(({ day }) => day >= today()) };
+    });
+  }
   const removeDish = (id) => changePortal("comedor", ({ dishes = [] }) => ({ dishes: dishes.filter((dish) => dish.id !== id) }));
   async function readCatalog() {
     const { data } = await open.get("catalog/mro");
@@ -398,14 +446,14 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   }
   /** Número de quien escribió un VOC. Solo lo puede leer el propietario. */
   const readVocAuthor = async (voc) => (await panel.get(`receipts/${voc.receipt}`)).data?.number ?? null;
-  const saveAreas = (areas) => changePortal("settings", (settings) => ({ ...settings, areas }));
+  const saveAreas = (areas, medical) => changePortal("settings", (settings) => ({ ...settings, areas, medical }));
 
   return {
     serverNow, openPortal, readFile,
-    me, signIn, checkMe, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto,
+    me, signIn, checkMe, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto, myVote, vote, countVotes, countDishes, judgeVoc,
     admin, signInAdmin, signOutAdmin, isAdminValid,
     countTags, forgetCounts, listRatings, listVoc, listCheers, replyVoc, removeSent,
-    publish, changePost, removePost, showCheer, saveRow, removeRow, saveDish, removeDish, readCatalog, saveCatalog, listNotices, sendNotice, markRead, removeNotice,
+    publish, changePost, removePost, showCheer, saveRow, removeRow, saveDish, removeDish, readDishes, readCatalog, saveCatalog, listNotices, sendNotice, markRead, removeNotice,
     listAccess, listPasswords, setPassword, removePassword, changeOwnerPassword, saveAreas,
     readAccount, listAccounts, countAccounts, saveAccounts, removeAccount, readVocAuthor,
   };

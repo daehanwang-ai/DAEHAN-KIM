@@ -3,9 +3,11 @@ import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { translate } from "./idioma.js";
 import { StateBadge, useNow } from "./live.js";
-import { addDays, AREAS, CONTAINS, dayTitle, isLive, labelOf, LIMITS, menuTitle, readCatalog, routeName, rowState, sinceTitle } from "./logic.js";
+import { PeriodBar } from "./admin.js";
+import { addDays, AREAS, CONTAINS, dayOf, dayTitle, isLive, keepDishes, labelOf, LIMITS, mealOptions, menuTitle, periodOf, rankDishes, readCatalog, routeName, rowState, sinceTitle, toCsv } from "./logic.js";
 import { loadPortal, useStore } from "./store.js";
-import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, toast, useAction, useLoad } from "./ui.js";
+import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, toast, useAction, useLoad } from "./ui.js";
+import { mealBallot, RIDE, rideBallot, Tally } from "./votes.js";
 
 const DELAYS = [5, 10, 15, 20, 30, 45, 60];
 
@@ -42,11 +44,20 @@ export function LivePanel({ area }) {
         <div class="buttons">${state && html`<small>Reportado ${sinceTitle(row.at, now)}</small>`}
           ${!isBus && html`<button type="button" class="link" aria-label=${`Editar ${row.name}`} onClick=${() => setEditing(row)}><${Icon} name="edit" />Editar</button><button type="button" class="link danger" aria-label=${`Quitar ${row.name}`} onClick=${() => setRemoving(row)}><${Icon} name="remove" />Quitar</button>`}</div></div></li>`;
     })}</ul>
+    ${isBus && rows.length > 0 && html`<${RideReports} routes=${rows} />`}
     ${editing && html`<${RowDialog} area=${area} row=${editing} onSave=${save} busy=${busy} onClose=${() => setEditing(null)} />`}
     ${late && html`<${Dialog} title=${`Retraso de ${late.name}`} onClose=${() => setLate(null)}><p>¿Cuántos minutos tarde pasa por cada parada?</p>
       <div class="chips">${DELAYS.map((minutes) => html`<button type="button" key=${minutes} class="chip" disabled=${busy} onClick=${async () => { if (!(await save({ ...late, state: "retraso", minutes, note: "" }))) { setLate(null); toast(`${translate(late.name)}: ${translate(`${minutes} min de retraso`)}`); } }}>${minutes} min</button>`)}</div><${ProblemText}>${problem}<//><//>`}
     ${removing && html`<${Confirm} title=${`Quitar "${removing.name}"`} action="Quitar" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>Los empleados dejarán de verlo.<//>`}
   </section>`;
+}
+/** Lo que avisan los pasajeros sirve para pedir más unidades o reclamar una ruta que no pasó. */
+function RideReports({ routes }) {
+  const { today } = useStore();
+  const reports = useLoad(() => Promise.all(routes.map(async (route) => ({ route, counts: await api.countVotes("transporte", rideBallot(route, today), RIDE.map(([id]) => id)) }))), [today, routes.length]);
+  return html`<div class="section-head"><h2>Lo que reportan los pasajeros hoy</h2><button type="button" class="link" onClick=${reports.reload}><${Icon} name="refresh" />Actualizar</button></div>
+    <${Await} of=${reports}>${(rows) => { const told = rows.filter(({ counts }) => Object.values(counts).some(Boolean)); return told.length ? html`<ul class="publications">${told.map(({ route, counts }) => html`<li key=${route.id} class="card live-row"><div><h3>${route.name}</h3><${Tally} options=${RIDE} counts=${counts} /></div></li>`)}</ul>`
+      : html`<${Empty} title="Sin reportes hoy">Los empleados avisan en la página de cada ruta si va con lugar, lleno o no pasó.<//>`; }}<//>`;
 }
 function RowDialog({ area, row, busy, onSave, onClose }) {
   const { states, example } = AREAS[area.id].board;
@@ -83,12 +94,43 @@ export function DishesPanel({ area }) {
     <p>El empleado ve qué contiene cada platillo y puede pedir que se le avise de lo que evita. La imagen del menú se publica aparte, en Publicar.</p>
     <${Choices} label="Día" options=${Array.from({ length: 7 }, (_, n) => addDays(today, n)).map((each) => { const count = area.dishes.filter((dish) => dish.day === each).length; return [each, `${dayTitle(each, today)}${count ? ` (${count})` : ""}`]; })} value=${day} onChange=${setDay} />
     <${ProblemText}>${problem}<//>
+    ${dishes.length > 0 && html`<${Headcount} key=${day} area=${area} day=${day} dishes=${dishes} />`}
     ${!dishes.length && html`<${Empty} title="Sin platillos ese día">Agrega lo que se va a servir.<//>`}
     <ul class="publications">${area.options.flatMap(([meal, name]) => dishes.filter((dish) => dish.meal === meal).map((dish) => html`<li key=${dish.id} class="card"><div><p class="meta"><span class="badge">${name}</span><span>${[menuTitle(area, dish.menu), dish.kcal > 0 && `${dish.kcal} kcal`].filter(Boolean).join(", ")}</span></p>
       <h3>${dish.name}</h3><p class="hint">${dish.tags.length ? `Contiene: ${dish.tags.map((tag) => labelOf(CONTAINS, tag).toLowerCase()).join(", ")}` : "Sin ingredientes marcados"}</p></div>
       <div class="buttons"><button type="button" class="button outline" aria-label=${`Editar ${dish.name}`} onClick=${() => setEditing(dish)}><${Icon} name="edit" />Editar</button><button type="button" class="link danger" disabled=${busy} aria-label=${`Quitar ${dish.name}`} onClick=${() => remove(dish)}><${Icon} name="remove" />Quitar</button></div></li>`))}</ul>
     ${editing && html`<${DishDialog} area=${area} dish=${editing} onClose=${() => setEditing(null)} />`}
+    <${Favorites} area=${area} />
   </section>`;
+}
+/** Cuántas personas avisaron que van a comer, para preparar lo necesario. */
+function Headcount({ area, day, dishes }) {
+  const meals = area.options.filter(([meal]) => dishes.some((dish) => dish.meal === meal));
+  const every = [...area.menus, ["si", "Sí"], ["no", "No voy a comer aquí"]];
+  const votes = useLoad(() => Promise.all(meals.map(([meal]) => api.countVotes("comedor", mealBallot(day, meal), every.map(([id]) => id)))), [day, meals.length]);
+  return html`<div class="card"><div class="section-head"><h3>¿Cuántos van a comer?</h3><button type="button" class="link" onClick=${votes.reload}><${Icon} name="refresh" />Actualizar</button></div>
+    <${Await} of=${votes}>${(rows) => meals.map(([meal, name], i) => {
+      const asked = mealOptions(dishes.filter((dish) => dish.meal === meal)).map(([id]) => id);
+      const coming = Object.entries(rows[i]).reduce((sum, [id, count]) => sum + (id === "no" ? 0 : count), 0);
+      return html`<div key=${meal}><p><strong>${name}: ${coming} ${coming === 1 ? "persona" : "personas"}</strong></p><${Tally} options=${every.filter(([id]) => asked.includes(id) || rows[i][id] > 0)} counts=${rows[i]} /></div>`;
+    })}<//>
+    <p class="hint">Solo cuenta a quienes avisaron en la página. Compáralo unos días con lo que se sirve antes de ajustar porciones.</p></div>`;
+}
+/** Platillos servidos en el periodo, del que más gustó al que menos. */
+function Favorites({ area }) {
+  const [period, setPeriod] = useState(() => periodOf("month", dayOf(api.serverNow())));
+  const ranking = useLoad(async () => {
+    const today = dayOf(api.serverNow());
+    const served = keepDishes(await api.readDishes(), area.dishes, "").filter(({ day }) => day <= today && periodOf(period.kind, day).start === period.start);
+    return rankDishes(await api.countDishes(served));
+  }, [period.kind, period.start]);
+  const percent = ({ share }) => `${Math.round(share * 100)} %`;
+  const download = (rows) => saveFile(new Blob([toCsv([["Platillo", "Me gustó", "No me gustó", "Gustó a", "Veces servido"].map((name) => translate(name)), ...rows.map((dish) => [dish.name, dish.up, dish.down, percent(dish), dish.times])])], { type: "text/csv;charset=utf-8" }), `semex-platillos-${period.start}.csv`);
+  return html`<h2>Platillos favoritos</h2><${PeriodBar} period=${period} kinds=${["week", "month"]} onChange=${setPeriod} />
+    <${Await} of=${ranking}>${(rows) => (rows.length ? html`<div class="card"><dl class="bars">${rows.slice(0, 40).map((dish) => html`<div key=${dish.name}><dt class="long">${dish.name}</dt><dd><span class="track"><span class="bar" style=${{ width: percent(dish).replace(" ", "") }}></span></span><span class="value">${percent(dish)} (${dish.total})</span></dd></div>`)}</dl>
+        <p class="hint">Porcentaje de personas a las que les gustó y, entre paréntesis, cuántas votaron.</p></div>
+        <button type="button" class="button outline" onClick=${() => download(rows)}><${Icon} name="download" />Descargar para Excel</button>`
+      : html`<${Empty} title="Sin votos en este periodo">El empleado vota con el pulgar en los platillos del día.<//>`)}<//>`;
 }
 function DishDialog({ area, dish, onClose }) {
   const [name, setName] = useState(dish.name ?? "");

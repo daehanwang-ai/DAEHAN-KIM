@@ -253,6 +253,103 @@ test("materiales: se pegan de Excel, no se guardan cantidades y se buscan sin ac
   assert.deepEqual(logic.findMaterials(rows, "  "), []);
 });
 
+test("encuesta: necesita de 2 a 6 opciones; lo demás de la publicación no cambia", () => {
+  const base = { id: "a", kind: "poll", title: "¿Qué postre quieres?", from: "2026-12-28", to: "2026-12-31", at: 1 };
+  assert.deepEqual(logic.cleanPost({ ...base, options: ["Flan", " ", "Arroz con leche", 7] }).options, ["Flan", "Arroz con leche"]);
+  assert.equal(logic.cleanPost({ ...base, options: ["Flan"] }), null);
+  assert.equal(logic.cleanPost({ ...base, options: Array(9).fill("x") }).options.length, 6);
+  assert.deepEqual(logic.cleanPost({ ...base, kind: "notice", ack: true, options: ["Flan", "Gelatina"] }).options, []);
+  assert.equal(logic.cleanPost({ ...base, kind: "notice", ack: true }).ack, true);
+  assert.deepEqual(logic.readOptions("Flan\n\n flan \nArroz con leche\n"), ["Flan", "Arroz con leche"]);
+});
+
+test("voy a comer: se pregunta por la siguiente comida del día que tenga platillos, hasta que termina", () => {
+  const dish = (day, meal, menu, name) => ({ id: name, day, meal, menu, name, kcal: 0, tags: [] });
+  const dishes = [dish("2026-12-28", "comida", "coreano", "Bibimbap"), dish("2026-12-28", "comida", "mexicano", "Enchiladas"), dish("2026-12-28", "cena", "", "Sopa"), dish("2026-12-29", "comida", "", "Pozole")];
+  const at = (clock) => Date.parse(`2026-12-28T${clock}:00-06:00`);
+  assert.deepEqual([at("06:00"), at("17:59"), at("18:00"), at("23:59")].map((now) => logic.nextMeal(dishes, now)?.meal), ["comida", "comida", "cena", "cena"]);
+  assert.equal(logic.nextMeal(dishes.slice(3), at("06:00")), null, "la de mañana todavía no");
+  assert.equal(logic.isMealOpen("2026-12-29", "desayuno", at("23:00")), true);
+  assert.equal(logic.isMealOpen("2026-12-27", "cena", at("00:10")), false);
+  assert.deepEqual(logic.mealOptions(dishes.slice(0, 2)), [["coreano", "Coreano"], ["mexicano", "Mexicano"], ["no", "No voy a comer aquí"]]);
+  assert.deepEqual(logic.mealOptions(dishes.slice(2, 3)), [["si", "Sí"], ["no", "No voy a comer aquí"]]);
+});
+
+test("platillos: se archivan sin repetirse y se ordenan por gusto; pocos votos no ganan solos", () => {
+  const dish = (id, day, name) => ({ id, day, meal: "comida", menu: "", name });
+  const saved = logic.openDishes(logic.packDishes([dish("a", "2026-12-01", "Pozole  rojo"), dish("b", "2026-12-20", "Sopa")]));
+  assert.deepEqual(saved[0], dish("a", "2026-12-01", "Pozole rojo"));
+  assert.deepEqual(logic.openDishes(""), []);
+  assert.deepEqual(logic.keepDishes(saved, [dish("b", "2026-12-20", "Sopa de fideo"), dish("c", "2026-12-27", "Tacos")], "2026-12-10").map(({ name }) => name), ["Sopa de fideo", "Tacos"]);
+  const ranking = logic.rankDishes([{ name: "Pozole", up: 40, down: 5 }, { name: "pozole ", up: 35, down: 5 }, { name: "Tacos", up: 1, down: 0 }, { name: "Hígado", up: 2, down: 30 }, { name: "Sin votos", up: 0, down: 0 }]);
+  assert.deepEqual(ranking.map(({ name, total, times }) => [name, total, times]), [["Pozole", 85, 2], ["Tacos", 1, 1], ["Hígado", 32, 1]]);
+  assert.equal(Math.round(ranking[0].share * 100), 88);
+});
+
+test("VOC: la persona confirma o lo reabre, y vuelve a poder decidir cuando el proveedor contesta otra vez", () => {
+  const voc = { status: "done", updatedAt: 100, createdAt: 0 };
+  assert.equal(logic.needsVerdict(voc), true);
+  assert.equal(logic.needsVerdict({ ...voc, verdict: "yes", verdictAt: 120 }), false);
+  assert.equal(logic.needsVerdict({ ...voc, status: "progress", verdict: "no", verdictAt: 120 }), false);
+  assert.equal(logic.needsVerdict({ ...voc, updatedAt: 200, verdict: "no", verdictAt: 120 }), true);
+  assert.equal(logic.isReopened({ ...voc, status: "progress", verdict: "no" }), true);
+  assert.equal(logic.isReopened({ ...voc, verdict: "no" }), false, "ya lo volvieron a resolver");
+  const stats = logic.vocStats([{ ...voc, verdict: "yes" }, { ...voc, status: "progress", verdict: "no" }, voc], 0);
+  assert.deepEqual([stats.confirmed, stats.reopened], [1, 1]);
+});
+
+test("recordatorio del camión: el siguiente día elegido, repetido cada semana", () => {
+  const now = Date.parse("2026-12-28T06:00:00-06:00"); // lunes
+  const { google, ics } = logic.reminderOf({ title: "Camión, Ruta 1 Centro", place: "Alameda Hidalgo", time: "05:50", days: [5, 1], now });
+  const url = new URL(google);
+  assert.equal(url.origin, "https://calendar.google.com");
+  assert.equal(url.searchParams.get("dates"), "20270101T055000/20270101T055500", "hoy ya pasó: el viernes");
+  assert.equal(url.searchParams.get("recur"), "RRULE:FREQ=WEEKLY;BYDAY=MO,FR");
+  assert.equal(url.searchParams.get("ctz"), "America/Mexico_City");
+  assert.match(ics, /\r\nDTSTART:20270101T055000\r\n/);
+  assert.match(ics, /SUMMARY:Camión\\, Ruta 1 Centro\r\n/);
+  assert.match(ics, /TRIGGER:-PT15M/);
+  assert.match(logic.reminderOf({ title: "x", place: "y", time: "23:58", days: [1], now }).google, /dates=20261228T235800%2F20261229T000300/);
+});
+
+test("reporte: resumen, áreas, lo que más falló y lo pendiente, en los dos idiomas", async () => {
+  const { reportText } = await import("../../web/js/reporte.js");
+  const now = at("2026-12-28T18:00:00Z");
+  const area = (id) => ({ ...logic.AREAS[id], id });
+  const voc = { status: "new", topic: "higiene", day: "2026-12-20", createdAt: now - 200 * 3600e3, text: "Encontré un cabello en el arroz" };
+  const rows = [
+    { area: area("comedor"), total: 654, average: 4.31, before: 3.9, stats: { total: 4, done: 1, confirmed: 1, reopened: 1, hours: 10 }, vocs: [voc], causes: [["Sabor", 2], ["Temperatura", 12], ["Variedad", 0], ["Atención", 8]] },
+    { area: area("dormitorio"), total: 90, average: 3.2, before: 3.7, stats: { total: 0, done: 0, confirmed: 0, reopened: 0, hours: null }, vocs: [], causes: [] },
+    { area: area("mro"), total: 0, average: null, before: null, stats: { total: 0, done: 0, confirmed: 0, reopened: 0, hours: null }, vocs: [], causes: [] },
+  ];
+  const korean = reportText({ period: { kind: "month", start: "2026-12" }, rows, now }).split("\n"); // el diccionario coreano sigue puesto desde la prueba del idioma
+  assert.equal(korean[0], "총무 서비스 현황 보고 (2026년 12월)");
+  assert.ok(korean.includes(" ○ 평균 별점 4.2점 (5점 만점), 참여 744건"), korean.join("\n"));
+  assert.ok(korean.includes(" ○ 식당: 4.3점 (전월 대비 +0.4), 별점 654건, VOC 4건, 첫 회신 10시간"), korean.join("\n"));
+  assert.ok(korean.includes("    - 주요 불만: 온도 12건, 응대 8건"), korean.join("\n"));
+  assert.ok(korean.includes(" ○ MRO: 별점 없음, VOC 0건"), korean.join("\n"));
+  assert.ok(korean.includes(" ○ 식당 지연 VOC, 위생 (12월 20일 접수): Encontré un cabello en el arroz"), korean.join("\n"));
+  assert.ok(korean.includes(" ○ 기숙사: 평균 별점 낮음 (3.2점)") && korean.includes(" ○ 기숙사: 전월 대비 -0.5점 하락"), korean.join("\n"));
+  const calm = reportText({ period: { kind: "year", start: "2026" }, rows: rows.slice(2).map((row) => ({ ...row, stats: null })), now });
+  assert.match(calm, /별점 없음\n/);
+  assert.match(calm, /□ 조치 필요\n ○ 해당 없음$/);
+});
+
+test("buscador: áreas, temas para reportar, paradas, platillos, avisos y estado en vivo, sin importar acentos", () => {
+  const portal = logic.cleanPortal({
+    comedor: { dishes: [{ id: "1", day: "2026-12-28", meal: "comida", menu: "coreano", name: "Bibimbap de res" }, { id: "2", day: "2026-12-20", meal: "comida", menu: "", name: "Bibimbap viejo" }], board: [{ id: "b", name: "Barra 1", state: "libre", at: 1 }] },
+    transporte: { posts: [{ id: "r", kind: "route", title: "Ruta 1 Centro", shift: "Turno 1", from: "2026-01-01", to: "2026-12-31", stops: [{ time: "05:50", name: "Alameda Hidalgo" }] }, { id: "v", kind: "notice", title: "Aviso vencido de Alameda", from: "2026-01-01", to: "2026-01-02" }] },
+  });
+  const areas = logic.AREA_IDS.filter((id) => portal[id].on).map((id) => ({ ...logic.AREAS[id], ...portal[id], id }));
+  const find = (text) => logic.searchPortal(areas, text, "2026-12-28").map(({ area, title, note, query }) => [area.id, title, note, query]);
+  assert.deepEqual(find("bibimbap"), [["comedor", "Bibimbap de res", "Hoy, Comida", ""], ["mro", "Buscar en la lista de MRO", "bibimbap", "q=bibimbap"]]);
+  assert.deepEqual(find("ALAMEDA")[0], ["transporte", "Ruta 1 Centro, Turno 1", "05:50 Alameda Hidalgo", "q=Alameda%20Hidalgo"]);
+  assert.deepEqual(find("fuga")[0], ["mantenimiento", "Reportar: Agua o fugas", "Mantenimiento", "t=agua"]);
+  assert.deepEqual(find("dormitorio")[0], ["dormitorio", "Dormitorio", "Habitaciones y convivencia", ""]);
+  assert.deepEqual(find("barra 1")[0], ["comedor", "Barra 1", "Comedor", ""]);
+  assert.deepEqual(find(" "), []);
+});
+
 test("vigencia de una publicación, incluidos el primer y el último día", () => {
   const post = { from: "2026-12-21", to: "2026-12-24" };
   assert.deepEqual(["2026-12-20", "2026-12-21", "2026-12-24", "2026-12-25"].map((day) => logic.isLive(post, day)), [false, true, true, false]);
@@ -265,7 +362,7 @@ test("promedio y resumen de VOC", () => {
   const now = at("2026-12-24T18:00:00Z");
   const hour = 3600e3;
   const stats = logic.vocStats([{ status: "new", createdAt: now - 80 * hour }, { status: "progress", createdAt: now - 5 * hour, repliedAt: now - 3 * hour }, { status: "done", createdAt: now - 10 * hour, repliedAt: now - 6 * hour }], now);
-  assert.deepEqual(stats, { total: 3, open: 2, done: 1, late: 1, hours: 3 });
+  assert.deepEqual(stats, { total: 3, open: 2, done: 1, late: 1, hours: 3, confirmed: 0, reopened: 0 });
 });
 
 test("archivo para Excel: acentos, comillas y textos que parecen fórmulas", () => {

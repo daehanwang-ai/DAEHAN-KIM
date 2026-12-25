@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import zlib from "node:zlib";
 import * as playwright from "playwright";
 import { deploy, device, eraseAll, OWNER_PASSWORD, server as database } from "../apoyo.js";
+import { dayOf } from "../../web/js/logic.js";
 import { serve, SITE } from "./servidor.js";
 
 const ENGINE = process.env.NAVEGADOR ?? "chromium";
@@ -417,6 +418,19 @@ for (let round = 1; round <= ROUNDS; round++) {
       await reload(employee);
       await see(employee.locator(".arrival").getByText(/Pas[aó] a las 06:05, con 15 min de retraso/));
       await see(employee.locator(".route-head", { hasText: "Mi ruta" }).getByText("15 min de retraso"));
+      await press(employee, "Avisarme antes de que pase");
+      for (const day of ["Mar", "Mié", "Jue", "Vie"]) await press(dialog(employee), day);
+      const google = new URL(await dialog(employee).getByRole("link", { name: "Google Calendar" }).getAttribute("href"));
+      assert.equal(google.searchParams.get("recur"), "RRULE:FREQ=WEEKLY;BYDAY=MO");
+      assert.match(google.searchParams.get("dates"), /T055000\//);
+      const [calendar] = await Promise.all([employee.waitForEvent("download"), press(dialog(employee), "iPhone u Outlook")]);
+      assert.match(fs.readFileSync(await calendar.path(), "utf8"), /RRULE:FREQ=WEEKLY;BYDAY=MO\r\nSUMMARY:Camión\\, Ruta 1 Centro\r\nLOCATION:Alameda Hidalgo\r\n/);
+      await press(dialog(employee), "Cerrar");
+      await press(employee, "Lleno");
+      await see(employee.getByText("Respuesta guardada. Puedes cambiarla."));
+      await see(bus.getByText("Sin reportes hoy"));
+      await press(bus.locator(".section-head", { hasText: "Lo que reportan los pasajeros hoy" }), "Actualizar");
+      await see(bus.locator(".tally > div", { hasText: "Lleno" }).getByText("1 (100 %)"));
       await press(row, "No pasa hoy");
       await see(row.locator(".badge", { hasText: "No pasa hoy" }));
       await go(employee, "#/");
@@ -444,6 +458,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       for (const [name, menu, tag] of [["Bibimbap", "Coreano", "Huevo"], ["Enchiladas", "Mexicano", "Leche"]]) {
         await press(vendor, "Agregar platillo");
         await dialog(vendor).getByLabel("Platillo").fill(name);
+        await press(dialog(vendor), "Cena"); // a cualquier hora en que corra la prueba, la cena de hoy no ha terminado
         await press(dialog(vendor), menu);
         await dialog(vendor).getByLabel(/Calorías/).fill("640");
         await press(dialog(vendor), tag);
@@ -460,6 +475,87 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(await employee.locator(".dishes .warned").count(), 1);
       await reload(employee);
       await see(employee.locator(".dishes .warned", { hasText: "Enchiladas" }));
+      await go(employee, "#/a/transporte");
+    });
+
+    await t.test("voy a comer: la persona avisa desde el inicio, puede cambiar, y el comedor ve cuántos van", async () => {
+      await go(employee, "#/");
+      const card = employee.locator(".today", { hasText: "Cena de hoy" });
+      await see(card.getByText("Bibimbap"));
+      await press(card, "Coreano");
+      await see(card.getByText("Respuesta guardada. Puedes cambiarla."));
+      await press(card, "Mexicano");
+      await see(card.locator(".chip[aria-pressed='true']", { hasText: "Mexicano" }));
+      const phone = device();
+      await phone.openPortal();
+      await phone.signIn("7001", "clave-7001");
+      await phone.vote("comedor", `meal-${dayOf(phone.serverNow())}-cena`, "no");
+      const count = vendor.locator(".card", { hasText: "¿Cuántos van a comer?" });
+      await press(count, "Actualizar");
+      await see(count.getByText("Cena: 1 persona"));
+      await see(count.locator(".tally > div", { hasText: "Mexicano" }).getByText("1 (50 %)"));
+      await see(count.locator(".tally > div", { hasText: "Coreano" }).getByText("0 (0 %)"));
+      await reload(employee);
+      await see(card.locator(".chip[aria-pressed='true']", { hasText: "Mexicano" }));
+    });
+
+    await t.test("platillos favoritos: un pulgar por persona y el comedor ve cuáles gustaron", async () => {
+      await go(employee, "#/a/comedor");
+      const dish = (name) => employee.locator(".dishes li", { hasText: name });
+      await press(dish("Bibimbap"), "No me gustó");
+      await press(dish("Bibimbap"), "Me gustó");
+      await see(dish("Bibimbap").locator("[aria-pressed='true']"));
+      await press(dish("Enchiladas"), "No me gustó");
+      await see(dish("Enchiladas").locator("[aria-pressed='true']"));
+      await reload(vendor);
+      const favorites = vendor.locator(".bars").last();
+      await see(favorites.locator("> div", { hasText: "Bibimbap" }).getByText("100 % (1)"));
+      await see(favorites.locator("> div", { hasText: "Enchiladas" }).getByText("0 % (1)"));
+      const [download] = await Promise.all([vendor.waitForEvent("download"), press(vendor, "Descargar para Excel")]);
+      assert.match(fs.readFileSync(await download.path(), "utf8"), /"Bibimbap","1","0","100 %","1"\r\n"Enchiladas","0","1","0 %","1"/);
+    });
+
+    await t.test("encuesta y aviso con confirmación: se contesta una vez, se ve el resultado y se cuenta a quienes leyeron", async () => {
+      await go(vendor, "#/admin/comedor/publicar");
+      await press(vendor, "Nueva publicación");
+      await press(dialog(vendor), "Encuesta");
+      await dialog(vendor).getByLabel("Pregunta").fill("¿Qué postre quieres?");
+      await press(dialog(vendor), "Publicar encuesta");
+      await see(dialog(vendor).getByText("Escribe al menos dos opciones, una por renglón."));
+      await dialog(vendor).getByLabel("Opciones, una por renglón").fill("Flan\nArroz con leche");
+      await press(dialog(vendor), "Publicar encuesta");
+      await see(vendor.locator(".publications", { hasText: "¿Qué postre quieres?" }));
+      await press(vendor, "Nueva publicación");
+      await press(dialog(vendor), "Aviso");
+      await dialog(vendor).getByLabel("Título").fill("Simulacro a las 11:00");
+      await dialog(vendor).getByLabel("Texto (opcional)").fill("Sal por la puerta norte.");
+      await dialog(vendor).getByLabel(/^Urgente/).check();
+      await dialog(vendor).getByLabel("Pedir que confirmen que lo leyeron").check();
+      await press(dialog(vendor), "Publicar aviso");
+      await see(vendor.locator(".publications", { hasText: "Simulacro a las 11:00" }));
+
+      await go(employee, "#/");
+      await reload(employee);
+      await employee.getByRole("link", { name: /¿Qué postre quieres\?/ }).click();
+      await press(employee, "Flan");
+      await see(employee.locator(".tally > div", { hasText: "Flan" }).getByText("1 (100 %)"));
+      await press(employee, "Cambiar mi voto");
+      await press(employee, "Arroz con leche");
+      await see(employee.locator(".tally > div", { hasText: "Arroz con leche" }).getByText("1 (100 %)"));
+      await go(employee, "#/");
+      assert.equal(await employee.getByRole("link", { name: /¿Qué postre quieres/ }).count(), 0, "contestada, ya no ocupa el inicio");
+      await employee.getByRole("link", { name: /Simulacro a las 11:00/ }).click();
+      await press(employee, "Enterado");
+      await see(employee.getByText("Confirmaste que lo leíste"));
+      await go(employee, "#/");
+      assert.equal(await employee.getByRole("link", { name: /Simulacro/ }).count(), 0);
+      await press(vendor, "Ver votos de ¿Qué postre quieres?");
+      await see(vendor.locator(".tally > div", { hasText: "Arroz con leche" }).getByText("1 (100 %)"));
+      await press(vendor, "Ver confirmaciones de Simulacro a las 11:00");
+      await see(vendor.locator(".tally > div", { hasText: "Confirmaron que lo leyeron" }).getByText("1 (100 %)"));
+      await press(vendor, "Retirar Simulacro a las 11:00");
+      await press(dialog(vendor), "Retirar");
+      await vendor.locator(".publications", { hasText: "Simulacro" }).waitFor({ state: "detached" });
       await go(employee, "#/a/transporte");
     });
 
@@ -578,6 +674,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       await hasPixels(vendor.getByAltText("Foto que acompaña al VOC"));
       await press(dialog(vendor), "Cerrar");
       await press(dialog(vendor), "Atendido");
+      await dialog(vendor).locator("input[type=file]").setInputFiles(sample("menu-mexicano.jpg"));
+      await hasPixels(dialog(vendor).getByAltText("Foto del trabajo que vas a guardar"));
       await press(dialog(vendor), "Guardar respuesta");
       await see(vendor.getByText("No hay VOC pendientes"));
       await go(employee, "#/");
@@ -587,6 +685,60 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(employee.locator(".sent-item", { hasText: "Resuelto" }).getByText("Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC."));
       await go(employee, "#/");
       await employee.locator(".top .dot").waitFor({ state: "detached" });
+    });
+
+    await t.test("quien reportó tiene la última palabra: ve la foto del trabajo, reabre el VOC y después lo confirma", async () => {
+      await go(employee, "#/mis");
+      const sent = employee.locator(".sent-item", { hasText: "Hay charolas mojadas" });
+      await press(sent, "Ver foto del trabajo");
+      await hasPixels(employee.getByAltText("Trabajo terminado"));
+      await press(dialog(employee), "Cerrar");
+      await press(sent, "No, sigue igual");
+      await sent.getByLabel("¿Qué sigue pasando? (opcional)").fill("Hoy también estaban mojadas");
+      await press(sent, "Reabrir VOC");
+      await see(sent.getByText("Lo reabriste porque no quedó resuelto."));
+      await see(sent.getByText("En proceso"));
+      await reload(vendor);
+      await see(vendor.locator(".inbox-item .badge", { hasText: "Reabierto" }));
+      await vendor.locator(".inbox-item").click();
+      await see(dialog(vendor).getByText("Hoy también estaban mojadas"));
+      await press(dialog(vendor), "Resuelto");
+      await dialog(vendor).getByLabel("Respuesta", { exact: true }).fill("Cambiamos la secadora de charolas.");
+      await press(dialog(vendor), "Guardar respuesta");
+      await see(vendor.getByText("No hay VOC pendientes"));
+      await reload(employee);
+      await see(sent.getByText("Cambiamos la secadora de charolas."));
+      await press(sent, "Sí, gracias");
+      await see(sent.getByText("Confirmaste que quedó resuelto."));
+      await go(vendor, "#/admin/comedor/resumen");
+      await see(vendor.locator(".stat", { hasText: "Confirmados" }).locator(".stat-value", { hasText: "1" }));
+      await go(employee, "#/");
+    });
+
+    await t.test("buscador del inicio, compartir y agregar a la pantalla", async () => {
+      const search = employee.getByLabel("Busca un platillo, parada o servicio");
+      await search.fill("alameda");
+      await employee.getByRole("link", { name: /Ruta 1 Centro, Turno 1/ }).click();
+      await see(employee.locator(".route", { hasText: "Alameda Hidalgo" }).first());
+      assert.equal(await employee.getByLabel("Busca tu parada o colonia").count() ? await employee.getByLabel("Busca tu parada o colonia").inputValue() : "Alameda Hidalgo", "Alameda Hidalgo");
+      await employee.evaluate(() => { navigator.share = async (data) => { globalThis.shared = data; }; });
+      await employee.locator(".route .share").first().click();
+      const shared = await employee.evaluate(() => globalThis.shared);
+      assert.match(shared.url, /#\/a\/transporte\?q=Ruta%201%20Centro$/);
+      await go(employee, "#/");
+      await search.fill("fuga");
+      await employee.getByRole("link", { name: /Reportar: Agua o fugas/ }).click();
+      await see(dialog(employee).getByRole("heading", { name: /VOC/ }));
+      await press(dialog(employee), "Cerrar");
+      await go(employee, "#/");
+      await search.fill("zzzz");
+      await see(employee.getByText("Buscar en la lista de MRO"));
+      await search.fill("");
+      assert.equal(await employee.locator(".install").count(), 0);
+      await employee.evaluate(() => dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: () => { globalThis.offered = true; }, userChoice: Promise.resolve() })));
+      await press(employee, /Poner SEMEX en tu pantalla/);
+      await employee.locator(".install").waitFor({ state: "detached" });
+      assert.equal(await employee.evaluate(() => globalThis.offered), true);
     });
 
     await t.test("reporte urgente: sale primero en el panel y el empleado ve la fecha estimada", async () => {
@@ -719,6 +871,12 @@ for (let round = 1; round <= ROUNDS; round++) {
     await t.test("comparativo del propietario y eliminación de un comentario", async () => {
       await go(owner, "#/admin/owner/resumen");
       await see(owner.locator(".comparison tr", { hasText: "Comedor" }).getByText("3.7"));
+      await press(owner, "Crear reporte");
+      const report = dialog(owner).getByLabel("Puedes corregirlo antes de copiarlo");
+      await see(report);
+      assert.match(await report.inputValue(), /- Comedor: 3\.7 de 5, 3 calificaciones, 1 VOC/);
+      assert.match(await report.inputValue(), /Lo que más falló: temperatura \(1\)/);
+      await press(dialog(owner), "Cerrar");
       await owner.locator(".comparison").getByRole("link", { name: "Comedor" }).click();
       await owner.getByRole("link", { name: "Opiniones" }).click();
       await press(owner.locator(".opinions li", { hasText: "La sopa llegó fría" }), "Eliminar");
@@ -751,11 +909,15 @@ for (let round = 1; round <= ROUNDS; round++) {
       await owner.locator(".settings-list li").nth(6).getByLabel("Visible").uncheck();
       await owner.getByLabel("Nombre de Otros servicios").fill("Buzón general");
       await owner.getByLabel("Teléfono de Vigilancia y accesos").fill("442 555 0100");
+      await owner.getByLabel("Teléfono del servicio médico").fill("442 555 0111");
       await press(owner, "Guardar áreas");
       await see(owner.getByText("Áreas guardadas"));
       await go(employee, "#/");
       await reload(employee);
       await see(employee.getByText("Buzón general"));
+      await press(employee, /Emergencia/);
+      assert.deepEqual(await dialog(employee).getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), ["tel:911", "tel:4425550111", "tel:4425550100"]);
+      await press(dialog(employee), "Cerrar");
       assert.equal(await employee.locator(".tile").count(), 7);
       await go(employee, "#/a/vigilancia");
       assert.equal(await employee.getByRole("link", { name: /Llamar/ }).getAttribute("href"), "tel:4425550100");
@@ -874,7 +1036,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(owner, "#/admin/owner/accesos");
       await see(owner.getByRole("heading", { name: "업체별 관리자 권한" }));
       await see(owner.locator(".tabs a", { hasText: "업체 권한" }));
-      const people = ["Cambio de unidad en la ruta 1", "Buzón general", "Bibimbap", "Enchiladas", "Alameda Hidalgo", "Av. 5 de Febrero y Zaragoza", "Plaza del Parque", "Planta, acceso 1", "Ruta 1 Centro", "Barra 1", "Llaves con llavero rojo", "Auditoría el lunes", "Fuga grande junto al tablero eléctrico"];
+      const people = ["Cambio de unidad en la ruta 1", "Buzón general", "Bibimbap", "Enchiladas", "Alameda Hidalgo", "Av. 5 de Febrero y Zaragoza", "Plaza del Parque", "Planta, acceso 1", "Ruta 1 Centro", "Barra 1", "¿Qué postre quieres?", "Flan", "Arroz con leche", "Llaves con llavero rojo", "Auditoría el lunes", "Fuga grande junto al tablero eléctrico"];
       assert.deepEqual([...written].filter((text) => !people.includes(text)), []);
       for (const page of [employee, owner]) { await press(page, "Español"); await see(page.getByRole("button", { name: "한국어" })); }
       await go(employee, "#/");

@@ -6,10 +6,11 @@ import { hours } from "./charts.js";
 import { readTextFile } from "./files.js";
 import {
   accountsCsv,
-  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, employeePasswordProblem, isLate, isNumber, LIMITS, momentTitle, movePeriod, oneDecimal, passwordProblem,
+  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, employeePasswordProblem, isFutureTag, isLate, isNumber, LIMITS, momentTitle, movePeriod, oneDecimal, passwordProblem,
   periodOf, periodTag, randomDigits, randomText, readAccounts, summarize, vocStats,
 } from "./logic.js";
 import { Poster, qrPng, QrPicture } from "./qr.js";
+import { reportText } from "./reporte.js";
 import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
 import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Sign, toast, useAction, useLoad } from "./ui.js";
 
@@ -40,11 +41,12 @@ async function loadComparison(period) {
       Promise.all(["new", "progress"].map((status) => api.listVoc(area.id, "status", status))),
     ]);
     const { total, average } = summarize(addCounts(counts));
-    return { area, total, average, before: before && summarize(before[0]).average, stats: vocs && vocStats(vocs, now), open: open.flat().length, late: open.flat().filter((voc) => isLate(voc, now)).length };
+    return { area, total, average, before: before && summarize(before[0]).average, stats: vocs && vocStats(vocs, now), vocs: open.flat(), open: open.flat().length, late: open.flat().filter((voc) => isLate(voc, now)).length };
   }));
 }
 function Comparison({ onDenied }) {
   const [period, setPeriod] = useState(() => periodOf("month", dayOf(api.serverNow())));
+  const [isReporting, setReporting] = useState(false);
   const board = useLoad(() => loadComparison(period), [period.kind, period.start]);
   const access = useLoad(() => api.listAccess(), []);
   useEffect(() => { if (["denied", "expired"].includes((board.error ?? access.error)?.code)) onDenied(); }, [board.error, access.error]);
@@ -57,12 +59,30 @@ function Comparison({ onDenied }) {
       <li><a href="#/admin/owner/accesos">Crea la contraseña de cada área</a> y mándala a su proveedor.</li><li><a href="#/admin/owner/empleados">Carga las cuentas de los empleados</a> y entrega a cada quien su contraseña.</li><li>Entra a cada área y publica el menú y las rutas, o pide al proveedor que lo haga.</li><li><a href="#/admin/owner/qr">Imprime los códigos QR</a> y colócalos en la planta.</li></ol></section>`}
     <div class="shortcuts"><a class="action" href="#/admin/owner/accesos"><${Icon} name="key" /><span><strong>Dar acceso a proveedores</strong><small>Contraseña de administrador para cada área</small></span><${Icon} name="next" /></a>
       <a class="action" href="#/admin/owner/empleados"><${Icon} name="add" /><span><strong>Cuentas de empleados</strong><small>Alta, baja y contraseñas</small></span><${Icon} name="next" /></a></div>
-    <${PeriodBar} period=${period} onChange=${setPeriod} />
+    <${PeriodBar} period=${period} onChange=${setPeriod}><div class="period-tools"><button type="button" class="link" disabled=${!board.data} onClick=${() => setReporting(true)}><${Icon} name="summary" />Crear reporte</button></div><//>
+    ${isReporting && board.data && html`<${ReportDialog} period=${period} rows=${board.data} onClose=${() => setReporting(false)} />`}
     <${Await} of=${board}>${(rows) => html`<div class="table-scroll"><table class="comparison"><thead><tr><th>Área</th><th>Promedio</th><th>Cambio</th><th>Calificaciones</th><th>VOC</th><th>Sin resolver</th><th>1ª respuesta</th></tr></thead>
       <tbody>${rows.map((row) => html`<tr key=${row.area.id}><th scope="row"><a href=${`#/admin/${row.area.id}`}><${Sign} area=${row.area} size="tiny" />${row.area.name}</a></th>
         <td data-label="Promedio"><strong>${oneDecimal(row.average)}</strong></td><td data-label="Cambio">${change(row)}</td><td data-label="Calificaciones">${row.total}</td><td data-label="VOC">${row.stats ? row.stats.total : "–"}</td>
         <td data-label="Sin resolver">${row.open}${row.late > 0 && html` <span class="badge late">${row.late} con retraso</span>`}</td><td data-label="1ª respuesta">${hours(row.stats?.hours ?? null)}</td></tr>`)}</tbody></table></div>
       <p class="hint">Toca un área para abrir su panel. El cambio compara el promedio con el periodo anterior.</p>`}<//>`;
+}
+
+/** Texto listo para pegar en un correo o una presentación. Se puede corregir antes de copiarlo. */
+function ReportDialog({ period, rows, onClose }) {
+  const [text, setText] = useState("");
+  const tags = period.kind === "year" ? bucketsOf(period).map(({ tag }) => tag) : [periodTag(period)];
+  const report = useLoad(async () => {
+    const today = dayOf(api.serverNow());
+    const reached = tags.filter((tag) => tag[0] === "s" || !isFutureTag(tag, today));
+    const causes = await Promise.all(rows.map(async ({ area }) => {
+      const counts = await api.countTags(area.id, area.aspects.flatMap(([id]) => reached.map((tag) => `${tag}|bad|${id}`)));
+      return area.aspects.map(([, label], i) => [label, counts.slice(i * reached.length, (i + 1) * reached.length).reduce((sum, count) => sum + count, 0)]);
+    }));
+    setText(reportText({ period, rows: rows.map((row, i) => ({ ...row, causes: causes[i] })), now: api.serverNow() }));
+    return true;
+  }, [period.start]);
+  return html`<${Dialog} title="Reporte del periodo" wide onClose=${onClose}><${Await} of=${report}>${() => html`<div class="stack"><${Field} label="Puedes corregirlo antes de copiarlo" multiline rows="18" value=${text} spellcheck=${false} onInput=${setText} /><${ShareButtons} text=${text} label="Copiar reporte" /></div>`}<//><//>`;
 }
 
 // ---------------------------------------------------------------- Contraseñas
@@ -109,11 +129,11 @@ function PasswordForArea({ area, onSaved, onClose }) {
     <button type="button" class="link" onClick=${() => setPassword(newPassword())}><${Icon} name="refresh" />Sugerir otra</button><${ProblemText}>${problem}<//>
     <button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar contraseña"}</button></form><//>`;
 }
-export function ShareButtons({ text }) {
+export function ShareButtons({ text, label = "Copiar mensaje" }) {
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text); toast("Mensaje copiado"); } catch { toast("No se pudo copiar. Mantén presionado el texto para copiarlo."); }
+    try { await navigator.clipboard.writeText(text); toast("Texto copiado"); } catch { toast("No se pudo copiar. Mantén presionado el texto para copiarlo."); }
   };
-  return html`<div class="buttons"><button type="button" class="button" onClick=${copy}><${Icon} name="copy" />Copiar mensaje</button>
+  return html`<div class="buttons"><button type="button" class="button" onClick=${copy}><${Icon} name="copy" />${label}</button>
     ${navigator.share && html`<button type="button" class="button outline" onClick=${() => navigator.share({ text }).catch(() => {})}>Compartir</button>`}</div>`;
 }
 function MyPassword({ onClose }) {
@@ -311,7 +331,8 @@ function PasteAccounts({ onSaved, onClose }) {
 
 // ---------------------------------------------------------------- Áreas
 function AreaSettings() {
-  useStore();
+  const { medical: savedMedical } = useStore();
+  const [medical, setMedical] = useState(savedMedical);
   const [areas, setAreas] = useState(() => Object.fromEntries(AREA_IDS.map((id) => { const { on, name, phone } = areaOf(id); return [id, { on, name, phone }]; })));
   const { busy, problem, run, setProblem } = useAction();
   const edit = (id, part) => setAreas({ ...areas, [id]: { ...areas[id], ...part } });
@@ -320,11 +341,13 @@ function AreaSettings() {
     if (!Object.values(areas).some(({ on }) => on)) return setProblem("Deja al menos un área visible.");
     if (Object.values(areas).some(({ name }) => name.trim().length < 2)) return setProblem("Cada área necesita un nombre.");
     const clean = Object.fromEntries(Object.entries(areas).map(([id, { on, name, phone }]) => [id, { on, name: name.trim(), phone: phone.trim() }]));
-    if (!(await run(async () => { await api.saveAreas(clean); await loadPortal(); }))) toast("Áreas guardadas");
+    if (!(await run(async () => { await api.saveAreas(clean, medical.trim()); await loadPortal(); }))) toast("Áreas guardadas");
     return undefined;
   };
   return html`<form class="stack" onSubmit=${save} novalidate><h2>Áreas que ven los empleados</h2><p>Oculta las que no uses o cambia su nombre. Si escribes un teléfono, el empleado puede llamar desde la página del área. Ocultar un área no borra sus datos.</p>
     <ul class="settings-list">${AREA_IDS.map((id) => html`<li key=${id} class="card"><${Sign} area=${AREAS[id]} size="small" /><div class="pair"><${Field} label=${`Nombre de ${AREAS[id].name}`} value=${areas[id].name} max=${40} onInput=${(name) => edit(id, { name })} /><${Field} label=${`Teléfono de ${AREAS[id].name}`} type="tel" value=${areas[id].phone} max=${LIMITS.phone} onInput=${(phone) => edit(id, { phone })} /></div>
       <label class="check"><input type="checkbox" checked=${areas[id].on} onChange=${() => edit(id, { on: !areas[id].on })} />Visible</label></li>`)}</ul>
+    <h2>Emergencias</h2><p>En el inicio hay un botón de emergencia con el 911, el teléfono de Vigilancia y, si lo escribes aquí, el del servicio médico.</p>
+    <${Field} label="Teléfono del servicio médico" type="tel" value=${medical} max=${LIMITS.phone} onInput=${setMedical} />
     <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar áreas"}</button></form>`;
 }

@@ -5,15 +5,18 @@ import { compressImage } from "./files.js";
 import {
   AREAS, CHEERS, findRoutes, folio, isLive, likelyOption, LIMITS, rangeTitle, ratingProblem, routeName, routeTimes, STAR_WORDS, vocProblem,
 } from "./logic.js";
-import { Arrival, Dishes, LiveBoard, Materials, readStop, routeState, StateBadge, useNow, writeStop } from "./live.js";
+import { Arrival, Dishes, LiveBoard, Materials, readStop, Remind, routeState, StateBadge, useNow, writeStop } from "./live.js";
 import { LoginSheet } from "./identity.js";
 import { areaOf, leave, loadMine, sentToday, useStore, watchVoc } from "./store.js";
-import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, Title, useAction, useBlobUrl, Viewer } from "./ui.js";
+import { Translate } from "./traducir.js";
+import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, ShareLink, Stars, StarRow, Title, useAction, useBlobUrl, Viewer } from "./ui.js";
+import { Ack, Poll, RideReport } from "./votes.js";
 
-export function AreaPage({ id, place = "" }) {
+/** [place]: lugar que trae el QR. [search] y [topic]: lo que se eligió en el buscador del inicio. */
+export function AreaPage({ id, place = "", search = "", topic = "" }) {
   const { today } = useStore();
   const area = areaOf(id);
-  const [sheet, setSheet] = useState(null); // { kind: "rate" | "voc" | "cheer", stars, topic, text }
+  const [sheet, setSheet] = useState(topic && { kind: "voc", topic }); // { kind: "rate" | "voc" | "cheer", stars, topic, text }
   const rated = sentToday("rate", id);
   const live = area.posts.filter((post) => isLive(post, today));
   const close = () => setSheet(null);
@@ -21,7 +24,8 @@ export function AreaPage({ id, place = "" }) {
   return html`<div class="area-page" style=${{ "--area": area.color }}>
     <header class="area-band"><a class="icon-button" href="#/"><${Icon} name="back" label="Volver al inicio" /></a><${Icon} name=${area.icon} /><div><${Title}>${area.name}<//><p>${AREAS[id].hint}</p></div></header>
 
-    <${PostList} title="Avisos" posts=${live.filter((post) => post.kind === "notice")} />
+    <${PostList} area=${area} title="Avisos" posts=${live.filter((post) => post.kind === "notice")} />
+    <${PostList} area=${area} title="Encuestas" posts=${live.filter((post) => post.kind === "poll")} />
 
     <${LiveBoard} area=${area} place=${place} />
 
@@ -38,8 +42,8 @@ export function AreaPage({ id, place = "" }) {
     </section>
 
     ${id === "comedor" && html`<${Dishes} area=${area} />`}
-    ${id === "mro" && html`<${Materials} onAsk=${(item) => setSheet({ kind: "voc", topic: "solicitud", text: `Solicito ${item.name} (${item.code}). Cantidad: ` })} />`}
-    <${Posts} area=${area} posts=${live} />
+    ${id === "mro" && html`<${Materials} first=${search} onAsk=${(item) => setSheet({ kind: "voc", topic: "solicitud", text: `Solicito ${item.name} (${item.code}). Cantidad: ` })} />`}
+    <${Posts} area=${area} posts=${live} search=${search} />
     ${area.wall.length > 0 && html`<section class="wall"><h2>Mensajes para el equipo</h2><ul>${area.wall.map((cheer) => html`<li key=${cheer.id}>${cheer.text}</li>`)}</ul></section>`}
 
     ${sheet && !api.me() ? html`<${LoginSheet} onClose=${close} />` : html`<${Sheet} area=${area} place=${place} sheet=${sheet} setSheet=${setSheet} onClose=${close} />`}
@@ -51,23 +55,25 @@ const Sheet = ({ area, place, sheet, setSheet, onClose: close }) => html`
     ${sheet?.kind === "cheer" && html`<${CheerSheet} area=${area} onClose=${close} />`}`;
 
 // ---------------------------------------------------------------- Lo que publica el proveedor
-const PostList = ({ title, posts }) => (posts.length ? html`<section class="posts"><h2>${title}</h2>${posts.map((post) => html`<${Post} key=${post.id} post=${post} />`)}</section>` : null);
-function Posts({ area, posts }) {
+const PostList = ({ area, title, posts }) => (posts.length ? html`<section class="posts"><h2>${title}</h2>${posts.map((post) => html`<${Post} key=${post.id} area=${area} post=${post} />`)}</section>` : null);
+function Posts({ area, posts, search }) {
   const menus = posts.filter((post) => post.kind === "menu").sort((a, b) => (a.from < b.from ? -1 : 1));
   const routes = posts.filter((post) => post.kind === "route");
   return html`
-    <${PostList} title="Objetos encontrados" posts=${posts.filter((post) => post.kind === "found")} />
-    <${PostList} title="Documentos" posts=${posts.filter((post) => post.kind === "doc")} />
-    ${area.id === "comedor" && html`<section class="posts"><h2>Menú</h2>${menus.length ? menus.map((post) => html`<${Post} key=${post.id} post=${post} />`) : html`<${Empty} title="Todavía no hay menú publicado">Aparecerá aquí en cuanto el comedor lo suba.<//>`}</section>`}
-    ${area.id === "transporte" && html`<${Routes} area=${area} posts=${routes} />`}`;
+    <${PostList} area=${area} title="Objetos encontrados" posts=${posts.filter((post) => post.kind === "found")} />
+    <${PostList} area=${area} title="Documentos" posts=${posts.filter((post) => post.kind === "doc")} />
+    ${area.id === "comedor" && html`<section class="posts"><h2>Menú</h2>${menus.length ? menus.map((post) => html`<${Post} key=${post.id} area=${area} post=${post} />`) : html`<${Empty} title="Todavía no hay menú publicado">Aparecerá aquí en cuanto el comedor lo suba.<//>`}</section>`}
+    ${area.id === "transporte" && html`<${Routes} area=${area} posts=${routes} first=${search} />`}`;
 }
 
-function Post({ post }) {
+function Post({ area, post }) {
   return html`<article class=${`post ${post.urgent ? "urgent" : ""}`}>
     <h3>${post.urgent && html`<${Icon} name="warning" label="Urgente" />`}${post.title}</h3>
     ${post.kind === "menu" && html`<p class="hint">${rangeTitle(post.from, post.to)}</p>`}
-    ${post.text && html`<p class="text">${post.text}</p>`}
+    ${post.text && html`<p class="text">${post.text}</p>`}<${Translate} text=${[post.title, post.text, ...post.options].filter(Boolean).join("\n")} />
     <${Attachments} post=${post} />
+    ${post.kind === "poll" && html`<${Poll} area=${area} post=${post} />`}${post.kind === "notice" && post.ack && html`<${Ack} area=${area} post=${post} />`}
+    <${ShareLink} title=${post.title} hash=${`#/a/${area.id}`} />
   </article>`;
 }
 
@@ -96,8 +102,8 @@ function PageImage({ page, alt, onReady, onOpen }) {
 
 const PINNED = "semex-ruta";
 const readPinned = () => { try { return localStorage.getItem(PINNED); } catch { return null; } };
-function Routes({ area, posts }) {
-  const [search, setSearch] = useState("");
+function Routes({ area, posts, first }) {
+  const [search, setSearch] = useState(first);
   const [pinned, setPinned] = useState(readPinned);
   const [mine, setMine] = useState(readStop); // parada de la persona
   const pin = (name) => {
@@ -120,6 +126,7 @@ function Routes({ area, posts }) {
   </section>`;
 }
 function Route({ area, post, stop: mine, onStop, isPinned, isOpen, onPin }) {
+  const { today } = useStore();
   const [open, setOpen] = useState(isOpen);
   const state = routeState(area, post, useNow());
   useEffect(() => { if (isOpen) setOpen(true); }, [isOpen]);
@@ -128,10 +135,11 @@ function Route({ area, post, stop: mine, onStop, isPinned, isOpen, onPin }) {
       <span><strong>${post.title}</strong><small>${routeTimes(post) || "Ver detalles"}</small>${(state || isPinned) && html`<span class="meta">${state && html`<${StateBadge} state=${state} />`}${isPinned && html`<span class="badge">Mi ruta</span>`}</span>`}</span><${Icon} name="next" /></button></h3>
     ${open && html`<div class="route-body">
       ${post.text && html`<p class="text">${post.text}</p>`}
-      ${post.stops.length > 0 && html`${mine ? html`<${Arrival} area=${area} post=${post} stop=${mine} /><p class="hint">Según el horario y lo que reporta transporte; no es GPS.</p>` : html`<p class="hint">Toca tu parada para ver cuánto falta para tu camión.</p>`}
+      ${post.stops.length > 0 && html`${mine ? html`<${Arrival} area=${area} post=${post} stop=${mine} /><p class="hint">Según el horario y lo que reporta transporte; no es GPS.</p><${Remind} post=${post} stop=${mine} />` : html`<p class="hint">Toca tu parada para ver cuánto falta para tu camión.</p>`}
         <ol class="line">${post.stops.map((stop, i) => html`<li key=${i}><time>${stop.time}</time><button type="button" class="stop" aria-pressed=${stop.name === mine ? "true" : "false"} onClick=${() => onStop(stop.name)}>${stop.name}</button></li>`)}</ol>`}
+      <${RideReport} area=${area} post=${post} today=${today} />
       <${Attachments} post=${post} />
-      <button type="button" class="link" onClick=${onPin}>${isPinned ? "Dejar de mostrar primero" : "Mostrar siempre primero (mi ruta)"}</button>
+      <div class="buttons"><button type="button" class="link" onClick=${onPin}>${isPinned ? "Dejar de mostrar primero" : "Mostrar siempre primero (mi ruta)"}</button><${ShareLink} title=${routeName(post)} hash=${`#/a/${area.id}?q=${encodeURIComponent(post.title)}`} /></div>
     </div>`}
   </article>`;
 }

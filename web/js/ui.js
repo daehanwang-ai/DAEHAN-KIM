@@ -111,6 +111,17 @@ export function Toasts() {
   return html`<div class="toasts" role="status" aria-live="polite">${message && html`<p class="toast">${message.text}</p>`}</div>`;
 }
 
+/** Manda el enlace por WhatsApp o lo que tenga el teléfono; en una computadora lo copia. */
+export function ShareLink({ title, hash }) {
+  const share = async () => {
+    const url = `${location.origin}${location.pathname}${hash}`;
+    if (navigator.share) return navigator.share({ title, text: title, url }).catch(() => {}); // cancelar no es un error
+    try { await navigator.clipboard.writeText(`${title}\n${url}`); toast("Enlace copiado"); } catch { toast("No se pudo copiar el enlace."); }
+    return undefined;
+  };
+  return html`<button type="button" class="link share" aria-label=${`Compartir ${title}`} onClick=${share}><${Icon} name="share" />Compartir</button>`;
+}
+
 // ---------------------------------------------------------------- Formularios
 export const ProblemText = ({ children }) => (children ? html`<p class="problem" role="alert"><${Icon} name="warning" /><span>${children}</span></p>` : null);
 

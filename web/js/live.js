@@ -1,9 +1,10 @@
 // Lo que cambia durante el día, visto por el empleado: estado en vivo, mi camión, platillos y materiales.
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
-import { AREAS, arrivalOf, CONTAINS, dayTitle, findMaterials, labelOf, leftTitle, menuTitle, routeName, rowState, sinceTitle } from "./logic.js";
+import { AREAS, arrivalOf, CONTAINS, dayTitle, findMaterials, isMealOpen, labelOf, leftTitle, menuTitle, reminderOf, routeName, rowState, sinceTitle } from "./logic.js";
 import { areaOf, loadPortal, useStore } from "./store.js";
-import { Await, Choices, Empty, Icon, toast, useAction, useLoad } from "./ui.js";
+import { Await, Choices, Dialog, Empty, Icon, saveFile, toast, useAction, useLoad } from "./ui.js";
+import { DishVote, MealAsk } from "./votes.js";
 
 /** Preferencia guardada solo en este teléfono. */
 const readMemory = (name) => { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
@@ -46,6 +47,22 @@ export function Arrival({ area, post, stop, isLink }) {
     <strong>${isCancelled ? "Hoy no pasa" : leftTitle(left)}</strong>
     <p>${isCancelled ? "Transporte canceló esta ruta por hoy." : `${left < 0 ? "Pasó" : "Pasa"} a las ${time}${late ? `, con ${late} min de retraso` : ""}`}</p></div>`;
 }
+const WEEK = [[1, "Lun"], [2, "Mar"], [3, "Mié"], [4, "Jue"], [5, "Vie"], [6, "Sáb"], [0, "Dom"]];
+/** Sin servidor que mande avisos, quien avisa es el calendario del teléfono: una cita que se repite cada semana. */
+export function Remind({ post, stop }) {
+  const [isOpen, setOpen] = useState(false);
+  const [days, setDays] = useState([1, 2, 3, 4, 5]);
+  const found = post.stops.find(({ name }) => name === stop);
+  if (!found) return null;
+  const toggle = (day) => setDays(days.includes(day) ? days.filter((other) => other !== day) : [...days, day]);
+  const reminder = days.length > 0 && reminderOf({ title: `Camión, ${post.title}`, place: found.name, time: found.time, days, now: api.serverNow() });
+  return html`<button type="button" class="link" onClick=${() => setOpen(true)}><${Icon} name="alarm" />Avisarme antes de que pase</button>
+    ${isOpen && html`<${Dialog} title="Avisarme antes de que pase" onClose=${() => setOpen(false)}><div class="stack"><p>Agrega a tu calendario ${found.name}, ${found.time}. El calendario te avisa cada semana, aunque esta página esté cerrada.</p>
+      <fieldset class="choices"><legend>¿Qué días lo tomas?</legend><div class="chips">${WEEK.map(([day, name]) => html`<button type="button" key=${day} class="chip" aria-pressed=${days.includes(day) ? "true" : "false"} onClick=${() => toggle(day)}>${name}</button>`)}</div></fieldset>
+      ${reminder ? html`<div class="buttons"><a class="button" href=${reminder.google} target="_blank" rel="noopener noreferrer">Google Calendar</a><button type="button" class="button outline" onClick=${() => saveFile(new Blob([reminder.ics], { type: "text/calendar;charset=utf-8" }), "semex-camion.ics")}>iPhone u Outlook</button></div>`
+        : html`<p class="hint">Elige al menos un día.</p>`}
+      <p class="hint">Usa el horario publicado. Si transporte cambia la ruta, vuelve a agregarlo.</p></div><//>`}`;
+}
 /** En el inicio, desde dos horas antes de que pase el camión de la persona. */
 export function MyBus() {
   const { today } = useStore();
@@ -64,6 +81,7 @@ export function MyBus() {
 const AVOID = "semex-evito";
 export function Dishes({ area }) {
   const { today } = useStore();
+  const now = useNow();
   const days = [...new Set(area.dishes.map(({ day }) => day))].filter((day) => day >= today).sort().slice(0, 7);
   const [chosen, setChosen] = useState(null);
   const [avoid, setAvoid] = useState(() => readMemory(AVOID) ?? []);
@@ -80,11 +98,11 @@ export function Dishes({ area }) {
       const dishes = area.dishes.filter((dish) => dish.day === day && dish.meal === meal).sort((a, b) => (a.menu || "z").localeCompare(b.menu || "z"));
       return dishes.length > 0 && html`<div class="post" key=${meal}><h3>${name}</h3><ul>${dishes.map((dish) => {
         const warned = dish.tags.filter((tag) => avoid.includes(tag));
-        return html`<li key=${dish.id} class=${warned.length ? "warned" : ""}><strong>${dish.name}</strong>
+        return html`<li key=${dish.id} class=${warned.length ? "warned" : ""}><div class="dish"><strong>${dish.name}</strong>${day === today && html`<${DishVote} dish=${dish} />`}</div>
           <small>${[menuTitle(area, dish.menu), dish.kcal > 0 && `${dish.kcal} kcal`].filter(Boolean).join(", ")}</small>
           ${warned.length > 0 && html`<p class="contains"><${Icon} name="warning" />Contiene ${warned.map((tag) => labelOf(CONTAINS, tag).toLowerCase()).join(", ")}</p>`}
           ${dish.tags.length > warned.length && html`<p class="hint">${warned.length ? "También" : "Contiene"}: ${dish.tags.filter((tag) => !warned.includes(tag)).map((tag) => labelOf(CONTAINS, tag).toLowerCase()).join(", ")}</p>`}</li>`;
-      })}</ul></div>`;
+      })}</ul>${isMealOpen(day, meal, now) && html`<${MealAsk} area=${area} day=${day} meal=${meal} dishes=${dishes} />`}</div>`;
     })}
     <details class="avoid"><summary>${avoid.length ? `Te avisamos si contiene: ${avoid.map((tag) => labelOf(CONTAINS, tag).toLowerCase()).join(", ")}` : "Avisarme si un platillo contiene algo que evito"}</summary>
       <div class="chips" role="group" aria-label="Lo que evito">${CONTAINS.map(([tag, name]) => html`<button type="button" key=${tag} class="chip" aria-pressed=${avoid.includes(tag) ? "true" : "false"} onClick=${() => toggle(tag)}>${name}</button>`)}</div>
@@ -94,9 +112,9 @@ export function Dishes({ area }) {
 
 // ---------------------------------------------------------------- Materiales
 const SHOWN = 20;
-export function Materials({ onAsk }) {
-  const [search, setSearch] = useState("");
-  const [isOpen, setOpen] = useState(false);
+export function Materials({ first = "", onAsk }) {
+  const [search, setSearch] = useState(first);
+  const [isOpen, setOpen] = useState(first !== "");
   const catalog = useLoad(() => (isOpen ? api.readCatalog() : null), [isOpen]); // se descarga hasta que alguien busca
   return html`<section class="posts"><h2>¿Hay en existencia?</h2>
     <label class="search"><${Icon} name="search" /><input type="search" placeholder="Material o código" aria-label="Busca un material o código" value=${search} onFocus=${() => setOpen(true)} onInput=${(event) => { setOpen(true); setSearch(event.target.value); }} /></label>

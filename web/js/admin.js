@@ -3,15 +3,17 @@ import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { AverageChart, Change, Distribution, hours, OptionBars, Opposites, Tile } from "./charts.js";
 import {
-  addCounts, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
+  addCounts, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, isReopened, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
   periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, toCsv, vocStats,
 } from "./logic.js";
 import { DishesPanel, LivePanel, MaterialsPanel } from "./board.js";
+import { compressImage } from "./files.js";
 import { translate } from "./idioma.js";
 import { PhotoDialog } from "./mine.js";
 import { Owner } from "./owner.js";
 import { Publications } from "./publish.js";
 import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
+import { Translate, TranslateDraft } from "./traducir.js";
 import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, LanguageButton, ProblemText, saveFile, Segments, Sign, StarRow, StatusBadge, Title, toast, useAction, useLoad } from "./ui.js";
 
 const STARS = [1, 2, 3, 4, 5];
@@ -110,7 +112,7 @@ function Notices({ area, isOwner }) {
   return html`<section class="owner-notices"><div class="section-head"><h2><${Icon} name="notice" />Avisos de Servicios Generales</h2>
       ${notices.data.length > fresh.length && html`<button type="button" class="link" onClick=${() => setShowsAll(!showsAll)}>${showsAll ? "Ver solo los nuevos" : `Ver leídos (${notices.data.length - fresh.length})`}</button>`}</div>
     ${!shown.length && html`<p class="hint">No tienes avisos nuevos.</p>`}
-    ${shown.map((notice) => html`<article key=${notice.id} class=${`card ${notice.readAt ? "" : "fresh"}`}><h3>${notice.title}</h3><p class="text">${notice.text}</p>
+    ${shown.map((notice) => html`<article key=${notice.id} class=${`card ${notice.readAt ? "" : "fresh"}`}><h3>${notice.title}</h3><p class="text">${notice.text}</p><${Translate} text=${notice.text} />
       <p class="hint">${momentTitle(notice.createdAt, today)}${notice.readAt ? `. Leído ${momentTitle(notice.readAt, today).toLowerCase()}` : ""}</p>
       ${!notice.readAt && !isOwner && html`<button type="button" class="button outline" disabled=${busy} onClick=${() => read(notice)}><${Icon} name="check" />Marcar como leído</button>`}</article>`)}
   </section>`;
@@ -169,6 +171,7 @@ function Dashboard({ area, pending }) {
           <${Tile} label="Promedio" value=${oneDecimal(average)} note=${period.kind === "year" ? null : Change({ now: average, before })}><${Icon} name="star" /><//>
           <${Tile} label="Calificaciones" value=${total} />
           ${stats && html`<${Tile} label="VOC recibidos" value=${stats.total} note=${stats.total ? `${stats.done} ${stats.done === 1 ? "resuelto" : "resueltos"}` : null} />
+          <${Tile} label="Confirmados" value=${stats.confirmed} note=${stats.reopened ? `${stats.reopened} ${stats.reopened === 1 ? "reabierto" : "reabiertos"}` : "Resueltos según el empleado"} />
           <${Tile} label="Primera respuesta" value=${hours(stats.hours)} note="Tiempo promedio" />`}
           <${Tile} label="VOC sin resolver" value=${pending.data?.length ?? "–"} tone=${late ? "late" : ""} note=${late ? `${late} con más de 3 días` : "De cualquier fecha"} />
         </div>
@@ -185,13 +188,13 @@ function Dashboard({ area, pending }) {
 async function exportPeriod(area, period, { rows, vocs }) {
   const tag = periodTag(period);
   const [comments, cheers] = await Promise.all([api.listRatings(area.id, [`${tag}|comment|good`, `${tag}|comment|bad`], { limit: 2000 }), api.listCheers(area.id, period.kind, period.start)]);
-  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Menú", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta", "Urgente"]];
+  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Menú", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta", "Urgente", "Confirmación del empleado"]];
   for (const row of rows.filter(({ counts }) => counts)) {
     const { total, average } = summarize(row.counts);
     table.push([row.tag.slice(1), "Resumen del día", total, average === null ? "" : average.toFixed(2)]);
   }
   for (const item of comments) table.push([item.day, "Comentario", 1, item.stars, labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect), item.comment]);
-  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : "", voc.urgent ? "Sí" : ""]);
+  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : "", voc.urgent ? "Sí" : "", { yes: "Quedó resuelto", no: "No quedó resuelto" }[voc.verdict] ?? ""]);
   for (const cheer of cheers) table.push([cheer.day, "Ánimo", 1, "", "", "", "", cheer.text]);
   const written = ["Texto", "Lugar", "Contacto", "Respuesta"].map((name) => table[0].indexOf(name)); // lo que escribieron las personas no se traduce
   const cells = table.map((row, line) => row.map((cell, i) => (line && (written.includes(i) || row[1] !== "VOC" && i === 7) ? cell : translate(cell))));
@@ -210,9 +213,9 @@ function VocInbox({ area, pending, isOwner }) {
   return html`<section class="stack"><${Segments} label="Qué VOC mostrar" options=${[["open", "Sin resolver"], ["all", "Todos por periodo"]]} value=${filter} onChange=${setFilter} />
     ${filter === "all" && html`<${PeriodBar} period=${period} kinds=${["week", "month"]} onChange=${setPeriod} />`}
     <${Await} of=${source}>${(vocs) => {
-      const sorted = [...(vocs ?? [])].sort((a, b) => (filter === "open" ? Boolean(b.urgent) - Boolean(a.urgent) || a.createdAt - b.createdAt : b.createdAt - a.createdAt)); // primero lo urgente y lo que lleva más tiempo esperando
+      const sorted = [...(vocs ?? [])].sort((a, b) => (filter === "open" ? (Boolean(b.urgent) || isReopened(b)) - (Boolean(a.urgent) || isReopened(a)) || a.createdAt - b.createdAt : b.createdAt - a.createdAt)); // primero lo urgente, lo reabierto y lo que lleva más tiempo esperando
       return sorted.length ? html`<ul class="inbox">${sorted.map((voc) => html`<li key=${voc.id}><button type="button" class="card inbox-item" onClick=${() => setChosen(voc)}>
-          <span class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}${isLate(voc, api.serverNow()) && html`<span class="badge late">Más de 3 días</span>`}<span>${momentTitle(voc.createdAt, today)}</span></span>
+          <span class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}${isReopened(voc) && html`<span class="badge bad">Reabierto</span>`}${isLate(voc, api.serverNow()) && html`<span class="badge late">Más de 3 días</span>`}<span>${momentTitle(voc.createdAt, today)}</span></span>
           <strong>${translate(labelOf(area.topics, voc.topic))}${voc.place && `, ${voc.place}`}</strong><span class="excerpt">${voc.text}</span>${voc.photo && html`<span class="hint"><${Icon} name="camera" />Con foto</span>`}</button></li>`)}</ul>`
         : html`<${Empty} title=${filter === "open" ? "No hay VOC pendientes" : "Sin VOC en este periodo"} />`;
     }}<//>
@@ -224,30 +227,43 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   const [reply, setReply] = useState(voc.reply);
   const [status, setStatus] = useState(voc.status === "new" ? "progress" : voc.status);
   const [due, setDue] = useState(voc.due ?? "");
-  const [showsPhoto, setShowsPhoto] = useState(false);
+  const [shown, setShown] = useState(0); // foto a la vista: 1, la del empleado; 2, la del trabajo terminado
+  const [proof, setProof] = useState(null); // foto nueva del trabajo terminado: { bytes, url }
+  const reading = useAction();
+  useEffect(() => () => { if (proof) URL.revokeObjectURL(proof.url); }, [proof]);
+  const chooseProof = (event) => {
+    const [file] = event.target.files;
+    event.target.value = "";
+    if (file) reading.run(async () => { const { bytes } = await compressImage(file, { side: 1280, limit: 600_000 }); setProof({ bytes, url: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })) }); });
+  };
   const author = useLoad(() => (isOwner ? api.readVocAuthor(voc) : null), []);
   const { today } = useStore();
   const { busy, problem, run, setProblem } = useAction();
   const save = async (event) => {
     event.preventDefault();
     if (status === "done" && reply.trim().length < 2) return setProblem("Escribe una respuesta antes de marcarlo como resuelto.");
-    if (!(await run(() => api.replyVoc(voc, { status, reply, due: status === "progress" ? due : "" })))) { toast("Respuesta guardada. El empleado la verá en Mis envíos."); onChanged(); onClose(); }
+    if (!(await run(() => api.replyVoc(voc, { status, reply, due: status === "progress" ? due : "", photo: proof?.bytes ?? null })))) { toast("Respuesta guardada. El empleado la verá en Mis envíos."); onChanged(); onClose(); }
     return undefined;
   };
   return html`<${Dialog} title=${`VOC ${folio(voc.id)}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
-    <p class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}<span>${momentTitle(voc.createdAt, today)}</span></p>
-    <p><strong>${labelOf(area.topics, voc.topic)}</strong>${voc.place && `, ${voc.place}`}</p><p class="text quoted">${voc.text}</p>
+    <p class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}${isReopened(voc) && html`<span class="badge bad">Reabierto</span>`}${voc.status === "done" && voc.verdict === "yes" && html`<span class="badge good">Confirmado por el empleado</span>`}<span>${momentTitle(voc.createdAt, today)}</span></p>
+    <p><strong>${labelOf(area.topics, voc.topic)}</strong>${voc.place && `, ${voc.place}`}</p><p class="text quoted">${voc.text}</p><${Translate} text=${voc.text} />
+    ${isReopened(voc) && html`<div class="quoted again"><p><strong>El empleado dice que no quedó resuelto</strong></p>${voc.again && html`<p class="text">${voc.again}</p><${Translate} text=${voc.again} />`}</div>`}
     ${isOwner ? html`<p>Número de empleado: <strong>${author.loading ? "buscando" : author.data ?? "no disponible"}</strong></p>${voc.contact && html`<p class="hint">Contacto: ${voc.contact}</p>`}`
       : html`<p class="hint">${voc.contact ? `Contacto: ${voc.contact}` : "La persona no dejó sus datos de contacto."}</p>`}
-    ${voc.photo && html`<button type="button" class="button outline" onClick=${() => setShowsPhoto(true)}><${Icon} name="camera" />Ver foto</button>`}
+    ${voc.photo && html`<button type="button" class="button outline" onClick=${() => setShown(1)}><${Icon} name="camera" />Ver foto</button>`}
     <${Choices} label="Respuestas rápidas" options=${REPLIES.map(([name]) => [name, name])} value="" onChange=${(name) => { const [, text, next] = REPLIES.find(([id]) => id === name); setReply(text); setStatus(next); }} />
-    <${Field} label="Respuesta" multiline value=${reply} max=${LIMITS.reply} onInput=${setReply} />
+    <${Field} label="Respuesta" multiline value=${reply} max=${LIMITS.reply} onInput=${setReply} /><${TranslateDraft} text=${reply} onChange=${setReply} />
     <${Choices} label="Estado" options=${[["progress", STATUS.progress], ["done", STATUS.done]]} value=${status} onChange=${setStatus} />
     ${status === "progress" && html`<${Field} label="Fecha estimada de solución (opcional)" type="date" min=${today} value=${due} onInput=${setDue} />`}
+    <div class="field"><span class="label">Foto del trabajo terminado (opcional)</span>
+      ${proof ? html`<div class="photo-preview"><img src=${proof.url} alt="Foto del trabajo que vas a guardar" /><button type="button" class="link" onClick=${() => setProof(null)}>Quitar foto</button></div>`
+        : html`<div class="buttons"><label class="button outline file-button"><${Icon} name="camera" />${reading.busy ? "Preparando la foto" : voc.fixed ? "Cambiar foto" : "Agregar foto"}<input type="file" accept="image/*" onChange=${chooseProof} /></label>${voc.fixed && html`<button type="button" class="link" onClick=${() => setShown(2)}>Ver la actual</button>`}</div>`}
+      <${ProblemText}>${reading.problem}<//></div>
     <${ProblemText}>${problem}<//>
-    <button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar respuesta"}</button>
+    <button class="button" disabled=${busy || reading.busy}>${busy ? "Guardando" : "Guardar respuesta"}</button>
     ${isOwner && html`<${RemoveButton} area=${area.id} collection="voc" item=${voc} onRemoved=${() => { onChanged(); onClose(); }} />`}
-  </form>${showsPhoto && html`<${PhotoDialog} area=${area.id} id=${voc.id} onClose=${() => setShowsPhoto(false)} />`}<//>`;
+  </form>${shown > 0 && html`<${PhotoDialog} area=${area.id} id=${voc.id} n=${shown} onClose=${() => setShown(0)} />`}<//>`;
 }
 
 /** Solo el propietario: retira un envío de prueba u ofensivo. */
@@ -279,7 +295,7 @@ function Comments({ area, period, filter, isOwner }) {
   const { today } = useStore();
   const more = (items) => run(async () => first.setData([...items, ...await api.listRatings(area.id, tags, { limit: PAGE, after: items.at(-1).name })]));
   return html`<${Await} of=${first}>${(items) => (items.length ? html`<ul class="opinions">${items.map((item) => html`<li key=${item.id} class="card">
-      <p class="meta"><${StarRow} value=${item.stars} /><span>${[labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect)].filter(Boolean).join(", ")}</span><span>${momentTitle(item.createdAt, today)}</span></p><p class="text">${item.comment}</p>
+      <p class="meta"><${StarRow} value=${item.stars} /><span>${[labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect)].filter(Boolean).join(", ")}</span><span>${momentTitle(item.createdAt, today)}</span></p><p class="text">${item.comment}</p><${Translate} text=${item.comment} />
       ${isOwner && html`<${RemoveButton} area=${area.id} collection="ratings" item=${item} onRemoved=${first.reload} />`}</li>`)}</ul>
       <${ProblemText}>${problem}<//>${items.length % PAGE === 0 && html`<button type="button" class="button outline" disabled=${busy} onClick=${() => more(items)}>${busy ? "Cargando" : "Ver más"}</button>`}`
     : html`<${Empty} title="Sin comentarios en este periodo" />`)}<//>`;
@@ -291,7 +307,7 @@ function Cheers({ area, period, isOwner }) {
   const shown = new Set(area.wall.map(({ id }) => id));
   const toggle = (cheer) => run(async () => { await api.showCheer(area.id, cheer, !shown.has(cheer.id)); await loadPortal(); });
   return html`<p class="hint">Los mensajes que elijas aparecen en la página de tu área para todos los empleados. Máximo ${LIMITS.wall}.</p><${ProblemText}>${problem}<//>
-    <${Await} of=${cheers}>${(items) => (items.length ? html`<ul class="opinions">${items.map((cheer) => html`<li key=${cheer.id} class="card"><p class="text">${cheer.text}</p><p class="hint">${momentTitle(cheer.createdAt, today)}</p>
+    <${Await} of=${cheers}>${(items) => (items.length ? html`<ul class="opinions">${items.map((cheer) => html`<li key=${cheer.id} class="card"><p class="text">${cheer.text}</p><${Translate} text=${cheer.text} /><p class="hint">${momentTitle(cheer.createdAt, today)}</p>
       <div class="buttons"><button type="button" class="button outline" aria-pressed=${shown.has(cheer.id) ? "true" : "false"} disabled=${busy} onClick=${() => toggle(cheer)}>${shown.has(cheer.id) ? "Dejar de mostrar" : "Mostrar a los empleados"}</button>
       ${isOwner && html`<${RemoveButton} area=${area.id} collection="cheers" item=${cheer} onRemoved=${cheers.reload} />`}</div></li>`)}</ul>` : html`<${Empty} title="Sin mensajes en este periodo" />`)}<//>`;
 }
