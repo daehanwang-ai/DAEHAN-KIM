@@ -4,11 +4,18 @@ import { addDays, AREA_IDS, dayOf, isClosedTag, mondayOf, monthOf, newId, OWNER,
 import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 
 const FILE_BYTES = 900_000;
-const KEY_ROUNDS = 300_000;
+const KEY_ROUNDS = 100_000;
+const ACCOUNT_BATCH = 50;
 const LATE_MARGIN = 5 * 60e3;
 
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
 const utf8 = (text) => new TextEncoder().encode(text);
+
+/** Clave de 256 bits que sale del número y la contraseña. Se calcula en el equipo: al servidor solo llega el resultado. */
+export async function loginOf(number, password, { subtle } = globalThis.crypto) {
+  const secret = await subtle.importKey("raw", utf8(password), "PBKDF2", false, ["deriveBits"]);
+  return hex(await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: utf8(`semex|${number}`), iterations: KEY_ROUNDS }, secret, 256));
+}
 
 /**
  * [config]: apiKey, projectId, authDomain, databaseId y, solo en pruebas, emulators { firestore, auth }.
@@ -49,39 +56,23 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
 
   // ------------------------------------------------------------ Empleados
   const me = () => storage.get("me");
-  /** Código de la planta: llega en el QR y se guarda en el teléfono para que nadie tenga que escribirlo. */
-  const savedCode = () => storage.get("code") ?? "";
-  const saveCode = (code) => (code ? storage.set("code", code) : storage.remove("code"));
+  const today = () => dayOf(serverNow());
 
-  /** Llave secreta de 256 bits. Se calcula en el teléfono; el NIP nunca se envía. */
-  async function keyOf(number, nip) {
-    const secret = await crypto.subtle.importKey("raw", utf8(nip), "PBKDF2", false, ["deriveBits"]);
-    return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: utf8(`semex|${number}`), iterations: KEY_ROUNDS }, secret, 256));
+  /** Queda guardado en el teléfono: no se vuelve a pedir mientras la cuenta siga igual. */
+  async function signIn(number, password) {
+    const login = await loginOf(number, password, crypto);
+    const account = (await open.get(`login/${login}`)).data;
+    if (!account) throw new Problem("login");
+    storage.set("me", { number, key: account.key, login, checked: today() });
   }
-  const isRegistered = async (number) => (await open.get(`registered/${number}`)).data !== null;
-
-  async function signIn(number, nip) {
-    const key = await keyOf(number, nip);
-    if (!(await open.get(`personal/${key}`)).data) throw new Problem("nip");
-    storage.set("me", { number, key });
-  }
-  async function register(number, nip, code) {
-    const key = await keyOf(number, nip);
-    try {
-      await open.commit([
-        open.create(`registered/${number}`, { createdAt: SERVER_TIME }),
-        open.create(`employees/${number}`, { print: await sha256(key), code, createdAt: SERVER_TIME }),
-        open.create(`personal/${key}`, { number, createdAt: SERVER_TIME }),
-      ]);
-    } catch (error) {
-      if (error.code === "quota") throw error;
-      // Si se cortó la red, el registro pudo quedar hecho: la llave lo confirma
-      if (!(await open.get(`personal/${key}`)).data) {
-        if (error.code === "offline") throw error;
-        throw new Problem((await isRegistered(number)) ? "taken" : "code");
-      }
-    }
-    storage.set("me", { number, key });
+  /** ¿La cuenta sigue vigente? Se pregunta una vez al día; un envío lo comprueba siempre el servidor. */
+  async function checkMe() {
+    const session = me();
+    if (!session) return false;
+    if (session.checked === today()) return true;
+    const isValid = (await open.get(`login/${session.login}`)).data !== null;
+    if (isValid) storage.set("me", { ...session, checked: today() }); else signOut();
+    return isValid;
   }
   const signOut = () => storage.remove("me");
 
@@ -111,7 +102,7 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     const sentPath = `personal/${session.key}/sent/${slot}`;
     try {
       await open.commit([
-        open.create(`receipts/${receipt}`, { key: session.key, number: session.number, slot, item, createdAt: SERVER_TIME }),
+        open.create(`receipts/${receipt}`, { key: session.key, login: session.login, number: session.number, slot, item, createdAt: SERVER_TIME }),
         open.create(`areas/${area}/${collection}/${item}`, { ...build(day), receipt, createdAt: SERVER_TIME }),
         open.create(sentPath, { area, kind, item, stars, text: text.slice(0, 120), createdAt: SERVER_TIME }),
         ...more(item),
@@ -213,13 +204,13 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   // ------------------------------------------------------------ Tablero
   /** Cuántas calificaciones llevan cada etiqueta. Los periodos terminados se cuentan una sola vez por equipo. */
   async function countTags(area, tags) {
-    const today = dayOf(serverNow());
+    const day = today();
     const saved = storage.get(`counts-${area}`) ?? {};
     const result = tags.map((tag) => saved[tag]);
     const missing = tags.map((tag, i) => [tag, i]).filter(([, i]) => result[i] === undefined);
     await inParallel(missing, 30, async ([tag, i]) => {
       result[i] = await panel.count(`areas/${area}/ratings`, ["tags", "ARRAY_CONTAINS", tag]);
-      if (isClosedTag(tag, today)) saved[tag] = result[i];
+      if (isClosedTag(tag, day)) saved[tag] = result[i];
     });
     storage.set(`counts-${area}`, saved);
     return result;
@@ -349,20 +340,49 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     saveAdmin(OWNER, reply.body);
   }
 
-  const readRegistration = async () => (await panel.get("private/registration")).data ?? { code: "", rosterOn: false, roster: [] };
-  const saveRegistration = ({ code, rosterOn, roster }) => panel.commit([panel.set("private/registration", { code, rosterOn, roster })]);
-  const countRegistered = () => panel.count("registered");
-  /** Libera el número para que la persona elija otro NIP. */
-  const resetNumber = (number) => panel.commit([panel.remove(`registered/${number}`), panel.remove(`employees/${number}`)]);
+  /** { password, login, key, changedAt } o null. */
+  const readAccount = async (number) => (await panel.get(`accounts/${number}`)).data;
+  const listAccounts = async (limit, after) => (await panel.list("accounts", { limit, after })).map(({ id, name, data }) => ({ number: id, name, ...data }));
+  const countAccounts = () => panel.count("accounts");
+  /** Crea cuentas o cambia su contraseña. [rows]: { number, password }. Repetir la misma lista no cambia nada. Devuelve { created, changed, same }. */
+  async function saveAccounts(rows, onProgress = () => {}) {
+    const result = { created: 0, changed: 0, same: 0 };
+    for (let i = 0; i < rows.length; i += ACCOUNT_BATCH) {
+      const batch = rows.slice(i, i + ACCOUNT_BATCH);
+      const saved = await panel.getMany(batch.map(({ number }) => `accounts/${number}`));
+      const writes = await Promise.all(batch.map(async ({ number, password }) => {
+        const old = saved.get(`accounts/${number}`);
+        if (old?.password === password) { result.same++; return []; }
+        result[old ? "changed" : "created"]++;
+        const login = await loginOf(number, password, crypto);
+        const key = old?.key ?? hex(random(32)); // conserva el historial de la persona
+        return [
+          panel.set(`accounts/${number}`, { password, login, key, changedAt: SERVER_TIME }), panel.set(`login/${login}`, { number, key }),
+          ...(old ? [panel.remove(`login/${old.login}`)] : []),
+        ];
+      }));
+      if (writes.flat().length) await panel.commit(writes.flat());
+      onProgress(i + batch.length);
+    }
+    return result;
+  }
+  /** La persona deja de entrar y de enviar en ese momento. Lo que ya envió se conserva en los paneles. */
+  async function removeAccount(number) {
+    const account = await readAccount(number);
+    if (account) await panel.commit([panel.remove(`login/${account.login}`), panel.remove(`accounts/${number}`)]);
+  }
+  /** Número de quien escribió un VOC. Solo lo puede leer el propietario. */
+  const readVocAuthor = async (voc) => (await panel.get(`receipts/${voc.receipt}`)).data?.number ?? null;
   const saveAreas = (areas) => changePortal("settings", (settings) => ({ ...settings, areas }));
 
   return {
     serverNow, openPortal, readFile,
-    me, savedCode, saveCode, isRegistered, signIn, register, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto,
+    me, signIn, checkMe, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto,
     admin, signInAdmin, signOutAdmin, isAdminValid,
     countTags, forgetCounts, listRatings, listVoc, listCheers, replyVoc, removeSent,
     publish, changePost, removePost, showCheer, listNotices, sendNotice, markRead, removeNotice,
-    listAccess, setPassword, removePassword, changeOwnerPassword, readRegistration, saveRegistration, countRegistered, resetNumber, saveAreas,
+    listAccess, setPassword, removePassword, changeOwnerPassword, saveAreas,
+    readAccount, listAccounts, countAccounts, saveAccounts, removeAccount, readVocAuthor,
   };
 }
 

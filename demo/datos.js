@@ -1,9 +1,10 @@
 // Datos de ejemplo: tres meses de calificaciones, VOC, ánimos, menú y rutas. Nada de esto es real.
-import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, ratingTags } from "../web/js/logic.js";
+import { loginOf } from "../web/js/backend.js";
+import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, ratingTags, slotOf } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
 
 export const DEMO_PASSWORDS = { [OWNER]: "demo-dueno", ...Object.fromEntries(AREA_IDS.map((id) => [id, `demo-${id}`])) };
-export const DEMO_CODE = "DEMO27";
+export const DEMO_EMPLOYEE = { number: "70001", password: "semex-70" };
 
 // Siempre los mismos números "al azar"
 function dice(seed) {
@@ -40,7 +41,7 @@ const ROUTES = [
   ["Ruta 4 Corregidora", [["05:35", "El Pueblito"], ["05:50", "Candiles"], ["06:10", "Constituyentes"], ["07:10", "Planta, acceso 2"]]],
 ];
 
-export function fillDemo(firebase, { config, now, menus, menuSize, routePage, routeSize }) {
+export async function fillDemo(firebase, { config, now, menus, menuSize, routePage, routeSize }) {
   const db = createRest({ host: "https://firestore.googleapis.com", root: `projects/${config.projectId}/databases/${config.databaseId}/documents`, apiKey: "demo", fetch: null });
   const random = dice(20261224);
   const bytes = (size) => Uint8Array.from({ length: size }, () => Math.floor(random() * 256));
@@ -54,12 +55,21 @@ export function fillDemo(firebase, { config, now, menus, menuSize, routePage, ro
       put(`access/${id}`, { account: `${id}@demo`, uid: `uid-${id}`, changedAt: SERVER_TIME }, at(addDays(today, -20), 10));
     }
   }
-  put("private/registration", { code: DEMO_CODE, rosterOn: false, roster: [] });
-  for (let n = 0; n < 342; n++) put(`registered/${70000 + n}`, { createdAt: SERVER_TIME });
+  const hex = () => Array.from(bytes(32), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const people = await Promise.all(Array.from({ length: 24 }, async (_, n) => {
+    const number = String(70001 + n);
+    const password = n === 0 ? DEMO_EMPLOYEE.password : String(10_000_000 + Math.floor(random() * 89_999_999));
+    const key = hex();
+    return { number, password, key, login: await loginOf(number, password) };
+  }));
+  for (const [n, { number, password, key, login }] of people.entries()) {
+    put(`accounts/${number}`, { password, login, key, changedAt: SERVER_TIME }, at(addDays(today, -15 + (n % 4)), 10));
+    put(`login/${login}`, { number, key });
+  }
 
   const mood = { comedor: 4.05, transporte: 3.85, limpieza: 4.1, mantenimiento: 4.2, dormitorio: 3.7, vigilancia: 4.4, mro: 3.6, general: 4.3 };
-  const people = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, mro: 3, general: 2 };
-  for (const [area, daily] of Object.entries(people)) {
+  const visitors = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, mro: 3, general: 2 };
+  for (const [area, daily] of Object.entries(visitors)) {
     const { options, aspects, menus: kinds = [] } = AREAS[area];
     for (let back = 84; back >= 0; back--) {
       const day = addDays(today, -back);
@@ -79,12 +89,17 @@ export function fillDemo(firebase, { config, now, menus, menuSize, routePage, ro
       }
     }
   }
-  for (const [area, topic, place, text, back, status, reply, contact] of VOCS) {
+  for (const [i, [area, topic, place, text, back, status, reply, contact]] of VOCS.entries()) {
     const day = addDays(today, -back);
     const ms = at(day, 11 + random() * 5);
     const id = newId(ms, bytes(16));
     const path = `areas/${area}/voc/${id}`;
-    put(path, { day, week: mondayOf(day), month: monthOf(day), topic, place, text, contact, photo: false, status: "new", reply: "", receipt: "", createdAt: SERVER_TIME }, ms);
+    const { number, key, login } = people[[2, 3, 6].includes(i) ? 0 : i + 1]; // tres son de la persona de ejemplo, ya con respuesta
+    const receipt = hex();
+    const slot = slotOf(day, "voc", area);
+    put(`receipts/${receipt}`, { key, login, number, slot, item: id, createdAt: SERVER_TIME }, ms);
+    put(`personal/${key}/sent/${slot}`, { area, kind: "voc", item: id, stars: 0, text: text.slice(0, 120), createdAt: SERVER_TIME }, ms);
+    put(path, { day, week: mondayOf(day), month: monthOf(day), topic, place, text, contact, photo: false, status: "new", reply: "", receipt, createdAt: SERVER_TIME }, ms);
     if (status !== "new") firebase.commit([db.merge(path, { status, reply, repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })], new Date(ms + (4 + random() * 20) * 3600e3).toISOString());
   }
   const wall = [];

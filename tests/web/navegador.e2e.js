@@ -51,12 +51,10 @@ async function enterPanel(page, area, password) {
   await dialog(page).getByLabel("Contraseña", { exact: true }).fill(password);
   await press(dialog(page), "Entrar");
 }
-async function identify(page, number, nip, { isNew = true, code } = {}) {
-  await dialog(page).getByLabel("Número de empleado").fill(number);
-  await press(dialog(page), "Continuar");
-  await dialog(page).getByLabel(isNew ? "NIP nuevo" : "Tu NIP").fill(nip);
-  if (code) await dialog(page).getByLabel("Código de la planta").fill(code);
-  await press(dialog(page), isNew ? "Guardar y continuar" : "Entrar");
+async function login(page, number, password) {
+  await page.getByLabel("Número de empleado").fill(number);
+  await page.getByLabel("Contraseña", { exact: true }).fill(password);
+  await press(page, "Entrar");
 }
 const hasFocus = (locator) => locator.evaluate((element) => element === document.activeElement);
 const stopValues = (scope) => scope.locator(".line.editable input").evaluateAll((inputs) => inputs.map(({ value }) => value));
@@ -142,7 +140,6 @@ for (let round = 1; round <= ROUNDS; round++) {
     let vendor;
     let bus;
     let employee;
-    let qr;
     const passwords = { comedor: "comedor-2027" };
 
     await t.test("el propietario entra con su contraseña; con otra no", async () => {
@@ -175,11 +172,62 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(owner), "Listo");
     });
 
-    await t.test("el QR abre la página sin instalar nada y el código no queda a la vista", async () => {
+    await t.test("cuentas: el propietario pega la lista de Excel, agrega a una persona y ve las contraseñas vigentes", async () => {
+      await go(owner, "#/admin/owner/empleados");
+      await see(owner.getByText("Todavía no hay cuentas"));
+      await press(owner, "Pegar lista de Excel");
+      await press(dialog(owner), "Guardar cuentas");
+      await see(dialog(owner).getByText("Pega al menos un renglón con número y contraseña."));
+      await dialog(owner).getByLabel("Número y contraseña").fill("Número\tContraseña\n00451\tclave-0451\n7001\tclave-7001\n7002\tclave-7002\n7004\t123\n");
+      await see(dialog(owner).getByText(/Renglón 5 \(7004\): Usa al menos 6 caracteres/));
+      await press(dialog(owner), "Guardar 3 cuentas");
+      await see(owner.getByText("3 nuevas, 0 con contraseña nueva, 0 sin cambios"));
+      await see(owner.getByRole("heading", { name: "Cuentas de empleados: 3" }));
+      await press(owner, "Agregar empleado");
+      await dialog(owner).getByLabel("Número de empleado").fill("0451");
+      await press(dialog(owner), "Guardar cuenta");
+      await see(dialog(owner).getByText(/El número 451 ya tiene cuenta/));
+      await dialog(owner).getByLabel("Número de empleado").fill("7003");
+      const suggested = await dialog(owner).getByLabel("Contraseña", { exact: true }).inputValue();
+      assert.match(suggested, /^[1-9]\d{7}$/);
+      await press(dialog(owner), "Guardar cuenta");
+      await see(dialog(owner).getByText(`Contraseña: ${suggested}`));
+      await press(dialog(owner), "Listo");
+      const row = (number) => owner.locator(".account", { hasText: number });
+      await see(row("7003"));
+      assert.equal(await owner.getByText("clave-0451").count(), 0, "ocultas hasta que se pidan");
+      await owner.getByLabel("Mostrar contraseñas").check();
+      await see(row("451").getByText("clave-0451"));
+      await see(row("7003").getByText(suggested));
+      await owner.getByLabel("Buscar número de empleado").fill("9999");
+      await press(owner, "Buscar");
+      await see(owner.getByText("El número 9999 no tiene cuenta."));
+      await owner.getByLabel("Buscar número de empleado").fill("07002");
+      await press(owner, "Buscar");
+      await see(owner.getByText("Ver todas las cuentas"));
+      assert.equal(await owner.locator(".account").count(), 1);
+      await see(row("7002").getByText("clave-7002"));
+    });
+
+    await t.test("el QR abre la página; se entra una vez con número y contraseña, y al volver a abrirla ya no la pide", async () => {
       await go(owner, "#/admin/owner/qr");
-      qr = await owner.locator(".link-text").textContent();
-      assert.match(qr, /^https:\/\/127\.0\.0\.1:5001\/#\/\?c=[2-9A-Z]{6}$/);
+      const qr = await owner.locator(".link-text").textContent();
+      assert.equal(qr, "https://127.0.0.1:5001/#/");
       employee = await open(qr);
+      await see(employee.getByRole("heading", { name: "Entra a SEMEX" }));
+      assert.equal(await employee.locator(".tile").count(), 0);
+      await checkAccessibility(employee, "entrada");
+      for (const width of [320, 390, 1280]) { await employee.setViewportSize({ width, height: 800 }); await checkLayout(employee, `entrada a ${width}px`); }
+      if (process.env.CAPTURAS && round === 1) await capture(employee, "entrada");
+      await employee.setViewportSize({ width: 390, height: 844 });
+      await login(employee, "00451", "clave-0452");
+      await see(employee.getByText("El número o la contraseña no coinciden."));
+      await login(employee, "00451", "clave-0451");
+      await see(employee.getByRole("heading", { name: "¿Cómo te fue hoy?" }));
+      const again = await employee.context().newPage(); // cerró la página y volvió a escanear
+      await employee.close();
+      employee = again;
+      await employee.goto(qr);
       await see(employee.getByRole("heading", { name: "¿Cómo te fue hoy?" }));
       assert.equal(new URL(employee.url()).hash, "#/");
       assert.deepEqual(await employee.locator(".tile strong").allInnerTexts(), ["Comedor", "Transporte", "Limpieza y baños", "Mantenimiento", "Dormitorio", "Vigilancia y accesos", "MRO", "Otros servicios"]);
@@ -332,7 +380,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(employee.locator(".line li", { hasText: "05:45" }));
     });
 
-    await t.test("calificar: pide el motivo si es mala, se identifica una vez y queda guardada", async () => {
+    await t.test("calificar: pide el motivo si es mala y queda guardada", async () => {
       await go(employee, "#/a/comedor");
       await rate(employee, 2);
       await press(dialog(employee), "Enviar calificación");
@@ -344,13 +392,6 @@ for (let round = 1; round <= ROUNDS; round++) {
       await menus.nth(1).click();
       await dialog(employee).getByLabel("Comentario (opcional)").fill("La sopa llegó fría");
       await press(dialog(employee), "Enviar calificación");
-      await dialog(employee).getByLabel("Número de empleado").fill("00451");
-      await press(dialog(employee), "Continuar");
-      await dialog(employee).getByLabel("NIP nuevo").fill("123456");
-      await press(dialog(employee), "Guardar y continuar");
-      await see(dialog(employee).getByText(/fácil de adivinar/));
-      await dialog(employee).getByLabel("NIP nuevo").fill("482913");
-      await press(dialog(employee), "Guardar y continuar");
       await see(dialog(employee).getByText("Tu calificación quedó guardada"));
       await press(dialog(employee), "Listo");
       await see(employee.getByRole("heading", { name: "Hoy calificaste 2 de 5" }));
@@ -361,25 +402,17 @@ for (let round = 1; round <= ROUNDS; round++) {
       await reload(employee);
       await see(employee.getByRole("heading", { name: "Hoy calificaste 2 de 5" }));
       const hidden = await open("/#/a/comedor");
-      await rate(hidden, 1, "Sabor");
-      await press(dialog(hidden), "Enviar calificación");
-      await dialog(hidden).getByLabel("Número de empleado").fill("451");
-      await press(dialog(hidden), "Continuar");
-      await dialog(hidden).getByLabel("Tu NIP").fill("999111");
-      await press(dialog(hidden), "Entrar");
-      await see(dialog(hidden).getByText("El NIP no coincide con ese número."));
-      await dialog(hidden).getByLabel("Tu NIP").fill("482913");
-      await press(dialog(hidden), "Entrar");
-      await see(dialog(hidden).getByText("Ya participaste hoy. Podrás hacerlo de nuevo mañana."));
+      await login(hidden, "451", "clave-0451");
+      await see(hidden.getByRole("heading", { name: "Hoy calificaste 2 de 5" })); // después de entrar sigue en el área del QR
+      const raced = device(); // y aunque la página no lo mostrara, el servidor lo rechaza
+      await raced.signIn("451", "clave-0451");
+      await assert.rejects(raced.sendRating("comedor", { stars: 1, option: "comida", menu: "", aspect: "sabor", comment: "" }), { code: "used" });
       await hidden.context().close();
     });
 
     await t.test("dos teléfonos de la misma persona envían a la vez: solo cuenta uno", async () => {
       const other = await open("/#/mis");
-      await other.getByLabel("Número de empleado").fill("0451");
-      await press(other, "Continuar");
-      await other.getByLabel("Tu NIP").fill("482913");
-      await press(other, "Entrar");
+      await login(other, "0451", "clave-0451");
       await see(other.getByText("La sopa llegó fría")); // el historial completo aparece en el teléfono nuevo
       await Promise.all([employee, other].map(async (page) => { await go(page, "#/a/transporte"); await rate(page, 5, "Puntualidad"); }));
       await Promise.all([employee, other].map((page) => press(dialog(page), "Enviar calificación")));
@@ -407,14 +440,18 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(employee), "Cerrar");
     });
 
-    await t.test("el proveedor ve el VOC anónimo con su foto, responde y el empleado se entera", async () => {
+    await t.test("el proveedor ve el VOC sin saber de quién es; el propietario sí lo sabe; responde y el empleado se entera", async () => {
       await go(vendor, "#/admin/comedor/voc");
       await reload(vendor);
       await see(vendor.locator(".tabs .dot", { hasText: "1" }));
       await vendor.locator(".inbox-item").click();
       await see(dialog(vendor).getByText("Hay charolas mojadas <b>desde ayer</b>")); // el texto se muestra tal cual, sin interpretarse
-      await see(dialog(vendor).getByText(/Envío anónimo/));
+      await see(dialog(vendor).getByText(/no dejó sus datos de contacto/));
       assert.equal(await vendor.getByText("451").count(), 0);
+      await go(owner, "#/admin/comedor/voc");
+      await owner.locator(".inbox-item").click();
+      await see(dialog(owner).getByText("Número de empleado: 451"));
+      await press(dialog(owner), "Cerrar");
       await press(dialog(vendor), "Ver foto");
       await hasPixels(vendor.getByAltText("Foto que acompaña al VOC"));
       await press(dialog(vendor), "Cerrar");
@@ -424,7 +461,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(employee, "#/");
       await reload(employee);
       await see(employee.locator(".top .dot", { hasText: "1" }));
-      await employee.getByRole("link", { name: /Mis envíos/ }).click();
+      await employee.getByRole("link", { name: /Respondieron tu VOC/ }).click();
       await see(employee.locator(".sent-item", { hasText: "Resuelto" }).getByText("Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC."));
       await go(employee, "#/");
       await employee.locator(".top .dot").waitFor({ state: "detached" });
@@ -450,11 +487,10 @@ for (let round = 1; round <= ROUNDS; round++) {
     });
 
     await t.test("tablero: promedio, total y archivo de Excel coinciden con lo enviado", async () => {
-      const code = new URL(qr.replace("#/?", "?")).searchParams.get("c");
       for (const [number, stars, menu] of [["7001", 5, "mexicano"], ["7002", 4, "coreano"]]) {
         const phone = device();
         await phone.openPortal();
-        await phone.register(number, "739164", code);
+        await phone.signIn(number, `clave-${number}`);
         await phone.sendRating("comedor", { stars, option: "comida", menu, aspect: "sabor", comment: stars === 5 ? "=Muy rico, \"de verdad\"" : "" });
       }
       await go(vendor, "#/admin/comedor/resumen");
@@ -476,6 +512,23 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.match(csv, /"Resumen del día","3","3\.67"/);
       assert.match(csv, /"Comentario","1","2","Comida","Menú mexicano","Temperatura","La sopa llegó fría"/);
       assert.ok(csv.includes(`"'=Muy rico, ""de verdad"""`) && csv.includes('"VOC"') && csv.includes('"Ánimo"'), csv);
+    });
+
+    await t.test("los avisos de un área salen arriba: en el inicio y antes de calificar", async () => {
+      await go(bus, "#/admin/transporte/publicar");
+      await press(bus, "Nueva publicación");
+      await press(dialog(bus), "Aviso");
+      await dialog(bus).getByLabel("Título").fill("Cambio de unidad en la ruta 1");
+      await dialog(bus).getByLabel(/^Texto|^Mensaje/).fill("Desde el lunes pasa la unidad 14.");
+      await press(dialog(bus), "Publicar aviso");
+      await see(bus.locator(".publications", { hasText: "Cambio de unidad" }));
+      await go(employee, "#/");
+      await reload(employee);
+      const top = async (locator) => { await see(locator); return (await locator.first().boundingBox()).y; };
+      assert.ok(await top(employee.locator(".news-item", { hasText: "Cambio de unidad" })) < await top(employee.locator(".tile")));
+      await employee.locator(".news-item", { hasText: "Cambio de unidad" }).click();
+      const notice = await top(employee.locator(".post", { hasText: "Cambio de unidad" }));
+      assert.ok(notice < await top(employee.locator(".rate-box")) && notice < await top(employee.locator(".route")));
     });
 
     await t.test("aviso del propietario: lo ve solo el área elegida y se sabe quién lo leyó", async () => {
@@ -540,41 +593,44 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(await employee.locator(".tile").count(), 7);
     });
 
-    await t.test("registro: sin código no se puede; con la lista activa, un número inventado tampoco", async () => {
-      const outsider = await open("/#/a/comedor");
-      await rate(outsider, 1, "Sabor");
-      await press(dialog(outsider), "Enviar calificación");
-      await identify(outsider, "9999", "739164", { code: "MALO99" });
-      await see(dialog(outsider).getByText(/No se pudo registrar ese número/));
+    await t.test("contraseña nueva: el teléfono anterior sale al enviar y con la nueva conserva su historial", async () => {
       await go(owner, "#/admin/owner/empleados");
-      await see(owner.getByRole("heading", { name: "Empleados registrados: 3" }));
-      await owner.getByLabel("Permitir solo los números de la lista").check();
-      await owner.getByLabel("Números de empleado", { exact: true }).fill("00451\n7001\n7002\n7003");
-      await press(owner, "Guardar lista");
-      await see(owner.getByText("Lista activa con 4 números"));
-      const fake = await open(`${qr.replace("#/?", "#/a/comedor?")}`);
-      await rate(fake, 1, "Sabor");
-      await press(dialog(fake), "Enviar calificación");
-      await identify(fake, "8888", "739164");
-      await see(dialog(fake).getByText(/No se pudo registrar ese número/));
-      await press(dialog(fake), "Usar otro número");
-      await identify(fake, "7003", "739164");
-      await see(dialog(fake).getByText("Tu calificación quedó guardada"));
-      await Promise.all([outsider.context().close(), fake.context().close()]);
-    });
-
-    await t.test("NIP olvidado: el propietario libera el número y la persona se registra otra vez", async () => {
-      await reload(owner);
-      await owner.getByLabel("Número de empleado", { exact: true }).fill("451");
-      await press(owner, "Liberar número");
-      await press(dialog(owner), "Liberar");
-      await see(owner.getByText("Número 451 liberado"));
+      await press(owner, "Cambiar contraseña de 451");
+      await dialog(owner).getByLabel("Contraseña", { exact: true }).fill("nueva-0451");
+      await press(dialog(owner), "Guardar cuenta");
+      await press(dialog(owner), "Listo");
+      await owner.getByLabel("Mostrar contraseñas").check();
+      await see(owner.locator(".account", { hasText: "451" }).getByText("nueva-0451"));
       await go(employee, "#/a/limpieza");
       await rate(employee, 4);
       await press(dialog(employee), "Enviar calificación");
-      await identify(employee, "451", "555123");
+      await see(employee.getByText(/Tu acceso cambió/));
+      await login(employee, "451", "clave-0451");
+      await see(employee.getByText("El número o la contraseña no coinciden."));
+      await login(employee, "451", "nueva-0451");
+      await rate(employee, 4);
+      await press(dialog(employee), "Enviar calificación");
       await see(dialog(employee).getByText("Tu calificación quedó guardada"));
       await press(dialog(employee), "Listo");
+      await go(employee, "#/mis");
+      await see(employee.locator(".sent-item", { hasText: "Resuelto" }));
+    });
+
+    await t.test("baja: al eliminar la cuenta, la persona ya no puede enviar ni entrar", async () => {
+      const leaver = await open("/#/a/comedor");
+      await login(leaver, "7001", "clave-7001");
+      await see(leaver.getByRole("heading", { name: "Hoy calificaste 5 de 5" }));
+      await press(owner, "Eliminar 7001");
+      await press(dialog(owner), "Eliminar cuenta");
+      await see(owner.getByText("Cuenta 7001 eliminada"));
+      await see(owner.getByRole("heading", { name: "Cuentas de empleados: 3" }));
+      await go(leaver, "#/a/limpieza");
+      await rate(leaver, 5);
+      await press(dialog(leaver), "Enviar calificación");
+      await see(leaver.getByText(/Tu acceso cambió/));
+      await login(leaver, "7001", "clave-7001");
+      await see(leaver.getByText("El número o la contraseña no coinciden."));
+      await leaver.context().close();
     });
 
     await t.test("sin conexión: avisa, no pierde lo escrito y al volver se envía una sola vez", async () => {

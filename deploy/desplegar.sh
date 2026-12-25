@@ -44,7 +44,7 @@ step "2/5 보안 규칙과 비밀번호 로그인"
 firebase deploy --only firestore --non-interactive || stop "보안 규칙을 배포하지 못했습니다. 이후 단계는 진행하지 않았습니다."
 ok "보안 규칙 적용"
 renew
-# Solo la usan los paneles (Admin). Los empleados no crean cuentas
+# Solo la usan los paneles (Admin). Las cuentas de los empleados viven en la base de datos
 curl -fsS -X PATCH "$IDENTITY?updateMask=signIn.email.enabled,signIn.email.passwordRequired" \
   -H "Authorization: Bearer $TOKEN" -H "X-Goog-User-Project: $PROJECT" -H "Content-Type: application/json" \
   -d '{"signIn":{"email":{"enabled":true,"passwordRequired":true}}}' >/dev/null ||
@@ -91,7 +91,7 @@ fi
 step "5/5 실제 서버 점검"
 export OWNER_PASSWORD
 if node deploy/comprobar.mjs; then
-  printf '\n\033[1;32m배포가 끝났습니다.\033[0m\n  직원용 주소: %s\n  1차 관리자: %s/#/admin/owner\n  QR 코드는 1차 관리자 화면의 "Códigos QR"에서 인쇄하십시오.\n' "$SITE" "$SITE"
+  printf '\n\033[1;32m배포가 끝났습니다.\033[0m\n  직원용 주소: %s\n  1차 관리자: %s/#/admin/owner\n  QR 코드는 1차 관리자 화면의 "Códigos QR"에서 인쇄하십시오.\n  직원 계정은 "Empleados"에서 등록하십시오.\n' "$SITE" "$SITE"
 else
   stop "점검에서 문제가 발견되었습니다. 위의 ✖ 줄을 그대로 복사해 알려 주시면 원인을 확인하겠습니다."
 fi

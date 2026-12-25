@@ -217,6 +217,7 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   const [reply, setReply] = useState(voc.reply);
   const [status, setStatus] = useState(voc.status === "new" ? "progress" : voc.status);
   const [showsPhoto, setShowsPhoto] = useState(false);
+  const author = useLoad(() => (isOwner ? api.readVocAuthor(voc) : null), []);
   const { today } = useStore();
   const { busy, problem, run, setProblem } = useAction();
   const save = async (event) => {
@@ -228,7 +229,8 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   return html`<${Dialog} title=${`VOC ${folio(voc.id)}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
     <p class="meta"><${StatusBadge} status=${voc.status} /><span>${momentTitle(voc.createdAt, today)}</span></p>
     <p><strong>${labelOf(area.topics, voc.topic)}</strong>${voc.place && `, ${voc.place}`}</p><p class="text quoted">${voc.text}</p>
-    <p class="hint">${voc.contact ? `Contacto: ${voc.contact}` : "Envío anónimo: la persona no dejó sus datos."}</p>
+    ${isOwner ? html`<p>Número de empleado: <strong>${author.loading ? "buscando" : author.data ?? "no disponible"}</strong></p>${voc.contact && html`<p class="hint">Contacto: ${voc.contact}</p>`}`
+      : html`<p class="hint">${voc.contact ? `Contacto: ${voc.contact}` : "La persona no dejó sus datos de contacto."}</p>`}
     ${voc.photo && html`<button type="button" class="button outline" onClick=${() => setShowsPhoto(true)}><${Icon} name="camera" />Ver foto</button>`}
     <${Choices} label="Respuestas rápidas" options=${REPLIES.map(([name]) => [name, name])} value="" onChange=${(name) => { const [, text, next] = REPLIES.find(([id]) => id === name); setReply(text); setStatus(next); }} />
     <${Field} label="Respuesta" multiline value=${reply} max=${LIMITS.reply} onInput=${setReply} />

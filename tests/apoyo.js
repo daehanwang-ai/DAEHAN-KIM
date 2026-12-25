@@ -53,7 +53,6 @@ export async function start(areas = []) {
   deploy("crear", OWNER_PASSWORD);
   const owner = device();
   await owner.signInAdmin("owner", OWNER_PASSWORD);
-  const { code } = await owner.readRegistration();
   const passwords = {};
   for (const area of areas) {
     passwords[area] = `${area}-${randomText(crypto.getRandomValues(new Uint8Array(6)))}`;
@@ -65,11 +64,12 @@ export async function start(areas = []) {
     return panel;
   };
   let next = 1000;
-  const employee = async (number = String(next++), nip = "482913") => {
+  const employee = async (number = String(next++), password = "clave-4829") => {
+    await owner.saveAccounts([{ number, password }]);
     const phone = device();
     await phone.openPortal();
-    await phone.register(number, nip, code);
+    await phone.signIn(number, password);
     return phone;
   };
-  return { owner, code, passwords, vendor, employee };
+  return { owner, passwords, vendor, employee };
 }

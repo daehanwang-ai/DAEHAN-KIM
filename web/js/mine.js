@@ -1,7 +1,6 @@
 // Mis envíos: lo que la persona ha enviado, con las respuestas a sus VOC.
 import { html, useState } from "../vendor/preact-htm.js";
 import { api } from "./api.js";
-import { Identity } from "./identity.js";
 import { AREAS, dayTitle, folio, labelOf, momentTitle } from "./logic.js";
 import { areaOf, leave, loadMine, useStore, watchVoc } from "./store.js";
 import { Await, Dialog, Empty, Icon, LoadProblem, Loading, ProblemText, Sign, StarRow, StatusBadge, useBlobUrl, useLoad } from "./ui.js";
@@ -10,12 +9,10 @@ const PAGE = 30;
 const KINDS = { rate: "Calificación", voc: "VOC", cheer: "Ánimo" };
 
 export function MinePage() {
-  const [, redraw] = useState(0);
   const me = api.me();
   return html`<div class="page">
     <header class="page-head"><a class="icon-button" href="#/"><${Icon} name="back" label="Volver al inicio" /></a><h1>Mis envíos</h1></header>
-    ${me ? html`<${List} key=${me.number} number=${me.number} onLeave=${() => { leave(); redraw((n) => n + 1); }} />`
-      : html`<section class="card narrow"><h2>Entra para ver tu historial</h2><${Identity} onReady=${() => redraw((n) => n + 1)} /></section>`}
+    <${List} key=${me.number} number=${me.number} onLeave=${() => leave()} />
   </div>`;
 }
 
@@ -39,7 +36,7 @@ function List({ number, onLeave }) {
         </li>`;
       })}</ul>
       ${items.length === limit && html`<button type="button" class="button outline" onClick=${() => setLimit(limit + PAGE)}>Ver más antiguos</button>`}`}<//>
-    <footer class="session"><p>Número de empleado <strong>${number}</strong>. Tu historial está guardado en el servidor: con tu número y tu NIP lo ves en cualquier teléfono.</p>
+    <footer class="session"><p>Número de empleado <strong>${number}</strong>. Tu historial está guardado en el servidor: con tu número y tu contraseña lo ves en cualquier teléfono.</p>
       <button type="button" class="link" onClick=${onLeave}>Salir en este teléfono</button></footer>`;
 }
 

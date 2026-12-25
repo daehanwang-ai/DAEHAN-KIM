@@ -8,12 +8,14 @@ const PEOPLE = Number(process.env.PERSONAS ?? 300);
 const ROUNDS = Number(process.env.VUELTAS ?? 3);
 
 for (let round = 1; round <= ROUNDS; round++) {
-  test(`vuelta ${round}: ${PEOPLE} personas se registran y califican a la vez`, async () => {
+  test(`vuelta ${round}: ${PEOPLE} personas entran y califican a la vez`, async () => {
     const site = await start(["comedor"]);
     const expected = [0, 0, 0, 0, 0];
     const mexican = [0, 0, 0, 0, 0];
     let begin = Date.now();
-    const phones = await Promise.all(Array.from({ length: PEOPLE }, (_, i) => site.employee(String(5000 + i))));
+    const people = Array.from({ length: PEOPLE }, (_, i) => ({ number: String(5000 + i), password: `clave-${i}-x` }));
+    assert.deepEqual(await site.owner.saveAccounts(people), { created: PEOPLE, changed: 0, same: 0 });
+    const phones = await Promise.all(people.map(async ({ number, password }) => { const phone = device(); await phone.openPortal(); await phone.signIn(number, password); return phone; }));
     const registering = Date.now() - begin;
     begin = Date.now();
     await Promise.all(phones.map((phone, i) => {
@@ -35,13 +37,13 @@ for (let round = 1; round <= ROUNDS; round++) {
     }
     const average = expected.reduce((sum, n, i) => sum + n * (i + 1), 0) / PEOPLE;
     assert.deepEqual(summarize(expected), { total: PEOPLE, average });
-    console.log(`  ${PEOPLE} registros en ${registering} ms, ${PEOPLE} calificaciones y cuentas en ${Date.now() - begin} ms`);
+    console.log(`  ${PEOPLE} cuentas creadas y abiertas en ${registering} ms, ${PEOPLE} calificaciones y cuentas en ${Date.now() - begin} ms`);
   });
 
   test(`vuelta ${round}: la misma persona insiste 40 veces a la vez desde 4 teléfonos`, async () => {
     const site = await start(["comedor"]);
-    const first = await site.employee("6000", "739164");
-    const phones = [first, ...await Promise.all([1, 2, 3].map(async () => { const phone = device(); await phone.signIn("6000", "739164"); return phone; }))];
+    const first = await site.employee("6000", "clave-7391");
+    const phones = [first, ...await Promise.all([1, 2, 3].map(async () => { const phone = device(); await phone.signIn("6000", "clave-7391"); return phone; }))];
     const attack = async (send) => {
       const results = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => send(phones[i % 4], i)));
       assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);

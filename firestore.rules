@@ -1,17 +1,19 @@
 rules_version = '2';
 
 // =============================================================================
-// SEMEX web · Reglas de seguridad de Firestore (v4)
+// SEMEX web · Reglas de seguridad de Firestore (v5)
 //
-// Empleados: no crean cuenta. Su teléfono calcula una llave secreta con el número de empleado y el NIP.
-//   Aquí solo se guarda la huella de esa llave. Cada envío gasta un recibo (receipts) que depende de la
-//   llave, del día y del área: por eso cabe un solo envío por persona y día, aunque cambie de teléfono,
-//   borre el historial o use una ventana privada. El envío no lleva número ni llave: el proveedor no
-//   puede saber quién lo escribió.
+// Empleados: su número y la contraseña que les asigna el propietario. El teléfono calcula con ambos una clave de
+//   256 bits (login); solo quien conoce la contraseña puede abrir login/{clave}, que entrega la llave de la persona.
+//   Cada envío gasta un recibo (receipts) que depende de la llave, del día y del área: por eso cabe un solo envío por
+//   persona y día. La llave no cambia con la contraseña, así que tampoco cambian el historial ni ese límite.
+//   Al cambiar la contraseña o eliminar la cuenta, login/{clave} desaparece y los teléfonos anteriores ya no envían.
+// Quién escribió: el envío no lleva número, el proveedor no puede saberlo. El propietario sí ve de quién es un VOC
+//   (el recibo lo dice), pero no una calificación ni un ánimo.
 // Paneles: una contraseña por área (cuenta de Firebase Authentication). access/{área} dice qué cuenta vale.
 //   Al cambiar la contraseña cambia la cuenta, y las sesiones anteriores dejan de servir en ese momento.
 // Propietario: access/owner, que solo escribe deploy/desplegar.sh. Reparte contraseñas y es el único que
-//   puede borrar envíos.
+//   puede borrar envíos. También da de alta, cambia y elimina las cuentas de los empleados.
 //
 // Lo que no se permite aquí queda bloqueado. Pruebas: tests/reglas/reglas.test.js
 // =============================================================================
@@ -41,7 +43,6 @@ service cloud.firestore {
     function sha(text) { return hashing.sha256(text).toHexString().lower(); }
     function receiptOf(key, slot) { return sha(key + '|' + slot); }
     function receipt(id) { return getAfter(/databases/$(database)/documents/receipts/$(id)).data; }
-    function registration() { return get(/databases/$(database)/documents/private/registration).data; }
 
     // El envío [id] usa el recibo de hoy de una persona registrada, y ese recibo no sirve para ningún otro
     function usesReceipt(d, slot, id) {
@@ -51,32 +52,29 @@ service cloud.firestore {
 
     match /receipts/{id} {
       allow create: if isReceipt(id, request.resource.data);
+      allow get: if isOwner() && resource.data.slot.matches('^.{10}_voc$'); // quién escribió un VOC
     }
     function isReceipt(id, d) {
-      return d.keys().hasOnly(['key', 'number', 'slot', 'item', 'createdAt'])
+      return d.keys().hasOnly(['key', 'login', 'number', 'slot', 'item', 'createdAt'])
         && d.createdAt == request.time
         && isNewId(d.item)
         && d.slot[0:10] == today()
         && d.slot[10:d.slot.size()].matches('^_(voc|(rate|cheer)_[a-z]+)$')
         && isHex(d.key)
         && id == receiptOf(d.key, d.slot)
-        && sha(d.key) == get(/databases/$(database)/documents/employees/$(d.number)).data.print;
+        && isPerson(d);
+    }
+    function isPerson(d) {
+      let person = get(/databases/$(database)/documents/login/$(d.login)).data;
+      return person.key == d.key && person.number == d.number;
     }
 
     // Historial de cada persona: solo lo abre quien conoce la llave completa
     match /personal/{key} {
-      allow get: if isHex(key);
-      allow create: if isPersonal(key, request.resource.data);
       match /sent/{slot} {
         allow get, list: if isHex(key);
         allow create: if isSent(key, slot, request.resource.data);
       }
-    }
-    function isPersonal(key, d) {
-      return isHex(key)
-        && d.keys().hasOnly(['number', 'createdAt'])
-        && d.createdAt == request.time
-        && sha(key) == getAfter(/databases/$(database)/documents/employees/$(d.number)).data.print;
     }
     function isSent(key, slot, d) {
       return isHex(key)
@@ -89,27 +87,23 @@ service cloud.firestore {
         && receipt(receiptOf(key, slot)).item == d.item;
     }
 
-    // Un número, una persona. El código viene en el QR de la planta; la lista de números es opcional
-    match /employees/{number} {
-      allow create: if isEmployee(number, request.resource.data);
-      allow delete: if isOwner();
+    // Cuentas: las administra solo el propietario, que puede ver la contraseña vigente
+    match /accounts/{number} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner() && isAccount(number, request.resource.data);
     }
-    function isEmployee(number, d) {
+    function isAccount(number, d) {
       return number.matches('^[A-Z1-9][A-Z0-9]{1,11}$')
-        && d.keys().hasOnly(['print', 'code', 'createdAt'])
-        && d.createdAt == request.time
-        && isHex(d.print)
-        && d.code == registration().code
-        && (registration().rosterOn == false || number in registration().roster)
-        && existsAfter(/databases/$(database)/documents/registered/$(number));
+        && d.keys().hasOnly(['password', 'login', 'key', 'changedAt'])
+        && d.changedAt == request.time
+        && d.password is string && d.password.size() >= 6 && d.password.size() <= 40
+        && isHex(d.login) && isHex(d.key);
     }
-    match /registered/{number} {
-      allow get: if true;
-      allow list, delete: if isOwner();
-      allow create: if request.resource.data.keys().hasOnly(['createdAt'])
-        && request.resource.data.createdAt == request.time
-        && !exists(/databases/$(database)/documents/employees/$(number))
-        && existsAfter(/databases/$(database)/documents/employees/$(number));
+    match /login/{id} {
+      allow get: if isHex(id);
+      allow create, update: if isOwner() && isHex(id) && isHex(request.resource.data.key)
+        && request.resource.data.keys().hasOnly(['number', 'key']);
+      allow delete: if isOwner() && isHex(id);
     }
 
     // ---------------------------------------------------------- Áreas
@@ -245,7 +239,7 @@ service cloud.firestore {
         && d.data is bytes && d.data.size() <= 950000;
     }
 
-    // ---------------------------------------------------------- Contraseñas y registro
+    // ---------------------------------------------------------- Contraseñas de los paneles
     match /access/{id} {
       allow get: if true; // qué cuenta corresponde a cada panel; la contraseña no está aquí
       allow list: if isOwner();
@@ -257,16 +251,6 @@ service cloud.firestore {
         && d.changedAt == request.time
         && d.account is string && d.account.size() <= 120
         && d.uid is string && d.uid.size() >= 10 && d.uid.size() <= 128;
-    }
-    match /private/registration {
-      allow get: if isOwner();
-      allow create, update: if isOwner() && isRegistration(request.resource.data);
-    }
-    function isRegistration(d) {
-      return d.keys().hasOnly(['code', 'rosterOn', 'roster'])
-        && d.code.matches('^[A-Z0-9]{4,12}$')
-        && d.rosterOn is bool
-        && d.roster is list && d.roster.size() <= 20000;
     }
   }
 }

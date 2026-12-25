@@ -8,11 +8,11 @@ import { toast } from "../web/js/ui.js";
 import coreano from "./archivos/menu-coreano.jpg";
 import mexicano from "./archivos/menu-mexicano.jpg";
 import routePage from "./archivos/ruta-1-centro.jpg";
-import { DEMO_CODE, DEMO_PASSWORDS, fillDemo } from "./datos.js";
+import { DEMO_EMPLOYEE, DEMO_PASSWORDS, fillDemo } from "./datos.js";
 import { createFakeFirebase } from "./firebase-falso.js";
 
 globalThis.semexPdfjs = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
-const PREFIX = "semex-demo2-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
+const PREFIX = "semex-demo3-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
 const temporary = new Map();
 const storage = {
   get: (key) => { try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? temporary.get(key) ?? null; } catch { return temporary.get(key) ?? null; } },
@@ -31,12 +31,11 @@ const journal = storage.get("diario") ?? [];
 let isReady = false;
 const firebase = createFakeFirebase({ now, journal: (entry) => { if (isReady) { journal.push(entry); storage.set("diario", journal); } } });
 const config = { apiKey: "demo", projectId: "demo", authDomain: "demo", databaseId: "demo" };
-fillDemo(firebase, { config, now: start, menus: { coreano, mexicano }, menuSize: { w: 1400, h: 1036 }, routePage, routeSize: { w: 1287, h: 909 } });
+await fillDemo(firebase, { config, now: start, menus: { coreano, mexicano }, menuSize: { w: 1400, h: 1036 }, routePage, routeSize: { w: 1287, h: 909 } });
 journal.forEach(firebase.replay);
 isReady = true;
 
 const backend = createBackend({ config, storage, files: { get: async () => undefined, set: async () => {} }, fetch: firebase.fetch, now });
-if (!backend.savedCode()) backend.saveCode(DEMO_CODE); // en la planta llega con el QR
 backend.saveFile = async (blob, name) => {
   const downloads = await globalThis.claude?.use?.("downloads").catch(() => null);
   if (!downloads) return toast("En la demostración no se pueden descargar archivos.");
@@ -48,11 +47,11 @@ const bar = document.getElementById("barra");
 bar.querySelector("[data-dia]").textContent = days ? `${days}일 뒤로 이동한 상태` : "";
 bar.addEventListener("click", ({ target }) => {
   if (target.dataset.accion === "dia") storage.set("dias", days + 1);
-  else if (target.dataset.accion === "borrar") for (const key of ["inicio", "dias", "diario", "me", "admin", "code", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
+  else if (target.dataset.accion === "borrar") for (const key of ["inicio", "dias", "diario", "me", "admin", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
   else return;
   location.reload();
 });
-bar.querySelector("[data-claves]").textContent = `1차 관리자 ${DEMO_PASSWORDS[OWNER]} / 식당 ${DEMO_PASSWORDS.comedor} / 버스 ${DEMO_PASSWORDS.transporte}`;
+bar.querySelector("[data-claves]").textContent = `직원 ${DEMO_EMPLOYEE.number} 비밀번호 ${DEMO_EMPLOYEE.password} / 1차 관리자 ${DEMO_PASSWORDS[OWNER]} / 식당 ${DEMO_PASSWORDS.comedor} / 버스 ${DEMO_PASSWORDS.transporte}`;
 
 const root = document.getElementById("app");
 root.replaceChildren();

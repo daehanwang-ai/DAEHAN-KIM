@@ -88,7 +88,7 @@ export const REPLIES = [
   ["Atendido", "Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC.", "done"],
   ["Sugerencia", "Gracias por tu sugerencia. La tomaremos en cuenta en la planeación de este mes.", "done"],
 ];
-export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, roster: 20000, stops: 80, stop: 80 };
+export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, password: 40, stops: 80, stop: 80 };
 export const LATE_HOURS = 72;
 
 // ---------------------------------------------------------------- Fechas (Querétaro: UTC-6 todo el año)
@@ -205,16 +205,10 @@ export function vocProblem({ topic, text }) {
   return null;
 }
 
-// ---------------------------------------------------------------- Número de empleado, NIP y contraseñas
+// ---------------------------------------------------------------- Cuentas y contraseñas
 /** 00123, 123 y " 0123 " son la misma persona: una sola forma, un solo voto. */
 export const cleanNumber = (raw) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^0+(?=.)/, "");
 export const isNumber = (number) => /^[A-Z1-9][A-Z0-9]{1,11}$/.test(number);
-export const isNip = (nip) => /^\d{6}$/.test(nip);
-export const isEasyNip = (nip) => /^(\d)\1+$/.test(nip) || "01234567890".includes(nip) || "09876543210".includes(nip);
-export const cleanCode = (raw) => (raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
-export const isCode = (code) => /^[A-Z0-9]{4,12}$/.test(code);
-export const readRoster = (text) => [...new Set(text.split(/[\s,;]+/).map(cleanNumber).filter(isNumber))];
-
 const SAFE_LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // sin 0, O, 1, I ni L, que se confunden al dictarlas
 export const randomText = (random) => Array.from(random, (byte) => SAFE_LETTERS[byte % SAFE_LETTERS.length]).join("");
 export const MIN_PASSWORD = 8;
@@ -223,6 +217,38 @@ export function passwordProblem(password) {
   if (password !== password.trim() || /\s/.test(password)) return "No uses espacios.";
   if (/^(.)\1+$/.test(password) || /^(12345678|password|contraseña|contrasena)/i.test(password)) return "Es demasiado fácil de adivinar. Prueba con otra.";
   return null;
+}
+
+/** Contraseña de un empleado: la asigna el propietario. Más corta que la de un panel porque se escribe en el teléfono. */
+export const MIN_EMPLOYEE_PASSWORD = 6;
+export function employeePasswordProblem(password, number) {
+  if (!password) return "Falta la contraseña.";
+  if (/\s/.test(password)) return "No uses espacios.";
+  if (password.length < MIN_EMPLOYEE_PASSWORD) return `Usa al menos ${MIN_EMPLOYEE_PASSWORD} caracteres.`;
+  if (password.length > LIMITS.password) return `Usa ${LIMITS.password} caracteres como máximo.`;
+  if (cleanNumber(password) === number) return "La contraseña no puede ser el número de empleado.";
+  if (/^(.)\1+$/.test(password) || "01234567890".includes(password) || "09876543210".includes(password)) return "Es demasiado fácil de adivinar.";
+  return null;
+}
+/** Ocho cifras al azar: fáciles de dictar y de escribir. No empieza con 0 porque Excel lo quitaría. */
+export const randomDigits = (random) => Array.from(random, (byte, i) => (i ? byte % 10 : 1 + (byte % 9))).join("");
+
+/** Dos columnas de Excel: número y contraseña. { rows, wrong: [{ line, text, problem }], shared: personas con una contraseña repetida } */
+export function readAccounts(raw) {
+  const rows = new Map();
+  const wrong = [];
+  raw.split(/\r?\n/).forEach((source, i) => {
+    const text = source.trim();
+    if (!text || (i === 0 && !/\d/.test(text))) return; // renglón vacío o encabezado
+    const cells = text.split(text.includes("\t") ? "\t" : /[;,]/.test(text) ? /[;,]/ : /\s+/).map((cell) => cell.trim());
+    const number = cleanNumber(cells[0]);
+    const password = cells[1] ?? "";
+    const problem = !isNumber(number) ? "El número no es válido." : rows.has(number) ? "Este número está repetido." : employeePasswordProblem(password, number);
+    if (problem) wrong.push({ line: i + 1, text: cells[0], problem }); else rows.set(number, password);
+  });
+  const times = new Map();
+  for (const password of rows.values()) times.set(password, (times.get(password) ?? 0) + 1);
+  return { rows: [...rows].map(([number, password]) => ({ number, password })), wrong, shared: [...times.values()].filter((n) => n > 1).reduce((sum, n) => sum + n, 0) };
 }
 
 // ---------------------------------------------------------------- Publicaciones
@@ -361,10 +387,8 @@ export const folio = (id) => id.slice(-6).toUpperCase();
 const MESSAGES = {
   offline: "Sin conexión. Revisa tu señal e inténtalo de nuevo.",
   used: "Ya participaste hoy. Podrás hacerlo de nuevo mañana.",
-  nip: "El NIP no coincide con ese número.",
-  code: "No se pudo registrar ese número. Escanea de nuevo el código QR de la planta o pide ayuda en Servicios Generales.",
-  taken: "Ese número ya está registrado. Escribe el NIP que elegiste.",
-  stale: "Tu registro cambió. Vuelve a escribir tu número y tu NIP.",
+  login: "El número o la contraseña no coinciden.",
+  stale: "Tu acceso cambió. Entra de nuevo o pide ayuda en Servicios Generales.",
   password: "Contraseña incorrecta.",
   closed: "Esta área todavía no tiene contraseña. Pídela a Servicios Generales.",
   throttled: "Demasiados intentos. Espera unos minutos y vuelve a intentar.",

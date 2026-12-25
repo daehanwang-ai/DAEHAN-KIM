@@ -4,8 +4,8 @@ import { countStars, PeriodBar, Shell } from "./admin.js";
 import { api } from "./api.js";
 import { hours } from "./charts.js";
 import {
-  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, isLate, isNumber, LIMITS, momentTitle, movePeriod, oneDecimal, passwordProblem,
-  periodOf, periodTag, randomText, readRoster, summarize, vocStats,
+  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, employeePasswordProblem, isLate, isNumber, LIMITS, momentTitle, movePeriod, oneDecimal, passwordProblem,
+  periodOf, periodTag, randomDigits, randomText, readAccounts, summarize, vocStats,
 } from "./logic.js";
 import { Poster, qrPng, QrPicture } from "./qr.js";
 import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
@@ -52,7 +52,7 @@ function Comparison({ onDenied }) {
     return gap === 0 ? "=" : `${gap > 0 ? "▲" : "▼"} ${Math.abs(gap).toFixed(1)}`;
   };
   return html`${access.data && !Object.keys(access.data).length && html`<section class="card first-steps"><h2>Primeros pasos</h2><ol>
-      <li><a href="#/admin/owner/accesos">Crea la contraseña de cada área</a> y mándala a su proveedor.</li><li>Entra a cada área y publica el menú y las rutas, o pide al proveedor que lo haga.</li><li><a href="#/admin/owner/qr">Imprime los códigos QR</a> y colócalos en la planta.</li></ol></section>`}
+      <li><a href="#/admin/owner/accesos">Crea la contraseña de cada área</a> y mándala a su proveedor.</li><li><a href="#/admin/owner/empleados">Carga las cuentas de los empleados</a> y entrega a cada quien su contraseña.</li><li>Entra a cada área y publica el menú y las rutas, o pide al proveedor que lo haga.</li><li><a href="#/admin/owner/qr">Imprime los códigos QR</a> y colócalos en la planta.</li></ol></section>`}
     <${PeriodBar} period=${period} onChange=${setPeriod} />
     <${Await} of=${board}>${(rows) => html`<div class="table-scroll"><table class="comparison"><thead><tr><th>Área</th><th>Promedio</th><th>Cambio</th><th>Calificaciones</th><th>VOC</th><th>Sin resolver</th><th>1ª respuesta</th></tr></thead>
       <tbody>${rows.map((row) => html`<tr key=${row.area.id}><th scope="row"><a href=${`#/admin/${row.area.id}`}><${Sign} area=${row.area} size="tiny" />${row.area.name}</a></th>
@@ -169,64 +169,118 @@ function NoticeDialog({ onSent, onClose }) {
 
 // ---------------------------------------------------------------- Códigos QR
 function QrCodes({ onPrint }) {
-  const registration = useLoad(() => api.readRegistration(), []);
   const [chosen, setChosen] = useState("");
   const [place, setPlace] = useState("");
-  const [asks, setAsks] = useState(false);
-  const { busy, problem, run } = useAction();
-  const renew = async (current) => { if (!(await run(async () => { const code = randomText(random(6)); await api.saveRegistration({ ...current, code }); api.saveCode(code); }))) { setAsks(false); toast("Código nuevo. Imprime otra vez los QR."); registration.reload(); } };
-  return html`<${Await} of=${registration}>${(current) => {
-    const area = chosen ? areaOf(chosen) : null;
-    const url = `${siteUrl()}#/${chosen ? `a/${chosen}` : ""}?${place.trim() && chosen ? `l=${encodeURIComponent(place.trim())}&` : ""}c=${current.code}`;
-    const card = { url, area, place: chosen ? place.trim() : "", code: current.code };
-    return html`<section class="stack"><h2>Códigos QR para la planta</h2><p>Al escanearlo se abre la página sin instalar nada. Un QR por área lleva directo a esa área; si escribes el lugar, el VOC ya lo trae puesto.</p>
+  const area = chosen ? areaOf(chosen) : null;
+  const url = `${siteUrl()}#/${chosen ? `a/${chosen}` : ""}${place.trim() && chosen ? `?l=${encodeURIComponent(place.trim())}` : ""}`;
+  const card = { url, area, place: chosen ? place.trim() : "" };
+  return html`<section class="stack"><h2>Códigos QR para la planta</h2><p>Al escanearlo se abre la página sin instalar nada. Un QR por área lleva directo a esa área; si escribes el lugar, el VOC ya lo trae puesto.</p>
       <div class="qr-layout"><div class="stack"><div class="field"><label for="qr-area">¿A dónde lleva?</label><select id="qr-area" value=${chosen} onChange=${(event) => setChosen(event.target.value)}><option value="">Página de inicio</option>${activeAreas().map(({ id, name }) => html`<option key=${id} value=${id}>${name}</option>`)}</select></div>
           ${chosen && html`<${Field} label="Lugar (opcional)" hint="Por ejemplo: Baño planta 1, Ruta 3, Barra 2." value=${place} max=${LIMITS.place} onInput=${setPlace} />`}
           <div class="buttons"><button type="button" class="button" onClick=${() => onPrint(card)}><${Icon} name="print" />Imprimir cartel</button><button type="button" class="button outline" onClick=${async () => saveFile(await qrPng(url), `qr-semex-${chosen || "inicio"}.png`)}><${Icon} name="download" />Descargar imagen</button></div>
           <p class="hint link-text">${url}</p></div>
-        <${QrPicture} text=${url} /></div>
-      <div class="card row-card"><div><strong>Código de la planta: ${current.code}</strong><p class="hint">Va dentro del QR y hace falta para registrarse por primera vez. Cámbialo si alguien lo compartió fuera de la planta: los empleados ya registrados siguen entrando igual.</p></div><button type="button" class="button outline" onClick=${() => setAsks(true)}>Cambiar código</button></div>
-      ${asks && html`<${Confirm} title="Cambiar el código de la planta" action="Cambiar código" busy=${busy} problem=${problem} onConfirm=${() => renew(current)} onClose=${() => setAsks(false)}>Los QR ya impresos abrirán la página, pero no servirán para registrarse. Tendrás que imprimirlos de nuevo.<//>`}</section>`;
-  }}<//>`;
+        <${QrPicture} text=${url} /></div></section>`;
 }
 
 // ---------------------------------------------------------------- Empleados
+const ACCOUNTS = 50;
 function Employees() {
-  const registration = useLoad(() => api.readRegistration(), []);
-  const count = useLoad(() => api.countRegistered(), []);
-  const [number, setNumber] = useState("");
-  const [asks, setAsks] = useState(false);
-  const { busy, problem, run, setProblem } = useAction();
-  const clean = cleanNumber(number);
-  const ask = async (event) => {
+  const count = useLoad(() => api.countAccounts(), []);
+  const list = useLoad(() => api.listAccounts(ACCOUNTS), []);
+  const [search, setSearch] = useState("");
+  const [found, setFound] = useState(null); // cuenta buscada
+  const [isVisible, setVisible] = useState(false);
+  const [editing, setEditing] = useState(null); // { number } para cambiar, {} para dar de alta
+  const [isPasting, setPasting] = useState(false);
+  const [removing, setRemoving] = useState(null);
+  const { today } = useStore();
+  const finding = useAction();
+  const more = useAction();
+  const removal = useAction();
+  const find = async (number) => finding.run(async () => {
+    const account = await api.readAccount(number);
+    setFound(account && { number, ...account });
+    if (!account) throw Object.assign(new Error(`El número ${number} no tiene cuenta.`), { friendly: true });
+  });
+  const submit = (event) => {
     event.preventDefault();
-    if (!isNumber(clean)) return setProblem("Escribe el número de empleado.");
-    const error = await run(async () => { if (!(await api.isRegistered(clean))) throw Object.assign(new Error(`El número ${clean} no está registrado.`), { friendly: true, code: "missing" }); });
-    if (!error) setAsks(true);
-    return undefined;
+    const number = cleanNumber(search);
+    return isNumber(number) ? find(number) : finding.setProblem("Escribe el número de empleado.");
   };
-  const release = async () => { if (!(await run(() => api.resetNumber(clean)))) { setAsks(false); setNumber(""); toast(`Número ${clean} liberado`); count.reload(); } };
-  return html`<section class="stack"><h2>Empleados registrados: ${count.data ?? "–"}</h2>
-    <form class="card stack" onSubmit=${ask} novalidate><h3>Alguien olvidó su NIP</h3><p class="hint">Libera su número para que elija un NIP nuevo. Su historial anterior ya no aparecerá en su teléfono; las calificaciones y los VOC se conservan en los paneles.</p>
-      <${Field} label="Número de empleado" value=${number} max=${20} autocomplete="off" onInput=${setNumber} /><${ProblemText}>${!asks && problem}<//><button class="button outline" disabled=${busy}>Liberar número</button></form>
-    <${Await} of=${registration}>${(current) => html`<${Roster} current=${current} onSaved=${registration.reload} />`}<//>
-    ${asks && html`<${Confirm} title=${`Liberar el número ${clean}`} action="Liberar" busy=${busy} problem=${problem} onConfirm=${release} onClose=${() => setAsks(false)}>Confirma que la persona está contigo: cualquiera con el código QR podrá registrar ese número de nuevo.<//>`}</section>`;
+  const showAll = () => { setFound(null); setSearch(""); finding.setProblem(null); };
+  const changed = () => { count.reload(); list.reload(); if (found) find(found.number); };
+  const remove = async () => {
+    if (await removal.run(() => api.removeAccount(removing))) return;
+    toast(`Cuenta ${removing} eliminada`);
+    setRemoving(null); showAll(); count.reload(); list.reload();
+  };
+  const row = (account) => html`<li key=${account.number} class="card account"><div><strong>${account.number}</strong>
+      <p>Contraseña: <span class="secret">${isVisible ? account.password : "••••••••"}</span></p><p class="hint">Asignada: ${momentTitle(account.changedAt, today).toLowerCase()}</p></div>
+    <div class="buttons"><button type="button" class="button outline" aria-label=${`Cambiar contraseña de ${account.number}`} onClick=${() => setEditing({ number: account.number })}>Cambiar</button>
+      <button type="button" class="link danger" aria-label=${`Eliminar ${account.number}`} onClick=${() => setRemoving(account.number)}><${Icon} name="remove" />Eliminar</button></div></li>`;
+  return html`<section class="stack"><h2>Cuentas de empleados: ${count.data ?? "–"}</h2>
+    <p>Cada persona entra con su número y la contraseña que tú asignas; no puede cambiarla. Al eliminar una cuenta, deja de entrar y de enviar.</p>
+    <div class="buttons"><button type="button" class="button" onClick=${() => setPasting(true)}><${Icon} name="copy" />Pegar lista de Excel</button><button type="button" class="button outline" onClick=${() => setEditing({})}><${Icon} name="add" />Agregar empleado</button></div>
+    <form class="find" onSubmit=${submit} novalidate><${Field} label="Buscar número de empleado" value=${search} max=${20} autocomplete="off" onInput=${setSearch} /><button class="button outline" disabled=${finding.busy}><${Icon} name="search" />Buscar</button></form>
+    <${ProblemText}>${finding.problem}<//>
+    <label class="check"><input type="checkbox" checked=${isVisible} onChange=${() => setVisible(!isVisible)} />Mostrar contraseñas</label>
+    ${found ? html`<ul class="settings-list">${row(found)}</ul><button type="button" class="link" onClick=${showAll}>Ver todas las cuentas</button>`
+      : html`<${Await} of=${list}>${(accounts) => (accounts.length ? html`<ul class="settings-list">${accounts.map(row)}</ul><${ProblemText}>${more.problem}<//>
+        ${accounts.length % ACCOUNTS === 0 && html`<button type="button" class="button outline" disabled=${more.busy} onClick=${() => more.run(async () => list.setData([...accounts, ...await api.listAccounts(ACCOUNTS, accounts.at(-1).name)]))}>${more.busy ? "Cargando" : "Ver más"}</button>`}`
+        : html`<${Empty} title="Todavía no hay cuentas">Pega la lista de Excel con el número y la contraseña de cada persona.<//>`)}<//>`}
+    ${editing && html`<${AccountDialog} number=${editing.number} onSaved=${changed} onClose=${() => setEditing(null)} />`}
+    ${isPasting && html`<${PasteAccounts} onSaved=${changed} onClose=${() => setPasting(false)} />`}
+    ${removing && html`<${Confirm} title=${`Eliminar la cuenta ${removing}`} action="Eliminar cuenta" busy=${removal.busy} problem=${removal.problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>La persona ya no podrá entrar ni enviar desde ningún teléfono. Sus calificaciones y VOC anteriores se conservan en los paneles.<//>`}
+  </section>`;
 }
-function Roster({ current, onSaved }) {
-  const [isOn, setOn] = useState(current.rosterOn);
-  const [text, setText] = useState(current.roster.join("\n"));
+/** Con [number] cambia la contraseña de esa cuenta; sin él, da de alta a una persona. */
+function AccountDialog({ number, onSaved, onClose }) {
+  const [text, setText] = useState(number ?? "");
+  const [password, setPassword] = useState(() => randomDigits(random(8)));
+  const [message, setMessage] = useState(null);
   const { busy, problem, run, setProblem } = useAction();
-  const roster = readRoster(text);
   const save = async (event) => {
     event.preventDefault();
-    if (isOn && !roster.length) return setProblem("Pega al menos un número, o desactiva la lista.");
-    if (roster.length > LIMITS.roster) return setProblem(`La lista admite hasta ${LIMITS.roster} números.`);
-    if (!(await run(() => api.saveRegistration({ code: current.code, rosterOn: isOn, roster })))) { toast(isOn ? `Lista activa con ${roster.length} números` : "Lista desactivada"); onSaved(); }
+    const clean = cleanNumber(text);
+    const bad = isNumber(clean) ? employeePasswordProblem(password, clean) : "Escribe el número de empleado.";
+    if (bad) return setProblem(bad);
+    if (await run(async () => {
+      if (!number && await api.readAccount(clean)) throw Object.assign(new Error(`El número ${clean} ya tiene cuenta. Búscalo en la lista para cambiar su contraseña.`), { friendly: true });
+      await api.saveAccounts([{ number: clean, password }]);
+    }, "No se pudo guardar la cuenta. Inténtalo de nuevo.")) return undefined;
+    setMessage(`Tu acceso a SEMEX\n${siteUrl()}\nNúmero de empleado: ${clean}\nContraseña: ${password}`);
+    onSaved();
     return undefined;
   };
-  return html`<form class="card stack" onSubmit=${save} novalidate><h3>Lista de números válidos (opcional)</h3><p class="hint">Es la protección más fuerte contra calificaciones falsas: con la lista activa, un número inventado no puede registrarse. Pega la columna de números desde Excel; no hacen falta nombres.</p>
-    <label class="check"><input type="checkbox" checked=${isOn} onChange=${() => setOn(!isOn)} />Permitir solo los números de la lista</label>
-    <${Field} label="Números de empleado" multiline rows="5" hint=${`${roster.length} números distintos`} value=${text} onInput=${setText} /><${ProblemText}>${problem}<//><button class="button outline" disabled=${busy}>${busy ? "Guardando" : "Guardar lista"}</button></form>`;
+  if (message) return html`<${Dialog} title="Cuenta guardada" onClose=${onClose}><div class="stack"><p>Entrega estos datos a la persona.</p><p class="text quoted message">${message}</p>
+    <${ShareButtons} text=${message} /><button type="button" class="button quiet" onClick=${onClose}>Listo</button></div><//>`;
+  return html`<${Dialog} title=${number ? `Contraseña de ${number}` : "Agregar empleado"} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
+    ${number ? html`<p class="hint">Los teléfonos que usan la contraseña anterior dejarán de enviar. Su historial se conserva.</p>` : html`<${Field} label="Número de empleado" value=${text} max=${20} autocomplete="off" autocapitalize="characters" onInput=${setText} />`}
+    <${Field} label="Contraseña" hint="Puedes usar la sugerida o escribir otra de al menos 6 caracteres." value=${password} max=${LIMITS.password} autocomplete="off" autocapitalize="none" spellcheck=${false} onInput=${setPassword} />
+    <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar cuenta"}</button></form><//>`;
+}
+function PasteAccounts({ onSaved, onClose }) {
+  const [text, setText] = useState("");
+  const [done, setDone] = useState(0);
+  const { busy, problem, run, setProblem } = useAction();
+  const { rows, wrong, shared } = readAccounts(text);
+  const save = async (event) => {
+    event.preventDefault();
+    if (!rows.length) return setProblem("Pega al menos un renglón con número y contraseña.");
+    let result;
+    if (await run(async () => { result = await api.saveAccounts(rows, setDone); }, "Se interrumpió. Vuelve a guardar la misma lista: lo que ya se guardó no se repite.")) return onSaved();
+    toast(`${result.created} nuevas, ${result.changed} con contraseña nueva, ${result.same} sin cambios`);
+    onSaved(); onClose();
+    return undefined;
+  };
+  return html`<${Dialog} title="Pegar lista de Excel" onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
+    <p>Copia en Excel dos columnas, número de empleado y contraseña, y pégalas aquí. A quien ya tiene cuenta se le cambia la contraseña. Quien no esté en la lista conserva su cuenta.</p>
+    <${Field} label="Número y contraseña" multiline rows="7" autocomplete="off" autocapitalize="none" spellcheck=${false} value=${text} disabled=${busy} onInput=${setText} />
+    ${wrong.length > 0 && html`<div class="problem" role="status"><${Icon} name="warning" /><div><p>${wrong.length === 1 ? "1 renglón no se guardará" : `${wrong.length} renglones no se guardarán`}:</p>
+      <ul>${wrong.slice(0, 5).map((item) => html`<li key=${item.line}>Renglón ${item.line} (${item.text}): ${item.problem}</li>`)}${wrong.length > 5 && html`<li>y ${wrong.length - 5} más</li>`}</ul></div></div>`}
+    ${shared > 0 && html`<p class="note"><${Icon} name="warning" /><span>${shared} personas comparten contraseña con alguien más. Cualquiera de ellas podría entrar con el número de otra.</span></p>`}
+    <${ProblemText}>${problem}<//>
+    <button class="button" disabled=${busy}>${busy ? `Guardando ${done} de ${rows.length}` : rows.length ? `Guardar ${rows.length} ${rows.length === 1 ? "cuenta" : "cuentas"}` : "Guardar cuentas"}</button></form><//>`;
 }
 
 // ---------------------------------------------------------------- Áreas

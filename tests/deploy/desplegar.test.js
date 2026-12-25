@@ -38,7 +38,7 @@ else if (line.includes("print-access-token")) console.log("token");
 const OWNER = `import fs from "node:fs";
 const world = JSON.parse(fs.readFileSync(process.env.MUNDO));
 fs.appendFileSync(process.env.BITACORA, "propietario " + process.argv[2] + " " + process.env.TOKEN + " " + process.env.DATABASE + "\\n");
-if (process.argv[2] === "estado") console.log(JSON.stringify({ owner: Boolean(world.owner), code: "ABC234" }));
+if (process.argv[2] === "estado") console.log(JSON.stringify({ owner: Boolean(world.owner) }));
 else if (fs.readFileSync(0, "utf8").length < 8) { console.error("8자 이상이어야"); process.exit(2); }
 else { world.owner = true; fs.writeFileSync(process.env.MUNDO, JSON.stringify(world)); }
 `;

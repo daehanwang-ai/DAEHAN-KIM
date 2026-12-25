@@ -2,12 +2,11 @@
 import { html, useEffect, useState } from "../vendor/preact-htm.js";
 import { api } from "./api.js";
 import { compressImage } from "./files.js";
-import { Identity } from "./identity.js";
 import {
   AREAS, CHEERS, findRoutes, folio, isLive, likelyOption, LIMITS, rangeTitle, ratingProblem, routeName, routeTimes, STAR_WORDS, vocProblem,
 } from "./logic.js";
-import { areaOf, loadMine, sentToday, useStore, watchVoc } from "./store.js";
-import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, toast, useAction, useBlobUrl, Viewer } from "./ui.js";
+import { areaOf, leave, loadMine, sentToday, useStore, watchVoc } from "./store.js";
+import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, useAction, useBlobUrl, Viewer } from "./ui.js";
 
 export function AreaPage({ id, place = "" }) {
   const { today } = useStore();
@@ -19,6 +18,8 @@ export function AreaPage({ id, place = "" }) {
 
   return html`<div class="area-page" style=${{ "--area": area.color }}>
     <header class="area-band"><a class="icon-button" href="#/"><${Icon} name="back" label="Volver al inicio" /></a><${Icon} name=${area.icon} /><div><h1>${area.name}</h1><p>${AREAS[id].hint}</p></div></header>
+
+    <${PostList} title="Avisos" posts=${live.filter((post) => post.kind === "notice")} />
 
     <section class="rate-box" aria-label="Calificar">
       ${rated
@@ -41,12 +42,12 @@ export function AreaPage({ id, place = "" }) {
 }
 
 // ---------------------------------------------------------------- Lo que publica el proveedor
+const PostList = ({ title, posts }) => (posts.length ? html`<section class="posts"><h2>${title}</h2>${posts.map((post) => html`<${Post} key=${post.id} post=${post} />`)}</section>` : null);
 function Posts({ area, posts }) {
   const menus = posts.filter((post) => post.kind === "menu").sort((a, b) => (a.from < b.from ? -1 : 1));
   const routes = posts.filter((post) => post.kind === "route");
-  const others = posts.filter((post) => post.kind === "notice" || post.kind === "doc");
   return html`
-    ${others.length > 0 && html`<section class="posts"><h2>Avisos</h2>${others.map((post) => html`<${Post} key=${post.id} post=${post} />`)}</section>`}
+    <${PostList} title="Documentos" posts=${posts.filter((post) => post.kind === "doc")} />
     ${area.id === "comedor" && html`<section class="posts"><h2>Menú</h2>${menus.length ? menus.map((post) => html`<${Post} key=${post.id} post=${post} />`) : html`<${Empty} title="Todavía no hay menú publicado">Aparecerá aquí en cuanto el comedor lo suba.<//>`}</section>`}
     ${area.id === "transporte" && html`<${Routes} posts=${routes} />`}`;
 }
@@ -117,22 +118,21 @@ function Route({ post, isPinned, isOpen, onPin }) {
 }
 
 // ---------------------------------------------------------------- Envíos
-/** Pide identificarse solo la primera vez, envía y muestra el resultado. */
+/** Envía y muestra el resultado. Si la cuenta ya no vale, regresa a la entrada. */
 function useSend(send) {
   const action = useAction();
-  const [step, setStep] = useState("form"); // form, identity o done
+  const [step, setStep] = useState("form"); // form o done
   const submit = async () => {
-    if (!api.me()) return setStep("identity");
     const error = await action.run(send);
     if (!error) {
       setStep("done");
       return loadMine();
     }
     if (error.code === "used") loadMine();
-    if (error.code === "stale") { api.signOut(); setStep("identity"); toast("Tu registro cambió. Vuelve a escribir tu número y tu NIP."); }
+    if (error.code === "stale") leave(true);
     return undefined;
   };
-  return { ...action, step, submit, afterIdentity: () => { setStep("form"); submit(); } };
+  return { ...action, step, submit };
 }
 const Done = ({ title, children, onClose }) => html`<div class="done" role="status"><${Icon} name="check" /><h3>${title}</h3>${children}<button type="button" class="button" onClick=${onClose}>Listo</button></div>`;
 
@@ -142,14 +142,13 @@ function RateSheet({ area, stars: first, onVoc, onClose }) {
   const [menu, setMenu] = useState("");
   const [aspect, setAspect] = useState("");
   const [comment, setComment] = useState("");
-  const { step, submit, busy, problem, setProblem, afterIdentity } = useSend(() => api.sendRating(area.id, { stars, option, menu, aspect, comment }));
+  const { step, submit, busy, problem, setProblem } = useSend(() => api.sendRating(area.id, { stars, option, menu, aspect, comment }));
   const send = (event) => {
     event.preventDefault();
     const missing = ratingProblem(area.id, { stars, option, aspect, comment });
     if (missing) setProblem(missing); else submit();
   };
-  return html`<${Dialog} title=${step === "identity" ? "Solo la primera vez" : `Calificar ${area.name}`} onClose=${onClose}>
-    ${step === "identity" && html`<${Identity} onReady=${afterIdentity} />`}
+  return html`<${Dialog} title=${`Calificar ${area.name}`} onClose=${onClose}>
     ${step === "done" && html`<${Done} title="Tu calificación quedó guardada" onClose=${onClose}>
       ${stars <= 2 && !sentToday("voc") ? html`<p>Si quieres una respuesta, cuéntanos qué pasó en un VOC.</p><button type="button" class="button outline" onClick=${onVoc}>Enviar un VOC</button>` : html`<p>Gracias por tomarte el tiempo.</p>`}<//>`}
     ${step === "form" && html`<form class="stack" onSubmit=${send} novalidate style=${{ "--area": area.color }}>
@@ -172,7 +171,7 @@ function VocSheet({ area, place: firstPlace, onClose }) {
   const [photo, setPhoto] = useState(null);
   const [item, setItem] = useState(null);
   const photoAction = useAction();
-  const { step, submit, busy, problem, setProblem, afterIdentity } = useSend(async () => {
+  const { step, submit, busy, problem, setProblem } = useSend(async () => {
     const id = await api.sendVoc(area.id, { topic, place, text, contact, photo: photo?.bytes ?? null });
     setItem(id);
     watchVoc(id, area.id, null);
@@ -193,8 +192,7 @@ function VocSheet({ area, place: firstPlace, onClose }) {
   };
   if (sentToday("voc") && step !== "done") return html`<${Dialog} title="Ya enviaste tu VOC de hoy" onClose=${onClose}>
     <p>Cada persona puede enviar un VOC al día. Mañana podrás enviar otro.</p><a class="button" href="#/mis" onClick=${onClose}>Ver mis envíos</a><//>`;
-  return html`<${Dialog} title=${step === "identity" ? "Solo la primera vez" : `VOC de ${area.name}`} onClose=${onClose}>
-    ${step === "identity" && html`<${Identity} onReady=${afterIdentity} />`}
+  return html`<${Dialog} title=${`VOC de ${area.name}`} onClose=${onClose}>
     ${step === "done" && html`<${Done} title="Tu VOC quedó registrado" onClose=${onClose}><p>Folio ${folio(item)}. La respuesta aparecerá en <a href="#/mis" onClick=${onClose}>Mis envíos</a>.</p><//>`}
     ${step === "form" && html`<form class="stack" onSubmit=${send} novalidate style=${{ "--area": area.color }}>
       <${Choices} label="¿De qué se trata?" options=${area.topics} value=${topic} onChange=${setTopic} />
@@ -204,7 +202,7 @@ function VocSheet({ area, place: firstPlace, onClose }) {
         ${photo ? html`<div class="photo-preview"><img src=${photo.url} alt="Foto que vas a enviar" /><button type="button" class="link" onClick=${() => setPhoto(null)}>Quitar foto</button></div>`
           : html`<label class="button outline file-button"><${Icon} name="camera" />${photoAction.busy ? "Preparando la foto" : "Agregar foto"}<input type="file" accept="image/*" onChange=${choosePhoto} /></label>`}
         <${ProblemText}>${photoAction.problem}<//></div>
-      <${Field} label="Tu nombre o extensión (opcional)" hint="El envío es anónimo. Escríbelo solo si quieres que te contacten." value=${contact} max=${LIMITS.contact} autocomplete="off" onInput=${setContact} />
+      <${Field} label="Tu nombre o extensión (opcional)" hint="El proveedor no ve quién eres; Servicios Generales sí ve tu número. Escríbelo si quieres que te contacten." value=${contact} max=${LIMITS.contact} autocomplete="off" onInput=${setContact} />
       <${ProblemText}>${problem}<//>
       <button class="button" disabled=${busy || photoAction.busy}>${busy ? "Enviando" : "Enviar VOC"}</button>
     </form>`}
@@ -213,14 +211,13 @@ function VocSheet({ area, place: firstPlace, onClose }) {
 
 function CheerSheet({ area, onClose }) {
   const [text, setText] = useState("");
-  const { step, submit, busy, problem, setProblem, afterIdentity } = useSend(() => api.sendCheer(area.id, text));
+  const { step, submit, busy, problem, setProblem } = useSend(() => api.sendCheer(area.id, text));
   const send = (event) => {
     event.preventDefault();
     if (text.trim().length < 2) setProblem("Escribe un mensaje o elige una frase."); else submit();
   };
   if (sentToday("cheer", area.id) && step !== "done") return html`<${Dialog} title="Ya mandaste ánimo hoy" onClose=${onClose}><p>El equipo recibió tu mensaje. Mañana puedes mandar otro.</p><button type="button" class="button" onClick=${onClose}>Listo</button><//>`;
-  return html`<${Dialog} title=${step === "identity" ? "Solo la primera vez" : `Ánimo para ${area.name}`} onClose=${onClose}>
-    ${step === "identity" && html`<${Identity} onReady=${afterIdentity} />`}
+  return html`<${Dialog} title=${`Ánimo para ${area.name}`} onClose=${onClose}>
     ${step === "done" && html`<${Done} title="El equipo recibirá tu mensaje" onClose=${onClose}><p>Gracias por reconocer su trabajo.</p><//>`}
     ${step === "form" && html`<form class="stack" onSubmit=${send} novalidate style=${{ "--area": area.color }}>
       <${Choices} label="Elige una frase" options=${CHEERS.map((phrase) => [phrase, phrase])} value=${text} onChange=${setText} />

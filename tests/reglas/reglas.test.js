@@ -4,6 +4,7 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { addDays, dayOf, mondayOf, monthOf, newId, ratingTags, slotOf } from "../../web/js/logic.js";
 import { SERVER_TIME } from "../../web/js/rest.js";
+import { loginOf } from "../../web/js/backend.js";
 import { check, deploy, device, intruder, OWNER_PASSWORD, server, start } from "../apoyo.js";
 
 const denied = (work, message) => assert.rejects(work, (error) => ["denied", "exists", "conflict"].includes(error.code), message);
@@ -20,66 +21,77 @@ before(async () => { site = await start(["comedor", "transporte"]); });
 
 /** Envío escrito a mano: permite falsificar cualquier parte. */
 async function handmade(phone, area, change = {}) {
-  const { number, key } = phone.me();
+  const { number, key, login } = phone.me();
   const day = change.day ?? dayOf(Date.now());
   const item = id();
   const slot = change.slot ?? slotOf(day, "rate", area);
   const receipt = await sha(`${change.key ?? key}|${slot}`);
   const data = { day, ...good, ...change.data };
   return [
-    server.create(`receipts/${receipt}`, { key: change.key ?? key, number, slot, item: change.receiptItem ?? item, createdAt: SERVER_TIME }),
+    server.create(`receipts/${receipt}`, { key: change.key ?? key, login: change.login ?? login, number: change.number ?? number, slot, item: change.receiptItem ?? item, createdAt: SERVER_TIME }),
     server.create(`areas/${area}/ratings/${item}`, { ...data, tags: change.tags ?? ratingTags(data), receipt, createdAt: SERVER_TIME }),
   ];
 }
 
-test("instalación: crea propietario, código y portal, y repetirla conserva el código", async () => {
-  assert.deepEqual(JSON.parse(deploy("estado")), { owner: true, code: site.code });
-  assert.match(site.code, /^[A-Z0-9]{6}$/);
+test("instalación: crea propietario y portal", async () => {
+  assert.deepEqual(JSON.parse(deploy("estado")), { owner: true });
   assert.throws(() => deploy("crear", "corta"), { status: 2 });
 });
 
-test("registro: hace falta el código del QR y cada número se registra una sola vez", async () => {
+test("cuentas: las crea solo el propietario, valida los datos y repetir la lista no cambia nada", async () => {
+  const rows = [{ number: "700", password: "clave-0700" }, { number: "AB12", password: "clave-ab12" }];
+  await assert.rejects(device().signIn("700", "clave-0700"), problem("login"));
+  assert.deepEqual(await site.owner.saveAccounts(rows), { created: 2, changed: 0, same: 0 });
+  assert.deepEqual(await site.owner.saveAccounts([...rows, { number: "701", password: "clave-0701" }]), { created: 1, changed: 0, same: 2 });
   const phone = device();
-  await assert.rejects(phone.register("777", "482913", "MALO22"), problem("code"));
-  await assert.rejects(phone.register("777", "482913", ""), problem("code"));
-  assert.equal(await phone.isRegistered("777"), false);
-  await phone.register("777", "482913", site.code);
-  assert.equal(await phone.isRegistered("777"), true);
-  await assert.rejects(device().register("777", "111222", site.code), problem("taken"));
-  for (const number of ["0777", "7 77", "a77", "7", "7".repeat(13)]) {
-    await denied(intruder.commit([
-      server.create(`registered/${encodeURIComponent(number)}`, { createdAt: SERVER_TIME }),
-      server.create(`employees/${encodeURIComponent(number)}`, { print: "a".repeat(64), code: site.code, createdAt: SERVER_TIME }),
-    ]), number);
+  await phone.signIn("700", "clave-0700");
+  assert.equal((await site.owner.readAccount("700")).password, "clave-0700", "el propietario ve la contraseña vigente");
+
+  const vendor = await site.vendor("comedor");
+  const account = { password: "clave-0999", login: "a".repeat(64), key: "b".repeat(64), changedAt: SERVER_TIME };
+  for (const [who, name] of [[intruder, "público"], [vendor.direct, "proveedor"]]) {
+    await denied(who.commit([server.set("accounts/999", account)]), `${name}: alta`);
+    await denied(who.commit([server.set(`login/${"a".repeat(64)}`, { number: "999", key: "b".repeat(64) })]), `${name}: entrada`);
+    await denied(who.commit([server.remove("accounts/700")]), `${name}: baja`);
+    await denied(who.commit([server.remove(`login/${phone.me().login}`)]), `${name}: cerrar la entrada`);
   }
+  for (const number of ["0777", "7 77", "a77", "7", "7".repeat(13)]) await denied(site.owner.direct.commit([server.set(`accounts/${encodeURIComponent(number)}`, account)]), number);
+  await denied(site.owner.direct.commit([server.set("accounts/999", { ...account, password: "corta" })]), "contraseña corta");
 });
 
-test("lista de números: cuando está activa, un número inventado no entra", async () => {
-  await site.owner.saveRegistration({ code: site.code, rosterOn: true, roster: ["888", "889"] });
-  await assert.rejects(device().register("999", "482913", site.code), problem("code"));
-  await device().register("888", "482913", site.code);
-  await site.owner.saveRegistration({ code: site.code, rosterOn: false, roster: ["888", "889"] });
-  await device().register("999", "482913", site.code);
+test("VOC: el propietario sabe quién lo escribió; el proveedor no. De calificaciones y ánimos no lo sabe nadie", async () => {
+  const phone = await site.employee("710");
+  await phone.sendRating("comedor", good);
+  await phone.sendCheer("comedor", "¡Gracias!");
+  const item = await phone.sendVoc("comedor", voc);
+  const vendor = await site.vendor("comedor");
+  const sent = (await vendor.listVoc("comedor", "status", "new")).find(({ id: other }) => other === item);
+  assert.equal(await site.owner.readVocAuthor(sent), "710");
+  await denied(vendor.readVocAuthor(sent), "proveedor");
+  await denied(intruder.get(`receipts/${sent.receipt}`), "público");
+  const mine = (await server.list("receipts")).filter(({ data }) => data.number === "710" && !data.slot.endsWith("_voc"));
+  assert.equal(mine.length, 2);
+  for (const receipt of mine) await denied(site.owner.direct.get(`receipts/${receipt.id}`), receipt.data.slot);
 });
 
-test("otro teléfono: con número y NIP vuelve todo el historial; con NIP equivocado no", async () => {
-  const phone = await site.employee("2001", "739164");
+test("otro teléfono: con número y contraseña vuelve todo el historial; con otra contraseña no", async () => {
+  const phone = await site.employee("2001", "clave-7391");
   await phone.sendRating("comedor", good);
   await phone.sendVoc("comedor", voc);
   const other = device();
-  await assert.rejects(other.signIn("2001", "739165"), problem("nip"));
-  await assert.rejects(other.signIn("2002", "739164"), problem("nip"));
-  await other.signIn("2001", "739164");
+  await assert.rejects(other.signIn("2001", "clave-7392"), problem("login"));
+  await assert.rejects(other.signIn("2002", "clave-7391"), problem("login"));
+  await other.signIn("2001", "clave-7391");
   const sent = await other.mySent();
   assert.deepEqual(sent.map(({ kind, area, stars, text }) => [kind, area, stars, text]).sort(), [["rate", "comedor", 5, "Muy rico"], ["voc", "comedor", 0, "La sopa estaba fría"]]);
 });
 
 test("un solo envío al día por persona, también desde otro teléfono o en ventana privada", async () => {
-  const phone = await site.employee("2100", "739164");
+  const phone = await site.employee("2100", "clave-7391");
   await phone.sendRating("comedor", good);
   await assert.rejects(phone.sendRating("comedor", { ...good, stars: 1 }), problem("used"));
   const hidden = device();
-  await hidden.signIn("2100", "739164");
+  await hidden.signIn("2100", "clave-7391");
   await assert.rejects(hidden.sendRating("comedor", { ...good, stars: 1 }), problem("used"));
   await hidden.sendRating("transporte", { stars: 5, option: "entrada", aspect: "", comment: "" }); // otra área sí
   await hidden.sendVoc("comedor", voc);
@@ -104,6 +116,8 @@ test("directo: no se puede calificar de más, en otro día, sin recibo ni con el
   await denied(intruder.commit(await handmade(phone, "comedor", { day: tomorrow })), "mañana");
   await denied(intruder.commit(await handmade(phone, "comedor", { key: "b".repeat(64) })), "llave inventada");
   await denied(intruder.commit(await handmade(phone, "comedor", { key: other.me().key })), "llave de otra persona");
+  await denied(intruder.commit(await handmade(phone, "comedor", { number: "2201" })), "a nombre de otra persona");
+  await denied(intruder.commit(await handmade(phone, "comedor", { login: "c".repeat(64) })), "cuenta que no existe");
   await denied(intruder.commit(await handmade(phone, "cocina")), "área que no existe");
   await denied(intruder.commit((await handmade(phone, "comedor", { day: tomorrow })).slice(0, 1)), "apartar un recibo de mañana");
   await intruder.commit(await handmade(phone, "comedor")); // escrito a mano, pero correcto: la regla no depende de la página
@@ -123,17 +137,16 @@ test("directo: calificaciones con datos imposibles se rechazan", async () => {
   await phone.sendRating("comedor", good);
 });
 
-test("directo: nadie lee recibos, huellas, códigos ni listas de otras personas", async () => {
+test("directo: nadie lee recibos, contraseñas ni listas de otras personas", async () => {
   const phone = await site.employee("2400");
   await phone.sendRating("comedor", good);
   const vendor = await site.vendor("comedor");
   for (const [who, name] of [[intruder, "público"], [vendor.direct, "proveedor"], [site.owner.direct, "propietario"]]) {
-    for (const path of ["receipts", "employees", "personal"]) await denied(who.list(path), `${name}: ${path}`);
-    await denied(who.get("employees/2400"), `${name}: huella`);
+    for (const path of ["receipts", "personal", "login"]) await denied(who.list(path), `${name}: ${path}`);
   }
   for (const [who, name] of [[intruder, "público"], [vendor.direct, "proveedor"]]) {
-    for (const path of ["private/registration", "areas/transporte/ratings/abc", "otra/cosa"]) await denied(who.get(path), `${name}: ${path}`);
-    for (const path of ["registered", "access", "areas/transporte/ratings", "areas/transporte/voc", "areas/transporte/cheers", "areas/transporte/notices", "voc_tickets", "admins"]) await denied(who.list(path), `${name}: ${path}`);
+    for (const path of ["accounts/2400", "private/registration", "areas/transporte/ratings/abc", "otra/cosa"]) await denied(who.get(path), `${name}: ${path}`);
+    for (const path of ["accounts", "access", "areas/transporte/ratings", "areas/transporte/voc", "areas/transporte/cheers", "areas/transporte/notices", "voc_tickets", "admins"]) await denied(who.list(path), `${name}: ${path}`);
     await denied(who.count("areas/transporte/ratings", ["tags", "ARRAY_CONTAINS", "x"]), `${name}: cuentas de otra área`);
   }
   for (const path of ["areas/comedor/ratings", "areas/comedor/voc", "areas/comedor/cheers"]) await denied(intruder.list(path), path);
@@ -325,36 +338,71 @@ test("contraseña del propietario: se cambia con la actual y se puede reponer de
   await owner.signInAdmin("owner", OWNER_PASSWORD);
   await assert.rejects(owner.changeOwnerPassword("no-es-esta-1", "otra-clave-22"), problem("password"));
   await owner.changeOwnerPassword(OWNER_PASSWORD, "otra-clave-22");
-  await owner.readRegistration();
+  await owner.countAccounts();
   await assert.rejects(device().signInAdmin("owner", OWNER_PASSWORD), problem("password"));
   deploy("crear", OWNER_PASSWORD);
-  await denied(owner.readRegistration(), "la sesión anterior termina");
+  await denied(owner.countAccounts(), "la sesión anterior termina");
   await device().signInAdmin("owner", OWNER_PASSWORD);
   await site.owner.signInAdmin("owner", OWNER_PASSWORD);
-  assert.equal((await site.owner.readRegistration()).code, site.code);
+  assert.ok(await site.owner.countAccounts() > 0);
 });
 
-test("NIP olvidado: el propietario libera el número y el teléfono anterior deja de enviar", async () => {
-  const phone = await site.employee("2800", "739164");
-  await denied((await site.vendor("comedor")).resetNumber("2800"));
-  await site.owner.resetNumber("2800");
-  await assert.rejects(phone.sendRating("comedor", good), problem("stale"));
+test("contraseña nueva: el teléfono anterior deja de enviar; con la nueva sigue el historial y el límite diario", async () => {
+  const phone = await site.employee("2800", "clave-7391");
+  await phone.sendRating("comedor", good);
+  await denied((await site.vendor("comedor")).saveAccounts([{ number: "2800", password: "clave-5551" }]));
+  assert.deepEqual(await site.owner.saveAccounts([{ number: "2800", password: "clave-5551" }]), { created: 0, changed: 1, same: 0 });
+  await assert.rejects(phone.sendRating("transporte", { stars: 5, option: "entrada", aspect: "", comment: "" }), problem("stale"));
+  await assert.rejects(device().signIn("2800", "clave-7391"), problem("login"), "la contraseña anterior ya no sirve");
   const renewed = device();
-  await renewed.register("2800", "555123", site.code);
-  await renewed.sendRating("comedor", good);
-  assert.ok(await site.owner.countRegistered() > 5);
+  await renewed.signIn("2800", "clave-5551");
+  assert.equal((await renewed.mySent()).length, 1);
+  await assert.rejects(renewed.sendRating("comedor", good), problem("used"));
+  await renewed.sendRating("transporte", { stars: 5, option: "entrada", aspect: "", comment: "" });
+  assert.equal(await loginOf("2800", "clave-5551"), renewed.me().login);
+});
+
+test("baja: la persona deja de entrar y de enviar en el acto, y su VOC se conserva con su número", async () => {
+  const phone = await site.employee("2850");
+  const item = await phone.sendVoc("comedor", voc);
+  const { login } = phone.me();
+  await site.owner.removeAccount("2850");
+  await assert.rejects(phone.sendRating("comedor", good), problem("stale"));
+  await assert.rejects(device().signIn("2850", "clave-4829"), problem("login"));
+  assert.deepEqual([await site.owner.readAccount("2850"), (await server.get(`login/${login}`)).data], [null, null]);
+  const [kept] = (await site.owner.listVoc("comedor", "status", "new")).filter(({ id: other }) => other === item);
+  assert.equal(await site.owner.readVocAuthor(kept), "2850");
+  await site.owner.removeAccount("2850"); // repetirlo no falla
+});
+
+test("sesión: se comprueba una vez al día; si la cuenta ya no vale, el teléfono sale", async () => {
+  let days = 0;
+  let asked = 0;
+  await site.employee("2860");
+  const phone = device({ now: () => Date.now() + days * 86_400_000, fetch: (url, options) => { if (options.body.includes("/login/")) asked++; return fetch(url, options); } });
+  await phone.signIn("2860", "clave-4829");
+  asked = 0;
+  assert.deepEqual([await phone.checkMe(), await phone.checkMe(), asked], [true, true, 0]);
+  days = 1;
+  assert.deepEqual([await phone.checkMe(), await phone.checkMe(), asked], [true, true, 1], "al día siguiente pregunta una sola vez y no pide la contraseña");
+  await site.owner.removeAccount("2860");
+  days = 2;
+  assert.equal(await phone.checkMe(), false);
+  assert.equal(phone.me(), null);
 });
 
 test("reloj del teléfono equivocado: se usa la fecha del servidor", async () => {
   for (const [number, gap] of [["2900", 26 * 3600e3], ["2901", -26 * 3600e3]]) {
+    await site.employee(number);
     const phone = device({ now: () => Date.now() + gap });
     await phone.openPortal();
-    await phone.register(number, "482913", site.code);
+    await phone.signIn(number, "clave-4829");
     await phone.sendRating("comedor", good);
     assert.equal((await phone.mySent())[0].slot.slice(0, 10), dayOf(Date.now()));
   }
   const late = device({ now: () => Date.now() + 26 * 3600e3 }); // abrió la página ayer y no ha vuelto a cargar
-  await late.register("2902", "482913", site.code);
+  await site.employee("2902");
+  await late.signIn("2902", "clave-4829");
   await late.sendRating("comedor", good);
 });
 
@@ -365,9 +413,9 @@ test("red cortada justo al enviar: no se pierde ni se duplica", async () => {
     if (cut && String(url).includes(":commit")) { cut = false; throw new TypeError("network"); } // se guardó, pero la respuesta no llegó
     return response;
   } });
+  await site.employee("2950");
   await phone.openPortal();
-  cut = true;
-  await phone.register("2950", "482913", site.code);
+  await phone.signIn("2950", "clave-4829");
   cut = true;
   const item = await phone.sendVoc("comedor", voc);
   assert.equal((await phone.readVoc("comedor", item)).text, voc.text);
@@ -381,11 +429,11 @@ test("semana y mes: el servidor y la página calculan lo mismo", async () => {
 });
 
 test("prueba real del instalador: pasa, no deja rastro y avisa si algo está mal", async () => {
-  const before = await Promise.all(["receipts", "registered", "employees", "personal", "areas/general/ratings"].map((path) => server.count(path)));
+  const before = await Promise.all(["receipts", "accounts", "login", "areas/general/ratings"].map((path) => server.count(path)));
   const good = check(OWNER_PASSWORD);
   assert.equal(good.status, 0, good.text);
   assert.equal(good.text.match(/✔/g).length, 9, good.text);
-  assert.deepEqual(await Promise.all(["receipts", "registered", "employees", "personal", "areas/general/ratings"].map((path) => server.count(path))), before);
+  assert.deepEqual(await Promise.all(["receipts", "accounts", "login", "areas/general/ratings"].map((path) => server.count(path))), before);
   const bad = check("no-es-la-clave");
   assert.equal(bad.status, 1);
   assert.match(bad.text, /✖.*1차 관리자/);

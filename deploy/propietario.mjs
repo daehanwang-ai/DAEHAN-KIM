@@ -1,10 +1,10 @@
 // Contraseña del propietario (1차 관리자) y datos iniciales de la web. Lo ejecuta deploy/desplegar.sh en Cloud Shell.
-//   node deploy/propietario.mjs estado   → {"owner":true,"code":"K7P4X2"}
+//   node deploy/propietario.mjs estado   → {"owner":true}
 //   node deploy/propietario.mjs crear    → lee la contraseña por la entrada estándar
 // Variables: TOKEN (gcloud), PROJECT, DATABASE. AUTH_URL y FIRESTORE_URL solo para pruebas con los emuladores.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { newId, OWNER, passwordProblem, randomText } from "../web/js/logic.js";
+import { newId, OWNER, passwordProblem } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
 
 const { TOKEN, PROJECT, DATABASE, AUTH_URL = "https://identitytoolkit.googleapis.com", FIRESTORE_URL = "https://firestore.googleapis.com" } = process.env;
@@ -12,7 +12,6 @@ const headers = { "X-Goog-User-Project": PROJECT };
 const db = createRest({ host: FIRESTORE_URL, root: `projects/${PROJECT}/databases/${DATABASE}/documents`, fetch, getToken: () => TOKEN, headers });
 
 const owner = (await db.get(`access/${OWNER}`)).data;
-const registration = (await db.get("private/registration")).data;
 
 if (process.argv[2] === "crear") {
   const password = readFileSync(0, "utf8").replace(/\r?\n$/, "");
@@ -29,9 +28,8 @@ if (process.argv[2] === "crear") {
   const portal = (await db.get("public/portal")).data;
   await db.commit([
     db.set(`access/${OWNER}`, { account, uid: created.localId, changedAt: SERVER_TIME }),
-    ...(registration ? [] : [db.create("private/registration", { code: randomText(randomBytes(6)), rosterOn: false, roster: [] })]),
     ...(portal ? [] : [db.create("public/portal", { settings: { areas: {} } })]),
   ]);
 } else {
-  console.log(JSON.stringify({ owner: Boolean(owner), code: registration?.code ?? null }));
+  console.log(JSON.stringify({ owner: Boolean(owner) }));
 }

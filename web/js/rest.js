@@ -107,6 +107,11 @@ export function createRest({ host, root, apiKey, fetch, getToken = () => null, h
       const readAt = Date.parse(result.readTime);
       return result.found ? { ...decodeDocument(result.found), readAt } : { data: null, readAt };
     },
+    /** Varios documentos en una sola petición: Map de ruta a datos; no trae los que no existen. */
+    async getMany(paths) {
+      const results = await read("", "batchGet", { documents: paths.map(nameOf) });
+      return new Map(results.filter(({ found }) => found).map(({ found }) => [found.name.slice(root.length + 1), decodeDocument(found).data]));
+    },
     /** Una condición como máximo: así nunca hace falta crear índices en Firebase. Sin orden, sale por identificador. */
     async list(path, options = {}) {
       const [parent, collection] = split(path);

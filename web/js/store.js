@@ -3,7 +3,7 @@ import { useEffect, useState } from "../vendor/preact-htm.js";
 import { api } from "./api.js";
 import { AREA_IDS, AREAS, cleanPortal, dayOf } from "./logic.js";
 
-const state = { areas: null, error: null, today: null, sent: [], news: 0 };
+const state = { areas: null, error: null, today: null, sent: [], news: 0, ended: false }; // ended: la cuenta dejó de valer en este teléfono
 const listeners = new Set();
 let version = 0; // sube con cada cambio
 let loadedAt = 0;
@@ -61,15 +61,22 @@ export function watchVoc(id, area, voc) {
 export async function loadMine() {
   if (!api.me()) return change({ sent: [], news: 0 });
   try {
+    if (!(await api.checkMe())) return leave(true);
     change({ sent: await api.mySentToday() });
     const open = Object.entries(readSeen()).filter(([, item]) => item.open).slice(-3);
     const vocs = await Promise.all(open.map(async ([id, item]) => ({ item, voc: await api.readVoc(item.area, id) })));
     change({ news: vocs.filter(({ item, voc }) => (voc?.updatedAt ?? 0) > item.at).length });
   } catch { /* sin red: se intentará al volver */ }
+  return undefined;
 }
-export function leave() {
+export function entered() {
+  change({ ended: false });
+  return loadMine();
+}
+/** Cierra la sesión de este teléfono. [ended]: no la cerró la persona, su cuenta cambió o se eliminó. */
+export function leave(ended = false) {
   api.signOut();
   writeSeen({});
-  change({ sent: [], news: 0 });
+  change({ sent: [], news: 0, ended });
 }
 export const sentToday = (kind, areaId) => state.sent.find((item) => item.kind === kind && (kind === "voc" || item.area === areaId));

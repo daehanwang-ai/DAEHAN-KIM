@@ -74,11 +74,26 @@ test("número de empleado: distintas formas de escribirlo son la misma persona",
   assert.deepEqual(["00123", " 0123 ", "123", "1-23"].map(logic.cleanNumber), ["123", "123", "123", "123"]);
   assert.equal(logic.cleanNumber("ab-0012"), "AB0012");
   assert.deepEqual(["123", "AB0012", "0", "1", "1234567890123"].map(logic.isNumber), [true, true, false, false, false]);
-  assert.deepEqual(logic.readRoster("00123, 123\n456;789 456\tx"), ["123", "456", "789"]);
 });
 
-test("NIP y contraseñas fáciles se rechazan", () => {
-  assert.deepEqual(["000000", "123456", "654321", "567890", "482913", "112233"].map(logic.isEasyNip), [true, true, true, true, false, false]);
+test("contraseña de empleado: ni corta, ni obvia, ni igual al número", () => {
+  const cases = { "": /Falta/, 12345: /al menos 6/, "con espacio": /espacios/, 123456: /adivinar/, 987654: /adivinar/, 777777: /adivinar/, "0070451": /número de empleado/, ["x".repeat(41)]: /máximo/ };
+  for (const [password, message] of Object.entries(cases)) assert.match(logic.employeePasswordProblem(password, "70451"), message, password);
+  for (const password of ["semex-70", "482913", "a1b2c3"]) assert.equal(logic.employeePasswordProblem(password, "70451"), null);
+  assert.match(logic.randomDigits(new Uint8Array([0, 10, 255, 9, 100, 7, 33, 41])), /^1\d{7}$/);
+});
+
+test("lista de Excel: encabezado, separadores, renglones malos y contraseñas repetidas", () => {
+  const { rows, wrong, shared } = logic.readAccounts("Número\tContraseña\r\n00451\tclave-1a\r\n\r\n452;clave-2b\n453, clave-1a\n454 clave-4d\n455\n456\t123\n0451\tclave-9z\n\u00f1\tclave-0k");
+  assert.deepEqual(rows, [{ number: "451", password: "clave-1a" }, { number: "452", password: "clave-2b" }, { number: "453", password: "clave-1a" }, { number: "454", password: "clave-4d" }]);
+  assert.deepEqual(wrong.map(({ line, text }) => [line, text]), [[7, "455"], [8, "456"], [9, "0451"], [10, "\u00f1"]]);
+  assert.match(wrong[0].problem, /Falta/);
+  assert.match(wrong[2].problem, /repetido/);
+  assert.equal(shared, 2);
+  assert.deepEqual(logic.readAccounts("451\tclave-1a").rows.length, 1, "sin encabezado no se pierde el primero");
+});
+
+test("contraseñas de panel fáciles se rechazan", () => {
   assert.deepEqual(["corta", "con espacio 1", "11111111", "password1", "K7P4-29XM"].map((password) => logic.passwordProblem(password) === null), [false, false, false, false, true]);
   assert.match(logic.randomText(new Uint8Array(200).map((_, i) => i)), /^[2-9A-HJKMNP-Z]{200}$/);
 });
