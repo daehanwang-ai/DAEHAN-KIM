@@ -350,6 +350,7 @@ thead th { font-size: var(--text-s); color: var(--ink-2); }
 .bars dt { display: flex; align-items: center; min-width: 34px; font-weight: 500; }
 .bars dt.long { min-width: 8.5em; }
 .bars dt .icon { width: 17px; height: 17px; color: var(--star); }
+.headcount + .headcount { margin-top: 20px; }
 .tally dt .icon { width: 18px; height: 18px; margin-left: 4px; color: var(--ok); }
 .bars dd { display: grid; grid-template-columns: minmax(0, 1fr) 6.2em; align-items: center; gap: 10px; }
 @media (max-width: 480px) { .bars > div:has(.long) { grid-template-columns: minmax(0, 1fr); gap: 0; } }

@@ -112,7 +112,7 @@ function Headcount({ area, day, dishes }) {
     <${Await} of=${votes}>${(rows) => meals.map(([meal, name], i) => {
       const asked = mealOptions(dishes.filter((dish) => dish.meal === meal)).map(([id]) => id);
       const coming = Object.entries(rows[i]).reduce((sum, [id, count]) => sum + (id === "no" ? 0 : count), 0);
-      return html`<div key=${meal}><p><strong>${name}: ${coming} ${coming === 1 ? "persona" : "personas"}</strong></p><${Tally} options=${every.filter(([id]) => asked.includes(id) || rows[i][id] > 0)} counts=${rows[i]} /></div>`;
+      return html`<div key=${meal} class="headcount"><p><strong>${name}: ${coming} ${coming === 1 ? "persona" : "personas"}</strong></p><${Tally} options=${every.filter(([id]) => asked.includes(id) || rows[i][id] > 0)} counts=${rows[i]} /></div>`;
     })}<//>
     <p class="hint">Solo cuenta a quienes avisaron en la página. Compáralo unos días con lo que se sirve antes de ajustar porciones.</p></div>`;
 }
