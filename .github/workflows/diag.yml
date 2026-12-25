@@ -1,0 +1,14 @@
+name: Diagnostico
+on: { push: { branches: [semex-web-diag] } }
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: '25' }
+      - uses: actions/setup-node@v5
+        with: { node-version: '24', cache: npm, cache-dependency-path: tests/package-lock.json }
+      - run: npm ci --no-audit --no-fund >/dev/null 2>&1
+        working-directory: tests
+      - run: tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-semex "bash .github/diag.sh"
