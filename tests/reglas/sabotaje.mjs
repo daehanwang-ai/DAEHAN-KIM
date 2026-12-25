@@ -1,0 +1,47 @@
+// ¿Las pruebas de seguridad sirven? Quita una protección a la vez y comprueba que alguna prueba falla. Ejecutar: npm run sabotaje
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+
+const file = new URL("../../firestore.rules", import.meta.url);
+const original = fs.readFileSync(file, "utf8");
+const SABOTAGE = [
+  ["un envío sin recibo", "return isHex(d.receipt) && receipt(d.receipt).slot == slot && receipt(d.receipt).item == id;", "return true;"],
+  ["un recibo que sirve para otro envío", " && receipt(d.receipt).item == id;", ";"],
+  ["un recibo que sirve para otra área", "receipt(d.receipt).slot == slot && ", ""],
+  ["recibos de otro día", "&& d.slot[0:10] == today()", ""],
+  ["recibos con una llave inventada", "&& sha(d.key) == get(/databases/$(database)/documents/employees/$(d.number)).data.print;", ";"],
+  ["etiquetas del tablero infladas", /&& d\.tags == tagsOf.*;/, ";"],
+  ["malas calificaciones sin motivo", "&& (d.stars > 2 || d.aspect != '')", ""],
+  ["proveedores que borran calificaciones", "allow delete: if isOwner();", "allow delete: if manages(area);"],
+  ["proveedores que entran a otra área", "(isOwner() || holds(area))", "request.auth != null"],
+  ["contraseñas anteriores que siguen sirviendo", "&& get(/databases/$(database)/documents/access/$(id)).data.uid == request.auth.uid;", ";"],
+  ["proveedores que cambian el texto de un VOC", "hasOnly(['status', 'reply', 'repliedAt', 'updatedAt'])", "hasOnly(['status', 'reply', 'repliedAt', 'updatedAt', 'text'])"],
+  ["mejorar la hora de la primera respuesta", /&& d\.repliedAt == \(.*\);/, ";"],
+  ["fotos agregadas al VOC de otra persona", "return !exists(voc) && getAfter(voc).data.photo == true", "return true"],
+  ["proveedores que cambian la página de otra área", "&& d.diff(resource.data).affectedKeys().hasOnly([d.last, 'last'])", ""],
+  ["archivos en otra área", "allow create: if manages(request.resource.data.area) && isNewId(id)", "allow create: if request.auth != null && isNewId(id)"],
+  ["registro sin el código del QR", "&& d.code == registration().code", ""],
+  ["números fuera de la lista", "&& (registration().rosterOn == false || number in registration().roster)", ""],
+  ["el mismo número escrito de dos formas", "number.matches('^[A-Z1-9][A-Z0-9]{1,11}$')", "true"],
+  ["huellas a la vista", "match /employees/{number} {", "match /employees/{number} {\n      allow get: if true;"],
+  ["proveedores que se hacen propietarios", "allow create, update: if isOwner() && isArea(id) && isAccess", "allow create, update: if request.auth != null && isAccess"],
+];
+
+const run = () => spawnSync("npm", ["run", "reglas"], { cwd: new URL("..", import.meta.url), encoding: "utf8" });
+let missed = 0;
+try {
+  if (run().status !== 0) throw new Error("Las pruebas ya fallaban sin sabotaje");
+  for (const [name, part, change] of SABOTAGE) {
+    const broken = original.replace(part, change);
+    if (broken === original) throw new Error(`No se encontró en las reglas: ${name}`);
+    fs.writeFileSync(file, broken);
+    const { status, stdout } = run();
+    const caught = status !== 0 && /✖/.test(stdout) && !/Error compiling rules/.test(stdout);
+    if (!caught) missed++;
+    console.log(`${caught ? "✔ detectado" : "✖ NO DETECTADO"}: ${name}`);
+  }
+} finally {
+  fs.writeFileSync(file, original);
+}
+console.log(`${SABOTAGE.length - missed} de ${SABOTAGE.length} protecciones vigiladas por las pruebas`);
+process.exit(missed ? 1 : 0);

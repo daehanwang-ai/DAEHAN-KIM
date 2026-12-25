@@ -72,6 +72,13 @@ async function checkAccessibility(page, name) {
   assert.deepEqual(violations.map(({ id, nodes }) => `${name}: ${id} ${nodes[0].target}`), []);
 }
 
+/** Imagen de la pantalla dentro del registro, para revisar a ojo navegadores que no están en esta máquina. */
+async function capture(page, name) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const image = (await page.screenshot({ type: "jpeg", quality: 45, scale: "css" })).toString("base64");
+  for (let i = 0; i < image.length; i += 4000) console.log(`CAPTURA ${ENGINE} ${name} ${image.slice(i, i + 4000)}`);
+}
+
 /** Si un paso falla, deja en el registro lo que se veía en cada pantalla. */
 async function describePages() {
   for (const page of browser.contexts().flatMap((context) => context.pages())) {
@@ -459,6 +466,7 @@ for (let round = 1; round <= ROUNDS; round++) {
         await page.locator(".loading").first().waitFor({ state: "detached" });
         for (const width of [320, 360, 390, 768, 1280]) { await page.setViewportSize({ width, height: 800 }); await checkLayout(page, `${address} a ${width}px`); }
         await checkAccessibility(page, address);
+        if (process.env.CAPTURAS && round === 1) await capture(page, address);
       }
       await go(employee, "#/a/transporte");
       await press(employee, /Mandar ánimo/);

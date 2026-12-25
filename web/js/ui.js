@@ -1,5 +1,6 @@
 // Piezas de interfaz que comparten todas las pantallas.
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { api } from "./api.js";
 import { ICONS } from "./icons.js";
 import { messageOf, STAR_WORDS, STATUS } from "./logic.js";
 
@@ -69,6 +70,7 @@ export function useBlobUrl(load, deps) {
 }
 
 export function saveFile(blob, name) {
+  if (api.saveFile) return api.saveFile(blob, name); // la demostración vive en un marco que no permite descargas directas
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
   link.download = name;
@@ -76,6 +78,7 @@ export function saveFile(blob, name) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  return undefined;
 }
 
 // ---------------------------------------------------------------- Avisos breves

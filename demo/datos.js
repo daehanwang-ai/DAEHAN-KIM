@@ -40,7 +40,7 @@ const ROUTES = [
   ["Ruta 4 Corregidora", [["05:35", "El Pueblito"], ["05:50", "Candiles"], ["06:10", "Constituyentes"], ["07:10", "Planta, acceso 2"]]],
 ];
 
-export function fillDemo(firebase, { config, now, menu, menuSize, routePdf, routePage, routeSize }) {
+export function fillDemo(firebase, { config, now, menu, menuSize, routePage, routeSize }) {
   const db = createRest({ host: "https://firestore.googleapis.com", root: `projects/${config.projectId}/databases/${config.databaseId}/documents`, apiKey: "demo", fetch: null });
   const random = dice(20261224);
   const bytes = (size) => Uint8Array.from({ length: size }, () => Math.floor(random() * 256));
@@ -97,7 +97,6 @@ export function fillDemo(firebase, { config, now, menu, menuSize, routePdf, rout
 
   put("files/menu", { area: "comedor", type: "image/jpeg", data: menu, createdAt: SERVER_TIME });
   put("files/ruta", { area: "transporte", type: "image/jpeg", data: routePage, createdAt: SERVER_TIME });
-  put("files/rutapdf", { area: "transporte", type: "application/pdf", data: routePdf, createdAt: SERVER_TIME });
   const monday = mondayOf(today);
   const post = { text: "", urgent: false, shift: "", stops: [], pages: [], pdf: null, from: today, to: addDays(today, 7) };
   put("public/portal", {
@@ -105,7 +104,7 @@ export function fillDemo(firebase, { config, now, menu, menuSize, routePdf, rout
     comedor: { wall, posts: [{ ...post, id: "menu", kind: "menu", title: "Menú de la semana", from: monday, to: addDays(monday, 6), pages: [{ id: "menu", ...menuSize }], at: now }] },
     transporte: { wall: [], posts: [
       { ...post, id: "retraso", kind: "notice", title: "Ruta 3: hoy sale 15 minutos más tarde", text: "Hay obras en Boulevard Universitario. Mañana vuelve a su horario normal.", urgent: true, to: today, at: now },
-      ...ROUTES.map(([title, stops], i) => ({ ...post, id: `ruta${i}`, kind: "route", title, shift: "Turno 1", stops: stops.map(([time, name]) => ({ time, name })), to: addDays(today, 300), at: now - i, ...(i === 0 && { pages: [{ id: "ruta", ...routeSize }], pdf: { name: "ruta-1-centro.pdf", ids: ["rutapdf"] } }) })),
+      ...ROUTES.map(([title, stops], i) => ({ ...post, id: `ruta${i}`, kind: "route", title, shift: "Turno 1", stops: stops.map(([time, name]) => ({ time, name })), to: addDays(today, 300), at: now - i, ...(i === 0 && { pages: [{ id: "ruta", ...routeSize }] }) })),
     ] },
     uniformes: { wall: [], posts: [{ ...post, id: "entrega", kind: "notice", title: "Entrega de uniformes de invierno", text: "Del lunes al viernes de 12:00 a 15:00 en el almacén de uniformes. Lleva tu gafete.", to: addDays(today, 14), at: now - 5 }] },
   });

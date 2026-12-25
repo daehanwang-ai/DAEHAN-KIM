@@ -8,9 +8,17 @@ const common = { bundle: true, minify: true, write: false, target: "es2022", loa
 const [script] = (await build({ ...common, entryPoints: [here("main.js")], format: "esm", legalComments: "none" })).outputFiles;
 const [style] = (await build({ ...common, entryPoints: [here("../web/css/app.css")] })).outputFiles;
 
+const bar = `
+#barra { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; padding: 8px 16px; background: #10192E; color: #fff; font-size: 13px; line-height: 1.4; text-align: center; }
+#barra button { min-height: 32px; padding: 2px 12px; border-radius: 10px; background: #fff; color: #10192E; font-weight: 500; }
+@media print { #barra { display: none; } }`;
+
 writeFileSync(process.argv[2], `<!DOCTYPE html>
-<html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SEMEX, demostración</title><style>${style.text}</style></head>
-<body><div id="app"><p class="center">Abriendo SEMEX</p></div>
+<html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEMEX 웹 체험판</title>
+<meta name="claude:search" content="Trial of a plant services web app with sample data. Employees rate the cafeteria, buses and other services with stars once a day, send suggestions and cheers, and see menus and bus routes. The Admin button opens password panels with weekly and monthly dashboards, replies, publishing, vendor passwords and QR posters.">
+<style>${style.text}${bar}</style></head>
+<body><div id="barra" lang="ko"><span>체험판(예시 데이터). Admin 비밀번호: <strong data-claves></strong></span><span data-dia></span><button type="button" data-accion="dia">다음 날로 넘기기</button><button type="button" data-accion="borrar">처음부터</button></div>
+<div id="app"><p class="center">Abriendo SEMEX</p></div>
 <script type="module">${script.text.replaceAll("img/logo.webp", logo)}</script></body></html>
 `);

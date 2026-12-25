@@ -43,7 +43,6 @@ function Gate({ first, notice, onEnter }) {
       ${notice ? html`<p class="problem" role="alert"><${Icon} name="warning" /><span>${notice}</span></p>` : html`<p>Elige tu área y escribe la contraseña que te dio Servicios Generales.</p>`}
       <ul class="doors">${areas.map((area) => html`<li key=${area.id}><button type="button" class="door" onClick=${() => setChosen(area.id)}><${Sign} area=${area} size="small" /><strong>${area.name}</strong><${Icon} name="lock" /></button></li>`)}</ul>
       <button type="button" class="door owner-door" onClick=${() => setChosen(OWNER)}><${Icon} name="key" /><strong>Propietario</strong><small>Contraseñas, avisos y comparativo</small></button>
-      ${api.demoNote && html`<p class="note"><${Icon} name="key" /><span>${api.demoNote}</span></p>`}
       ${chosen && html`<${PasswordDialog} key=${chosen} id=${chosen} onEnter=${() => onEnter(chosen)} onClose=${() => setChosen(null)} />`}
     </div></main>`;
 }
