@@ -50,19 +50,19 @@ test("identificadores: 25 caracteres, lo nuevo sale primero", () => {
 });
 
 test("etiquetas de una calificación", () => {
-  const tags = logic.ratingTags({ day: "2027-01-01", stars: 2, service: "cena", aspect: "sabor", comment: "Frío" });
+  const tags = logic.ratingTags({ day: "2027-01-01", stars: 2, option: "cena", aspect: "sabor", comment: "Frío" });
   assert.equal(tags.length, 12);
   assert.deepEqual(tags.slice(0, 4), ["d2027-01-01|2", "d2027-01-01|cena|2", "d2027-01-01|bad|sabor", "d2027-01-01|comment|bad"]);
   assert.ok(tags.includes("s2026-12-28|2") && tags.includes("m2027-01|2"));
 });
 
 test("una mala calificación necesita motivo", () => {
-  const rating = { stars: 2, service: "comida", aspect: "", comment: "" };
+  const rating = { stars: 2, option: "comida", aspect: "", comment: "" };
   assert.match(logic.ratingProblem("comedor", rating), /qué falló/);
   assert.equal(logic.ratingProblem("comedor", { ...rating, aspect: "sabor" }), null);
   assert.equal(logic.ratingProblem("comedor", { ...rating, stars: 3 }), null);
-  assert.match(logic.ratingProblem("comedor", { ...rating, stars: 4, service: "" }), /servicio/);
-  assert.equal(logic.ratingProblem("general", { ...rating, stars: 4, service: "" }), null);
+  assert.match(logic.ratingProblem("comedor", { ...rating, stars: 4, option: "" }), /servicio/);
+  assert.equal(logic.ratingProblem("general", { ...rating, stars: 4, option: "" }), null);
   assert.ok(logic.ratingProblem("comedor", { ...rating, stars: 0 }));
 });
 
@@ -125,9 +125,9 @@ test("archivo para Excel: acentos, comillas y textos que parecen fórmulas", () 
 
 test("servicio propuesto según la hora", () => {
   const hour = (h) => at(`2026-12-24T${String(h).padStart(2, "0")}:30:00-06:00`);
-  assert.deepEqual([6, 13, 21, 2].map((h) => logic.likelyService("comedor", hour(h))), ["desayuno", "comida", "cena", "cena"]);
-  assert.deepEqual([7, 18].map((h) => logic.likelyService("transporte", hour(h))), ["entrada", "salida"]);
-  assert.equal(logic.likelyService("general", hour(7)), "");
+  assert.deepEqual([6, 13, 21, 2].map((h) => logic.likelyOption("comedor", hour(h))), ["desayuno", "comida", "cena", "cena"]);
+  assert.deepEqual([7, 18].map((h) => logic.likelyOption("transporte", hour(h))), ["entrada", "salida"]);
+  assert.equal(logic.likelyOption("general", hour(7)), "");
 });
 
 test("lo guardado en la base de datos vuelve igual", () => {

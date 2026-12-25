@@ -18,7 +18,7 @@ for (let round = 1; round <= ROUNDS; round++) {
     await Promise.all(phones.map((phone, i) => {
       const stars = 1 + ((i * 7 + round) % 5);
       expected[stars - 1]++;
-      return phone.sendRating("comedor", { stars, service: "comida", aspect: "sabor", comment: i % 3 ? "" : `Comentario ${i}` });
+      return phone.sendRating("comedor", { stars, option: "comida", aspect: "sabor", comment: i % 3 ? "" : `Comentario ${i}` });
     }));
     const vendor = await site.vendor("comedor");
     const today = dayOf(Date.now());
@@ -43,7 +43,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
       for (const { reason } of results.filter(({ status }) => status === "rejected")) assert.equal(reason.code, "used");
     };
-    await attack((phone) => phone.sendRating("comedor", { stars: 1, service: "comida", aspect: "sabor", comment: "" }));
+    await attack((phone) => phone.sendRating("comedor", { stars: 1, option: "comida", aspect: "sabor", comment: "" }));
     await attack((phone, i) => phone.sendVoc(AREA_IDS[i % AREA_IDS.length], { topic: "otro", place: "", text: `Insisto ${i}`, contact: "", photo: null }));
     await attack((phone, i) => phone.sendCheer("comedor", `Ánimo ${i}`));
     const vocs = await Promise.all(AREA_IDS.map((area) => server.list(`areas/${area}/voc`)));

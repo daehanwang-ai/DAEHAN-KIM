@@ -11,7 +11,7 @@ const problem = (code) => (error) => error.code === code;
 const bytes = (size) => crypto.getRandomValues(new Uint8Array(Math.min(size, 65536))).length === size ? new Uint8Array(size) : new Uint8Array(size);
 const id = () => newId(Date.now(), crypto.getRandomValues(new Uint8Array(16)));
 const sha = async (text) => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
-const good = { stars: 5, service: "comida", aspect: "sabor", comment: "Muy rico" };
+const good = { stars: 5, option: "comida", aspect: "sabor", comment: "Muy rico" };
 const voc = { topic: "sabor", place: "Barra 2", text: "La sopa estaba fría", contact: "", photo: null };
 const post = { kind: "notice", title: "Aviso", text: "Texto", from: "2026-01-01", to: "2099-12-31", urgent: false, shift: "", stops: [] };
 
@@ -81,7 +81,7 @@ test("un solo envío al día por persona, también desde otro teléfono o en ven
   const hidden = device();
   await hidden.signIn("2100", "739164");
   await assert.rejects(hidden.sendRating("comedor", { ...good, stars: 1 }), problem("used"));
-  await hidden.sendRating("transporte", { ...good, service: "entrada", aspect: "" }); // otra área sí
+  await hidden.sendRating("transporte", { ...good, option: "entrada", aspect: "" }); // otra área sí
   await hidden.sendVoc("comedor", voc);
   await assert.rejects(phone.sendVoc("transporte", { ...voc, topic: "retraso" }), problem("used"), "el VOC es uno al día en total");
   await phone.sendCheer("comedor", "¡Gracias!");
@@ -113,7 +113,7 @@ test("directo: calificaciones con datos imposibles se rechazan", async () => {
   const today = dayOf(Date.now());
   const cases = {
     "cero estrellas": { data: { stars: 0 } }, "seis estrellas": { data: { stars: 6 } }, "estrellas con decimales": { data: { stars: 4.5 } }, "estrellas como texto": { data: { stars: "5" } },
-    "mala sin motivo": { data: { stars: 1, aspect: "" } }, "comentario enorme": { data: { comment: "x".repeat(301) } }, "servicio extraño": { data: { service: "Comida 1" } },
+    "mala sin motivo": { data: { stars: 1, aspect: "" } }, "comentario enorme": { data: { comment: "x".repeat(301) } }, "servicio extraño": { data: { option: "Comida 1" } },
     "campo de más": { data: { number: "2300" } }, "etiquetas infladas": { tags: [...ratingTags({ day: today, ...good }), `m${monthOf(today)}|5`] },
     "etiquetas de otro mes": { tags: ratingTags({ day: "2026-01-05", ...good }) }, "sin etiquetas": { tags: [] },
   };

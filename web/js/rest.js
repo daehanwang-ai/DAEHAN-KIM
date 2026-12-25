@@ -73,7 +73,9 @@ export function createRest({ host, root, apiKey, fetch, getToken = () => null, h
     const { ok, status, body: result } = await requestJson(fetch, url, { method: "POST", headers, body: JSON.stringify(body) });
     if (ok) return result;
     const error = (Array.isArray(result) ? result[0] : result)?.error ?? {};
-    throw new Problem(CODES[error.status] ?? (status >= 500 ? "offline" : "server"));
+    const problem = new Problem(CODES[error.status] ?? (status >= 500 ? "offline" : "server"));
+    problem.detail = `${method} ${status} ${error.status ?? ""}: ${error.message ?? "sin detalle"}`; // para la consola y las pruebas
+    throw problem;
   }
   /** Leer se puede repetir sin riesgo: dos intentos más si la red falla. */
   async function read(path, method, body) {

@@ -15,63 +15,63 @@ export const AREAS = {
   comedor: {
     name: "Comedor", hint: "Menú, sabor y servicio", color: "#C2410C", icon: "food", kinds: [MENU, NOTICE],
     question: "¿Cómo estuvo tu comida hoy?", place: "Comedor o barra",
-    services: [["desayuno", "Desayuno"], ["comida", "Comida"], ["cena", "Cena"]],
+    options: [["desayuno", "Desayuno"], ["comida", "Comida"], ["cena", "Cena"]],
     aspects: [["sabor", "Sabor"], ["temperatura", "Temperatura"], ["variedad", "Variedad"], ["cantidad", "Cantidad"], ["limpieza", "Limpieza"], ["atencion", "Atención"], ["espera", "Tiempo de espera"]],
     topics: [["sabor", "Sabor o cocción"], ["higiene", "Higiene"], ["atencion", "Atención"], ["cantidad", "Cantidad"], ["menu", "Sugerencia de menú"], ["instalaciones", "Instalaciones"], OTHER],
   },
   transporte: {
     name: "Transporte", hint: "Rutas, paradas y horarios", color: "#0F766E", icon: "bus", kinds: [ROUTE, NOTICE],
     question: "¿Cómo estuvo tu viaje hoy?", place: "Ruta o parada",
-    services: [["entrada", "Ida al trabajo"], ["salida", "Regreso a casa"]],
+    options: [["entrada", "Ida al trabajo"], ["salida", "Regreso a casa"]],
     aspects: [["puntualidad", "Puntualidad"], ["operador", "Trato del operador"], ["manejo", "Forma de manejar"], ["comodidad", "Asientos y clima"], ["limpieza", "Limpieza"], ["cupo", "Cupo"]],
     topics: [["retraso", "Retraso"], ["ruta", "Ruta u horario"], ["manejo", "Forma de manejar"], ["unidad", "Estado del camión"], ["perdido", "Objeto perdido"], OTHER],
   },
   limpieza: {
     name: "Limpieza y baños", hint: "Baños, pasillos y áreas comunes", color: "#2F7D32", icon: "clean", kinds: [NOTICE, DOCUMENT],
     question: "¿Qué tan limpio estuvo hoy?", place: "Baño o zona",
-    services: [["banos", "Baños"], ["comunes", "Áreas comunes"]],
+    options: [["banos", "Baños"], ["comunes", "Áreas comunes"]],
     aspects: [["limpieza", "Limpieza"], ["insumos", "Papel y jabón"], ["olor", "Olor"], ["frecuencia", "Frecuencia"]],
     topics: [["bano", "Baño sucio"], ["insumos", "Falta papel o jabón"], ["basura", "Basura"], ["olor", "Mal olor"], ["plagas", "Plagas"], OTHER],
   },
   mantenimiento: {
     name: "Mantenimiento", hint: "Luz, agua, clima y reparaciones", color: "#92580C", icon: "tools", kinds: [NOTICE, DOCUMENT],
     question: "¿Cómo te atendió mantenimiento?", place: "Lugar exacto",
-    services: [],
+    options: [],
     aspects: [["rapidez", "Rapidez"], ["calidad", "Calidad del trabajo"], ["trato", "Trato"]],
     topics: [["luz", "Luz o electricidad"], ["agua", "Agua o fugas"], ["clima", "Clima"], ["mobiliario", "Puertas y muebles"], ["riesgo", "Riesgo de accidente"], OTHER],
   },
   dormitorio: {
     name: "Dormitorio", hint: "Habitaciones y convivencia", color: "#4F46E5", icon: "bed", kinds: [NOTICE, DOCUMENT],
     question: "¿Cómo estuvo tu estancia hoy?", place: "Edificio y habitación",
-    services: [],
+    options: [],
     aspects: [["limpieza", "Limpieza"], ["ruido", "Ruido"], ["agua", "Agua y clima"], ["seguridad", "Seguridad"], ["muebles", "Muebles"]],
     topics: [["mantenimiento", "Mantenimiento"], ["limpieza", "Limpieza"], ["agua", "Agua o clima"], ["convivencia", "Ruido o convivencia"], ["seguridad", "Seguridad"], OTHER],
   },
   vigilancia: {
     name: "Vigilancia y accesos", hint: "Entradas, gafetes y estacionamiento", color: "#334155", icon: "shield", kinds: [NOTICE, DOCUMENT],
     question: "¿Cómo te atendió vigilancia hoy?", place: "Acceso o caseta",
-    services: [],
+    options: [],
     aspects: [["trato", "Trato"], ["rapidez", "Rapidez"], ["orden", "Orden"]],
     topics: [["gafete", "Gafete o acceso"], ["trato", "Trato"], ["estacionamiento", "Estacionamiento"], ["perdido", "Objeto perdido"], ["seguridad", "Seguridad"], OTHER],
   },
   uniformes: {
     name: "Uniformes y lockers", hint: "Tallas, cambios y lavandería", color: "#BE185D", icon: "uniform", kinds: [NOTICE, DOCUMENT],
     question: "¿Cómo estuvo el servicio de uniformes?", place: "Talla o número de locker",
-    services: [],
+    options: [],
     aspects: [["talla", "Talla"], ["calidad", "Calidad"], ["entrega", "Entrega"], ["locker", "Locker"]],
     topics: [["talla", "Talla o cambio"], ["danado", "Uniforme dañado"], ["locker", "Locker"], ["lavanderia", "Lavandería"], OTHER],
   },
   nomina: {
     name: "Nómina y relaciones laborales", hint: "Pagos, prestaciones y permisos", color: "#7E22CE", icon: "payroll", kinds: [NOTICE, DOCUMENT], off: true,
     question: "¿Cómo te atendieron hoy?", place: "Área o turno",
-    services: [],
+    options: [],
     aspects: [["claridad", "Claridad"], ["rapidez", "Rapidez"], ["trato", "Trato"]],
     topics: [["pagos", "Nómina o pagos"], ["extra", "Tiempo extra"], ["permisos", "Vacaciones o permisos"], ["prestaciones", "Prestaciones"], ["ambiente", "Ambiente laboral"], OTHER],
   },
   general: {
     name: "Otros servicios", hint: "Lo que no encuentres arriba", color: "#1428A0", icon: "help", kinds: [NOTICE, DOCUMENT],
     question: "¿Cómo te atendió Servicios Generales?", place: "Lugar",
-    services: [],
+    options: [],
     aspects: [["rapidez", "Rapidez"], ["trato", "Trato"], ["calidad", "Calidad"]],
     topics: [["sugerencia", "Sugerencia"], ["queja", "Queja"], ["solicitud", "Solicitud"], OTHER],
   },
@@ -117,11 +117,11 @@ export const momentTitle = (ms, today) => `${dayTitle(dayOf(ms), today)}, ${cloc
 export const rangeTitle = (from, to) => (from === to ? shortDay(from) : `${shortDay(from)} al ${shortDay(to)}`);
 
 /** Servicio que se propone según la hora: la gente califica poco después de usarlo. */
-export function likelyService(areaId, ms) {
+export function likelyOption(areaId, ms) {
   const hour = Number(clockOf(ms).slice(0, 2));
   if (areaId === "comedor") return hour >= 4 && hour < 11 ? "desayuno" : hour >= 11 && hour < 18 ? "comida" : "cena";
   if (areaId === "transporte") return hour >= 4 && hour < 13 ? "entrada" : "salida";
-  return AREAS[areaId].services[0]?.[0] ?? "";
+  return AREAS[areaId].options[0]?.[0] ?? "";
 }
 
 // ---------------------------------------------------------------- Periodos del tablero
@@ -175,20 +175,20 @@ export function newId(ms, random) {
 }
 
 /** Etiquetas con las que el tablero cuenta. El servidor calcula las mismas y rechaza las que no coincidan. */
-export function ratingTags({ day, stars, service, aspect, comment }) {
+export function ratingTags({ day, stars, option, aspect, comment }) {
   const sign = stars >= 4 ? "good" : "bad";
   return [`d${day}`, `s${mondayOf(day)}`, `m${monthOf(day)}`].flatMap((period) => [
     `${period}|${stars}`,
-    `${period}|${service}|${stars}`,
+    `${period}|${option}|${stars}`,
     `${period}|${sign}|${aspect}`,
     `${period}|${comment === "" ? "silent" : "comment"}|${sign}`,
   ]);
 }
 
-export function ratingProblem(areaId, { stars, service, aspect, comment }) {
-  const { services } = AREAS[areaId];
+export function ratingProblem(areaId, { stars, option, aspect, comment }) {
+  const { options } = AREAS[areaId];
   if (!(stars >= 1 && stars <= 5)) return "Toca las estrellas para calificar.";
-  if (services.length && !services.some(([id]) => id === service)) return "Elige qué servicio calificas.";
+  if (options.length && !options.some(([id]) => id === option)) return "Elige qué servicio calificas.";
   if (stars <= 2 && !aspect) return "Elige qué falló. Así el proveedor sabe qué corregir.";
   if (comment.trim().length > LIMITS.comment) return `El comentario no puede pasar de ${LIMITS.comment} caracteres.`;
   return null;

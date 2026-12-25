@@ -161,18 +161,18 @@ service cloud.firestore {
       let sign = d.stars >= 4 ? 'good' : 'bad';
       return [
         period + '|' + string(d.stars),
-        period + '|' + d.service + '|' + string(d.stars),
+        period + '|' + d.option + '|' + string(d.stars),
         period + '|' + sign + '|' + d.aspect,
         period + '|' + (d.comment == '' ? 'silent' : 'comment') + '|' + sign
       ];
     }
     function isRating(d) {
       let day = today();
-      return d.keys().hasOnly(['day', 'stars', 'service', 'aspect', 'comment', 'tags', 'receipt', 'createdAt'])
+      return d.keys().hasOnly(['day', 'stars', 'option', 'aspect', 'comment', 'tags', 'receipt', 'createdAt'])
         && d.createdAt == request.time
         && d.day == day
         && d.stars is int && d.stars >= 1 && d.stars <= 5
-        && d.service.matches('^[a-z]{0,20}$')
+        && d.option.matches('^[a-z]{0,20}$')
         && d.aspect.matches('^[a-z]{0,20}$')
         && (d.stars > 2 || d.aspect != '')
         && d.comment is string && d.comment.size() <= 300
