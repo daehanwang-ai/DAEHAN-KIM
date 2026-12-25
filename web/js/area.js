@@ -141,9 +141,10 @@ const Done = ({ title, children, onClose }) => html`<div class="done" role="stat
 function RateSheet({ area, stars: first, onVoc, onClose }) {
   const [stars, setStars] = useState(first);
   const [option, setOption] = useState(() => likelyOption(area.id, api.serverNow()));
+  const [menu, setMenu] = useState("");
   const [aspect, setAspect] = useState("");
   const [comment, setComment] = useState("");
-  const { step, submit, busy, problem, setProblem, afterIdentity } = useSend(() => api.sendRating(area.id, { stars, option, aspect, comment }));
+  const { step, submit, busy, problem, setProblem, afterIdentity } = useSend(() => api.sendRating(area.id, { stars, option, menu, aspect, comment }));
   const send = (event) => {
     event.preventDefault();
     const missing = ratingProblem(area.id, { stars, option, aspect, comment });
@@ -156,6 +157,7 @@ function RateSheet({ area, stars: first, onVoc, onClose }) {
     ${step === "form" && html`<form class="stack" onSubmit=${send} novalidate style=${{ "--area": area.color }}>
       <div class="stars-field"><${Stars} value=${stars} onChange=${setStars} /><p class="star-word" aria-live="polite">${STAR_WORDS[stars]}</p></div>
       ${area.options.length > 0 && html`<${Choices} label="¿Qué calificas?" options=${area.options} value=${option} onChange=${setOption} />`}
+      ${area.menus.length > 0 && html`<${Choices} label="¿Qué menú? (opcional)" options=${area.menus} value=${menu} optional onChange=${setMenu} />`}
       <${Choices} label=${stars <= 3 ? `¿Qué falló?${stars === 3 ? " (opcional)" : ""}` : "¿Qué te gustó más? (opcional)"} options=${area.aspects} value=${aspect} optional onChange=${setAspect} />
       <${Field} label="Comentario (opcional)" multiline rows="2" value=${comment} max=${LIMITS.comment} onInput=${setComment} />
       <${ProblemText}>${problem}<//>

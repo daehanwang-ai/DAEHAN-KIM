@@ -60,18 +60,20 @@ export function fillDemo(firebase, { config, now, menu, menuSize, routePage, rou
   const mood = { comedor: 4.05, transporte: 3.85, limpieza: 4.1, mantenimiento: 4.2, dormitorio: 3.7, vigilancia: 4.4, uniformes: 3.6, general: 4.3 };
   const people = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, uniformes: 3, general: 2 };
   for (const [area, daily] of Object.entries(people)) {
-    const { options, aspects } = AREAS[area];
+    const { options, aspects, menus = [] } = AREAS[area];
     for (let back = 84; back >= 0; back--) {
       const day = addDays(today, -back);
       const isSunday = new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
       const drift = mood[area] + 0.35 * Math.sin(back / 9) + (area === "comedor" ? (84 - back) * 0.004 : 0);
       const total = Math.round(daily * (isSunday ? 0.25 : 0.75 + random() * 0.5));
       for (let n = 0; n < total; n++) {
-        const stars = Math.max(1, Math.min(5, Math.round(drift + (random() + random() + random() - 1.5) * 1.9)));
+        const which = random() < 0.85 ? Math.floor(random() * menus.length) : -1; // algunas personas no eligen menú
+        const menu = menus[which]?.[0] ?? "";
+        const stars = Math.max(1, Math.min(5, Math.round(drift + ([0.35, 0.1, -0.5, 0][which] ?? 0) + (random() + random() + random() - 1.5) * 1.9)));
         const option = options.length ? options[Math.floor(random() ** 0.8 * options.length)][0] : "";
         const note = random() < 0.12 ? COMMENTS[area].filter(([, s]) => (s >= 4) === (stars >= 4))[Math.floor(random() * 4)] : null;
         const aspect = note?.[2] ?? (stars <= 2 || random() < 0.6 ? aspects[Math.floor(random() ** 1.6 * aspects.length)][0] : "");
-        const rating = { day, stars: note?.[1] ?? stars, option, aspect, comment: note?.[0] ?? "" };
+        const rating = { day, stars: note?.[1] ?? stars, option, menu, aspect, comment: note?.[0] ?? "" };
         const ms = Math.min(at(day, 7 + random() * 13), now - n * 1000);
         put(`areas/${area}/ratings/${newId(ms, bytes(16))}`, { ...rating, tags: ratingTags(rating), receipt: "", createdAt: SERVER_TIME }, ms);
       }

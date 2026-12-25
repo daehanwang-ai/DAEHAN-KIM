@@ -16,6 +16,7 @@ export const AREAS = {
     name: "Comedor", hint: "Menú, sabor y servicio", color: "#C2410C", icon: "food", kinds: [MENU, NOTICE],
     question: "¿Cómo estuvo tu comida hoy?", place: "Comedor o barra",
     options: [["desayuno", "Desayuno"], ["comida", "Comida"], ["cena", "Cena"]],
+    menus: [["coreano", "Coreano"], ["a", "A"], ["b", "B"], ["c", "C"]],
     aspects: [["sabor", "Sabor"], ["temperatura", "Temperatura"], ["variedad", "Variedad"], ["cantidad", "Cantidad"], ["limpieza", "Limpieza"], ["atencion", "Atención"], ["espera", "Tiempo de espera"]],
     topics: [["sabor", "Sabor o cocción"], ["higiene", "Higiene"], ["atencion", "Atención"], ["cantidad", "Cantidad"], ["menu", "Sugerencia de menú"], ["instalaciones", "Instalaciones"], OTHER],
   },
@@ -179,13 +180,14 @@ export function newId(ms, random) {
 }
 
 /** Etiquetas con las que el tablero cuenta. El servidor calcula las mismas y rechaza las que no coincidan. */
-export function ratingTags({ day, stars, option, aspect, comment }) {
+export function ratingTags({ day, stars, option, menu = "", aspect, comment }) {
   const sign = stars >= 4 ? "good" : "bad";
   return [`d${day}`, `s${mondayOf(day)}`, `m${monthOf(day)}`].flatMap((period) => [
     `${period}|${stars}`,
     `${period}|${option}|${stars}`,
     `${period}|${sign}|${aspect}`,
     `${period}|${comment === "" ? "silent" : "comment"}|${sign}`,
+    ...(menu ? [`${period}|menu-${menu}|${stars}`] : []),
   ]);
 }
 
@@ -313,6 +315,8 @@ export function toCsv(rows) {
 }
 
 export const labelOf = (pairs, id) => pairs.find(([key]) => key === id)?.[1] ?? "";
+/** "Menú B"; vacío si la persona no lo eligió. */
+export const menuTitle = (area, id) => (labelOf(area.menus, id) ? `Menú ${labelOf(area.menus, id)}` : "");
 export const folio = (id) => id.slice(-6).toUpperCase();
 
 // ---------------------------------------------------------------- Mensajes de error

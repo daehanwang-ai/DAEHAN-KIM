@@ -132,8 +132,8 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   }
   const dated = (day) => ({ day, week: mondayOf(day), month: monthOf(day) });
 
-  const sendRating = (area, { stars, option, aspect, comment }) => {
-    const clean = { stars, option, aspect, comment: comment.trim() };
+  const sendRating = (area, { stars, option, menu = "", aspect, comment }) => {
+    const clean = { stars, option, menu, aspect, comment: comment.trim() };
     return send("rate", area, { stars, text: clean.comment, build: (day) => ({ day, ...clean, tags: ratingTags({ day, ...clean }) }) });
   };
   const sendVoc = (area, { topic, place, text, contact, photo }) => send("voc", area, {

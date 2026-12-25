@@ -43,7 +43,7 @@ export function refreshOnReturn() {
 }
 
 /** Datos de un área: los fijos más el nombre y las publicaciones que vienen del portal. */
-export const areaOf = (id) => ({ ...AREAS[id], ...state.areas[id], id });
+export const areaOf = (id) => ({ menus: [], ...AREAS[id], ...state.areas[id], id });
 export const activeAreas = () => AREA_IDS.filter((id) => state.areas[id].on).map(areaOf);
 
 // ---------------------------------------------------------------- Lo enviado por esta persona

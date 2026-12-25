@@ -12,6 +12,7 @@ const SABOTAGE = [
   ["recibos con una llave inventada", "&& sha(d.key) == get(/databases/$(database)/documents/employees/$(d.number)).data.print;", ";"],
   ["etiquetas del tablero infladas", /&& d\.tags == tagsOf.*;/, ";"],
   ["malas calificaciones sin motivo", "&& (d.stars > 2 || d.aspect != '')", ""],
+  ["un menú con cualquier texto", "&& d.menu.matches('^[a-z]{0,20}$')", ""],
   ["proveedores que borran calificaciones", "allow delete: if isOwner();", "allow delete: if manages(area);"],
   ["proveedores que entran a otra área", "(isOwner() || holds(area))", "request.auth != null"],
   ["contraseñas anteriores que siguen sirviendo", "&& get(/databases/$(database)/documents/access/$(id)).data.uid == request.auth.uid;", ";"],

@@ -53,6 +53,9 @@ test("identificadores: 25 caracteres, lo nuevo sale primero", () => {
 test("etiquetas de una calificación", () => {
   const tags = logic.ratingTags({ day: "2027-01-01", stars: 2, option: "cena", aspect: "sabor", comment: "Frío" });
   assert.equal(tags.length, 12);
+  const withMenu = logic.ratingTags({ day: "2027-01-01", stars: 2, option: "cena", menu: "b", aspect: "sabor", comment: "Frío" });
+  assert.equal(withMenu.length, 15);
+  assert.ok(withMenu.includes("d2027-01-01|menu-b|2") && withMenu.includes("m2027-01|menu-b|2") && tags.every((tag) => withMenu.includes(tag)));
   assert.deepEqual(tags.slice(0, 4), ["d2027-01-01|2", "d2027-01-01|cena|2", "d2027-01-01|bad|sabor", "d2027-01-01|comment|bad"]);
   assert.ok(tags.includes("s2026-12-28|2") && tags.includes("m2027-01|2"));
 });

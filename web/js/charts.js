@@ -33,8 +33,8 @@ export function Distribution({ counts }) {
   })}</dl></figure>`;
 }
 
-/** Promedio por comida o por viaje. [rows]: { label, counts }. */
-export const OptionBars = ({ rows }) => html`<figure class="chart"><figcaption><h3>Por servicio</h3></figcaption><dl class="bars">${rows.map(({ label, counts }) => {
+/** Promedio por comida, por menú o por viaje. [rows]: { label, counts }. */
+export const OptionBars = ({ title, rows }) => html`<figure class="chart"><figcaption><h3>${title}</h3></figcaption><dl class="bars">${rows.map(({ label, counts }) => {
   const { total, average } = summarize(counts);
   return html`<div key=${label}><dt class="long">${label}</dt><dd><span class="track"><span class="bar" style=${{ width: `${(average ?? 0) * 20}%` }}></span></span><span class="value">${oneDecimal(average)} (${total})</span></dd></div>`;
 })}</dl></figure>`;

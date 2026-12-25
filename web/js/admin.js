@@ -3,7 +3,7 @@ import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { api } from "./api.js";
 import { AverageChart, Change, Distribution, hours, OptionBars, Opposites, Tile } from "./charts.js";
 import {
-  addCounts, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, labelOf, LIMITS, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
+  addCounts, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
   periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, toCsv, vocStats,
 } from "./logic.js";
 import { PhotoDialog } from "./mine.js";
@@ -130,10 +130,11 @@ async function loadDashboard(area, period) {
   const buckets = bucketsOf(period);
   const reached = buckets.filter(({ tag }) => !isFutureTag(tag, today));
   const tag = periodTag(period);
-  const [days, before, options, aspects, vocs] = await Promise.all([
+  const [days, before, options, menus, aspects, vocs] = await Promise.all([
     countStars(area.id, reached.map((bucket) => bucket.tag)),
     tag ? countStars(area.id, [periodTag(movePeriod(period, -1))]) : null,
     tag ? countStars(area.id, area.options.map(([id]) => `${tag}|${id}`)) : [],
+    tag ? countStars(area.id, area.menus.map(([id]) => `${tag}|menu-${id}`)) : [],
     tag ? api.countTags(area.id, area.aspects.flatMap(([id]) => [`${tag}|bad|${id}`, `${tag}|good|${id}`])) : [],
     tag ? api.listVoc(area.id, period.kind, period.start) : null,
   ]);
@@ -141,6 +142,7 @@ async function loadDashboard(area, period) {
   return {
     rows, vocs, counts: addCounts(days), before: before && summarize(before[0]).average,
     options: area.options.map(([, label], i) => ({ label, counts: options[i] })),
+    menus: area.menus.map(([, label], i) => ({ label, counts: menus[i] })),
     aspects: area.aspects.map(([, label], i) => ({ label, bad: aspects[i * 2], good: aspects[i * 2 + 1] })),
   };
 }
@@ -154,7 +156,7 @@ function Dashboard({ area, pending }) {
       <div class="period-tools"><button type="button" class="link" onClick=${refresh}><${Icon} name="refresh" />Actualizar</button>
         ${period.kind !== "year" && html`<button type="button" class="link" disabled=${exporting.busy || !board.data} onClick=${() => exporting.run(() => exportPeriod(area, period, board.data), "No se pudo preparar el archivo.")}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar para Excel"}</button>`}</div><//>
     <${ProblemText}>${exporting.problem}<//>
-    <${Await} of=${board}>${({ rows, counts, before, options, aspects, vocs }) => {
+    <${Await} of=${board}>${({ rows, counts, before, options, menus, aspects, vocs }) => {
       const { total, average } = summarize(counts);
       const stats = vocs && vocStats(vocs, api.serverNow());
       const late = (pending.data ?? []).filter((voc) => isLate(voc, api.serverNow())).length;
@@ -168,7 +170,8 @@ function Dashboard({ area, pending }) {
         ${total === 0 && html`<${Empty} title="Sin calificaciones en este periodo">Comparte el código QR del área para empezar a recibirlas.<//>`}
         ${total > 0 && html`<div class="charts"><${AverageChart} key=${period.start} title=${period.kind === "year" ? "Promedio por mes" : "Promedio por día"} rows=${rows} />
           <${Distribution} counts=${counts} />
-          ${options.length > 0 && period.kind !== "year" && html`<${OptionBars} rows=${options} />`}
+          ${options.length > 0 && period.kind !== "year" && html`<${OptionBars} title="Por servicio" rows=${options} />`}
+          ${menus.length > 0 && period.kind !== "year" && html`<${OptionBars} title="Por menú" rows=${menus} />`}
           ${period.kind !== "year" && html`<${Opposites} rows=${aspects} />`}</div>`}`;
     }}<//></section>`;
 }
@@ -177,15 +180,15 @@ function Dashboard({ area, pending }) {
 async function exportPeriod(area, period, { rows, vocs }) {
   const tag = periodTag(period);
   const [comments, cheers] = await Promise.all([api.listRatings(area.id, [`${tag}|comment|good`, `${tag}|comment|bad`], { limit: 2000 }), api.listCheers(area.id, period.kind, period.start)]);
-  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta"]];
+  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Menú", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta"]];
   for (const row of rows.filter(({ counts }) => counts)) {
     const { total, average } = summarize(row.counts);
     table.push([row.tag.slice(1), "Resumen del día", total, average === null ? "" : average.toFixed(2)]);
   }
-  for (const item of comments) table.push([item.day, "Comentario", 1, item.stars, labelOf(area.options, item.option), labelOf(area.aspects, item.aspect), item.comment]);
-  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : ""]);
-  for (const cheer of cheers) table.push([cheer.day, "Ánimo", 1, "", "", "", cheer.text]);
-  saveFile(new Blob([toCsv(table.map((row) => [...row, ...Array(12 - row.length).fill("")]))], { type: "text/csv;charset=utf-8" }), `semex-${area.id}-${period.start}.csv`);
+  for (const item of comments) table.push([item.day, "Comentario", 1, item.stars, labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect), item.comment]);
+  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : ""]);
+  for (const cheer of cheers) table.push([cheer.day, "Ánimo", 1, "", "", "", "", cheer.text]);
+  saveFile(new Blob([toCsv(table.map((row) => [...row, ...Array(table[0].length - row.length).fill("")]))], { type: "text/csv;charset=utf-8" }), `semex-${area.id}-${period.start}.csv`);
 }
 
 // ---------------------------------------------------------------- VOC
@@ -265,7 +268,7 @@ function Comments({ area, period, filter, isOwner }) {
   const { today } = useStore();
   const more = (items) => run(async () => first.setData([...items, ...await api.listRatings(area.id, tags, { limit: PAGE, after: items.at(-1).name })]));
   return html`<${Await} of=${first}>${(items) => (items.length ? html`<ul class="opinions">${items.map((item) => html`<li key=${item.id} class="card">
-      <p class="meta"><${StarRow} value=${item.stars} /><span>${[labelOf(area.options, item.option), labelOf(area.aspects, item.aspect)].filter(Boolean).join(", ")}</span><span>${momentTitle(item.createdAt, today)}</span></p><p class="text">${item.comment}</p>
+      <p class="meta"><${StarRow} value=${item.stars} /><span>${[labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect)].filter(Boolean).join(", ")}</span><span>${momentTitle(item.createdAt, today)}</span></p><p class="text">${item.comment}</p>
       ${isOwner && html`<${RemoveButton} area=${area.id} collection="ratings" item=${item} onRemoved=${first.reload} />`}</li>`)}</ul>
       <${ProblemText}>${problem}<//>${items.length % PAGE === 0 && html`<button type="button" class="button outline" disabled=${busy} onClick=${() => more(items)}>${busy ? "Cargando" : "Ver más"}</button>`}`
     : html`<${Empty} title="Sin comentarios en este periodo" />`)}<//>`;

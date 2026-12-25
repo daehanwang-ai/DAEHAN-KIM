@@ -232,6 +232,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(dialog(employee).getByText(/Elige qué falló/));
       await press(dialog(employee), "Temperatura");
       await press(dialog(employee), "Comida");
+      await dialog(employee).getByRole("group", { name: /Qué menú/ }).getByRole("button", { name: "B", exact: true }).click();
       await dialog(employee).getByLabel("Comentario (opcional)").fill("La sopa llegó fría");
       await press(dialog(employee), "Enviar calificación");
       await dialog(employee).getByLabel("Número de empleado").fill("00451");
@@ -341,11 +342,11 @@ for (let round = 1; round <= ROUNDS; round++) {
 
     await t.test("tablero: promedio, total y archivo de Excel coinciden con lo enviado", async () => {
       const code = new URL(qr.replace("#/?", "?")).searchParams.get("c");
-      for (const [number, stars] of [["7001", 5], ["7002", 4]]) {
+      for (const [number, stars, menu] of [["7001", 5, "b"], ["7002", 4, "coreano"]]) {
         const phone = device();
         await phone.openPortal();
         await phone.register(number, "739164", code);
-        await phone.sendRating("comedor", { stars, option: "comida", aspect: "sabor", comment: stars === 5 ? "=Muy rico, \"de verdad\"" : "" });
+        await phone.sendRating("comedor", { stars, option: "comida", menu, aspect: "sabor", comment: stars === 5 ? "=Muy rico, \"de verdad\"" : "" });
       }
       await go(vendor, "#/admin/comedor/resumen");
       const stat = (name) => vendor.locator(".stat", { hasText: name }).locator(".stat-value");
@@ -358,9 +359,13 @@ for (let round = 1; round <= ROUNDS; round++) {
       }
       await press(vendor, "Semana");
       await see(vendor.locator(".bars", { hasText: "Comida" }).getByText("3.7 (3)"));
+      const menus = vendor.locator(".chart", { hasText: "Por menú" });
+      await see(menus.locator(".bars > div", { hasText: "Coreano" }).getByText("4.0 (1)"));
+      await see(menus.locator(".bars > div", { has: vendor.locator("dt", { hasText: /^B$/ }) }).getByText("3.5 (2)"));
       const [download] = await Promise.all([vendor.waitForEvent("download"), press(vendor, "Descargar para Excel")]);
       const csv = fs.readFileSync(await download.path(), "utf8");
       assert.match(csv, /"Resumen del día","3","3\.67"/);
+      assert.match(csv, /"Comentario","1","2","Comida","Menú B","Temperatura","La sopa llegó fría"/);
       assert.ok(csv.includes(`"'=Muy rico, ""de verdad"""`) && csv.includes('"VOC"') && csv.includes('"Ánimo"'), csv);
     });
 
