@@ -118,7 +118,7 @@ test("coreano: frases completas, con datos dentro, fechas y listas; lo desconoci
   readDictionary((await import("../../web/js/ko.js")).default);
   for (const [es, ko] of Object.entries({
     " Guardar ": " 저장 ", "Hoy calificaste 4 de 5": "오늘 5점 중 4점을 주셨습니다", "En 1 h 15 min": "1시간 15분 후", "15 min de retraso": "15분 지연", "Entrar a Comedor": "식당 로그인",
-    "Mar 8 dic": "12월 8일(화)", "28 dic 2026 al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "Diciembre 2026": "2026년 12월", "hoy, 10:30": "오늘, 10:30", Mar: "화", mar: "3월",
+    "Mar 8 dic": "12월 8일(화)", "28 dic 2026 al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "21 dic al 27 dic 2026": "2026년 12월 21일 ~ 12월 27일", "28 dic al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "21 dic al 27 dic": "12월 21일 ~ 12월 27일", "Diciembre 2026": "2026년 12월", "hoy, 10:30": "오늘, 10:30", Mar: "화", mar: "3월",
     "leche, picante": "우유, 매움", "Activa. Cambió: mar 8 dic, 10:00": "권한 있음. 변경: 12월 8일(화), 10:00", "Se muestran 20 de 35. Escribe más para afinar. Lista de MRO: hace 5 min.": "35개 중 20개를 표시합니다. 더 입력하면 좁혀집니다. MRO 목록 갱신: 5분 전",
     "Por ejemplo: Barra 1.": "예: 배식대 1.", "Comedor o barra (opcional)": "식당 또는 배식대(선택)", "Ruta 1 Centro, Turno 1": "Ruta 1 Centro, 1근무조", "Cambios guardados. Los empleados ya lo pueden ver.": "변경 내용을 저장했습니다. 이제 직원이 볼 수 있습니다.",
     "Barra 1": "Barra 1", "La comida estuvo rica": "La comida estuvo rica", // lo que escribe el proveedor no se traduce

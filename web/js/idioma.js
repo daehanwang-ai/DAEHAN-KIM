@@ -22,12 +22,13 @@ export function readDictionary(source) {
   missing.clear();
 }
 
-/** "mar 8 dic", "28 dic 2026 al 3 ene 2027", "Diciembre 2026", "hoy, 10:30" */
+/** "mar 8 dic", "28 dic al 3 ene 2027", "Diciembre 2026", "hoy, 10:30" */
 function date(text) {
   const result = text.toLowerCase()
     .replace(/(?:(dom|lun|mar|mié|jue|vie|sáb) )?(\d{1,2}) (ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)(?: (\d{4}))?(?![a-zá-ú])/g, (_, weekday, day, month, year) => `${year ? `${year}년 ` : ""}${SHORT.indexOf(month) + 1}월 ${day}일${weekday ? `(${DAYS[weekday]})` : ""}`)
     .replace(new RegExp(`(${MONTHS.join("|")}) (\\d{4})`, "g"), (_, month, year) => `${year}년 ${MONTHS.indexOf(month) + 1}월`)
-    .replace(/[a-zá-ú]+/g, (word) => WORDS[word] ?? word);
+    .replace(/[a-zá-ú]+/g, (word) => WORDS[word] ?? word)
+    .replace(/^(\d+)월 (\d+)일 ~ (\d{4})년 (\d+)월/, (_, from, day, year, to) => (Number(from) > Number(to) ? `${year - 1}년 ${from}월 ${day}일 ~ ${year}년 ${to}월` : `${year}년 ${from}월 ${day}일 ~ ${to}월`)); // en coreano el año va al principio
   return result !== text.toLowerCase() && !/[a-zá-ú]/.test(result) ? result : null;
 }
 function find(text) {
