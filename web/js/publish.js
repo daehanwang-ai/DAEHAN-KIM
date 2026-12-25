@@ -1,5 +1,5 @@
 // Publicar y corregir menús, rutas y avisos: imagen, PDF, texto o paradas.
-import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { compressImage, PDF_PAGES, readPdf } from "./files.js";
 import { addDays, checkStops, isExpired, isLive, labelOf, LIMITS, menuTitle, Problem, rangeTitle, routeName, routeTimes } from "./logic.js";

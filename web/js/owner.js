@@ -1,9 +1,11 @@
 // Propietario (1차 관리자): comparativo, contraseñas de cada área, avisos a proveedores, códigos QR, empleados y áreas.
-import { html, useEffect, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useState } from "./html.js";
 import { countStars, PeriodBar, Shell } from "./admin.js";
 import { api } from "./api.js";
 import { hours } from "./charts.js";
+import { readTextFile } from "./files.js";
 import {
+  accountsCsv,
   addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, employeePasswordProblem, isLate, isNumber, LIMITS, momentTitle, movePeriod, oneDecimal, passwordProblem,
   periodOf, periodTag, randomDigits, randomText, readAccounts, summarize, vocStats,
 } from "./logic.js";
@@ -11,7 +13,7 @@ import { Poster, qrPng, QrPicture } from "./qr.js";
 import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
 import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Sign, toast, useAction, useLoad } from "./ui.js";
 
-const TABS = [["resumen", "Comparativo"], ["accesos", "Contraseñas"], ["avisos", "Avisos"], ["qr", "Códigos QR"], ["empleados", "Empleados"], ["areas", "Áreas"]];
+const TABS = [["resumen", "Comparativo"], ["accesos", "Accesos"], ["empleados", "Empleados"], ["avisos", "Avisos"], ["qr", "Códigos QR"], ["areas", "Áreas"]];
 const random = (size) => crypto.getRandomValues(new Uint8Array(size));
 const newPassword = () => randomText(random(8)).replace(/(.{4})/, "$1-");
 const siteUrl = () => `${location.origin}${location.pathname}`;
@@ -53,11 +55,13 @@ function Comparison({ onDenied }) {
   };
   return html`${access.data && !Object.keys(access.data).length && html`<section class="card first-steps"><h2>Primeros pasos</h2><ol>
       <li><a href="#/admin/owner/accesos">Crea la contraseña de cada área</a> y mándala a su proveedor.</li><li><a href="#/admin/owner/empleados">Carga las cuentas de los empleados</a> y entrega a cada quien su contraseña.</li><li>Entra a cada área y publica el menú y las rutas, o pide al proveedor que lo haga.</li><li><a href="#/admin/owner/qr">Imprime los códigos QR</a> y colócalos en la planta.</li></ol></section>`}
+    <div class="shortcuts"><a class="action" href="#/admin/owner/accesos"><${Icon} name="key" /><span><strong>Dar acceso a proveedores</strong><small>Contraseña de administrador para cada área</small></span><${Icon} name="next" /></a>
+      <a class="action" href="#/admin/owner/empleados"><${Icon} name="add" /><span><strong>Cuentas de empleados</strong><small>Alta, baja y contraseñas</small></span><${Icon} name="next" /></a></div>
     <${PeriodBar} period=${period} onChange=${setPeriod} />
     <${Await} of=${board}>${(rows) => html`<div class="table-scroll"><table class="comparison"><thead><tr><th>Área</th><th>Promedio</th><th>Cambio</th><th>Calificaciones</th><th>VOC</th><th>Sin resolver</th><th>1ª respuesta</th></tr></thead>
       <tbody>${rows.map((row) => html`<tr key=${row.area.id}><th scope="row"><a href=${`#/admin/${row.area.id}`}><${Sign} area=${row.area} size="tiny" />${row.area.name}</a></th>
         <td data-label="Promedio"><strong>${oneDecimal(row.average)}</strong></td><td data-label="Cambio">${change(row)}</td><td data-label="Calificaciones">${row.total}</td><td data-label="VOC">${row.stats ? row.stats.total : "–"}</td>
-        <td data-label="Sin resolver">${row.open}${row.late > 0 && html` <span class="badge late">${row.late} con más de 3 días</span>`}</td><td data-label="1ª respuesta">${hours(row.stats?.hours ?? null)}</td></tr>`)}</tbody></table></div>
+        <td data-label="Sin resolver">${row.open}${row.late > 0 && html` <span class="badge late">${row.late} con retraso</span>`}</td><td data-label="1ª respuesta">${hours(row.stats?.hours ?? null)}</td></tr>`)}</tbody></table></div>
       <p class="hint">Toca un área para abrir su panel. El cambio compara el promedio con el periodo anterior.</p>`}<//>`;
 }
 
@@ -72,11 +76,11 @@ function Passwords() {
   const { busy, problem, run } = useAction();
   const { today } = useStore();
   const remove = async () => { if (!(await run(() => api.removePassword(removing.id)))) { setRemoving(null); toast("Acceso cerrado"); access.reload(); } };
-  return html`<section class="stack"><h2>Una contraseña por área</h2><p>Con tu cuenta de propietario entras a todas las áreas sin usarlas. Al cambiar una, quien usaba la anterior queda fuera de inmediato.</p>
+  return html`<section class="stack"><h2>Una contraseña por área</h2><p>Dale a cada proveedor su contraseña: con ella solo entra a su área. Tú entras a todas sin usarlas. Al cambiar una, quien usaba la anterior queda fuera de inmediato.</p>
     <label class="check"><input type="checkbox" checked=${isVisible} onChange=${() => setVisible(!isVisible)} />Mostrar contraseñas</label>
     <${Await} of=${access}>${({ list, secrets }) => html`<ul class="settings-list">${AREA_IDS.map(areaOf).filter((area) => area.on || list[area.id]).map((area) => html`<li key=${area.id} class="card"><${Sign} area=${area} size="small" />
       <div><strong>${area.name}</strong><p class="hint">${list[area.id] ? `Activa. Cambió: ${momentTitle(list[area.id].changedAt, today).toLowerCase()}` : "Sin contraseña: nadie puede entrar"}</p>${isVisible && list[area.id] && html`<p class="secret">${secrets[area.id] ?? "No disponible: cámbiala para poder verla"}</p>`}</div>
-      <div class="buttons">${list[area.id] && html`<a class="button" href=${`#/admin/${area.id}`} aria-label=${`Entrar a ${area.name}`}>Entrar</a>`}<button type="button" class="button outline" onClick=${() => setChosen(area)}>${list[area.id] ? "Cambiar" : "Crear"}</button>${secrets[area.id] && html`<button type="button" class="link" aria-label=${`Mensaje para ${area.name}`} onClick=${() => setSending({ area, password: secrets[area.id] })}><${Icon} name="copy" />Mensaje</button>`}${list[area.id] && html`<button type="button" class="link danger" onClick=${() => setRemoving(area)}>Cerrar acceso</button>`}</div></li>`)}</ul>`}<//>
+      <div class="buttons">${list[area.id] && html`<a class="button" href=${`#/admin/${area.id}`} aria-label=${`Abrir panel de ${area.name}`}>Abrir panel</a>`}<button type="button" class="button outline" onClick=${() => setChosen(area)}>${list[area.id] ? "Cambiar" : "Dar acceso"}</button>${secrets[area.id] && html`<button type="button" class="link" aria-label=${`Mensaje para ${area.name}`} onClick=${() => setSending({ area, password: secrets[area.id] })}><${Icon} name="copy" />Mensaje</button>`}${list[area.id] && html`<button type="button" class="link danger" onClick=${() => setRemoving(area)}>Cerrar acceso</button>`}</div></li>`)}</ul>`}<//>
     <div class="card row-card"><div><strong>Tu contraseña de propietario</strong><p class="hint">Si la olvidas, se repone con el instalador en Cloud Shell.</p></div><button type="button" class="button outline" onClick=${() => setMine(true)}>Cambiar</button></div>
     ${chosen && html`<${PasswordForArea} key=${chosen.id} area=${chosen} onSaved=${access.reload} onClose=${() => setChosen(null)} />`}
     ${sending && html`<${Dialog} title=${`Acceso de ${sending.area.name}`} onClose=${() => setSending(null)}><div class="stack"><p class="text quoted message">${accessMessage(sending.area, sending.password)}</p><${ShareButtons} text=${accessMessage(sending.area, sending.password)} /></div><//>`}
@@ -98,7 +102,7 @@ function PasswordForArea({ area, onSaved, onClose }) {
     onSaved();
     return undefined;
   };
-  if (message) return html`<${Dialog} title="Contraseña guardada" onClose=${onClose}><div class="stack"><p>Manda este mensaje al proveedor. Lo puedes volver a ver aquí, en Contraseñas.</p><p class="text quoted message">${message}</p>
+  if (message) return html`<${Dialog} title="Contraseña guardada" onClose=${onClose}><div class="stack"><p>Manda este mensaje al proveedor. Lo puedes volver a ver aquí, en Accesos.</p><p class="text quoted message">${message}</p>
     <${ShareButtons} text=${message} /><button type="button" class="button quiet" onClick=${onClose}>Listo</button></div><//>`;
   return html`<${Dialog} title=${`Contraseña de ${area.name}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
     <${Field} label="Contraseña nueva" hint="Puedes usar la sugerida o escribir otra de al menos 8 caracteres." value=${password} autocomplete="off" autocapitalize="none" spellcheck=${false} onInput=${setPassword} />
@@ -189,6 +193,7 @@ function QrCodes({ onPrint }) {
 
 // ---------------------------------------------------------------- Empleados
 const ACCOUNTS = 50;
+const EXPORT = 1000; // cuentas por petición al descargar la lista completa
 function Employees() {
   const count = useLoad(() => api.countAccounts(), []);
   const list = useLoad(() => api.listAccounts(ACCOUNTS), []);
@@ -202,6 +207,13 @@ function Employees() {
   const finding = useAction();
   const more = useAction();
   const removal = useAction();
+  const exporting = useAction();
+  const download = () => exporting.run(async () => {
+    const accounts = [];
+    for (let page = null; !page || page.length === EXPORT; ) { page = await api.listAccounts(EXPORT, accounts.at(-1)?.name); accounts.push(...page); }
+    saveFile(new Blob([accountsCsv(accounts)], { type: "text/csv;charset=utf-8" }), `semex-empleados-${today}.csv`);
+    toast(accounts.length ? `Lista descargada: ${accounts.length} cuentas` : "Formato vacío descargado");
+  }, "No se pudo preparar el archivo.");
   const find = async (number) => finding.run(async () => {
     const account = await api.readAccount(number);
     setFound(account && { number, ...account });
@@ -225,14 +237,15 @@ function Employees() {
       <button type="button" class="link danger" aria-label=${`Eliminar ${account.number}`} onClick=${() => setRemoving(account.number)}><${Icon} name="remove" />Eliminar</button></div></li>`;
   return html`<section class="stack"><h2>Cuentas de empleados: ${count.data ?? "–"}</h2>
     <p>Cada persona entra con su número y la contraseña que tú asignas; no puede cambiarla. Al eliminar una cuenta, deja de entrar y de enviar.</p>
-    <div class="buttons"><button type="button" class="button" onClick=${() => setPasting(true)}><${Icon} name="copy" />Pegar lista de Excel</button><button type="button" class="button outline" onClick=${() => setEditing({})}><${Icon} name="add" />Agregar empleado</button></div>
+    <div class="buttons"><button type="button" class="button outline" disabled=${exporting.busy} onClick=${download}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar lista (CSV)"}</button><button type="button" class="button" onClick=${() => setPasting(true)}><${Icon} name="document" />Subir lista (CSV)</button><button type="button" class="button outline" onClick=${() => setEditing({})}><${Icon} name="add" />Agregar empleado</button></div>
+    <p class="hint">Descarga la lista, corrígela en Excel, guárdala como CSV y súbela igual. El archivo contiene las contraseñas: no lo compartas.</p><${ProblemText}>${exporting.problem}<//>
     <form class="find" onSubmit=${submit} novalidate><${Field} label="Buscar número de empleado" value=${search} max=${20} autocomplete="off" onInput=${setSearch} /><button class="button outline" disabled=${finding.busy}><${Icon} name="search" />Buscar</button></form>
     <${ProblemText}>${finding.problem}<//>
     <label class="check"><input type="checkbox" checked=${isVisible} onChange=${() => setVisible(!isVisible)} />Mostrar contraseñas</label>
     ${found ? html`<ul class="settings-list">${row(found)}</ul><button type="button" class="link" onClick=${showAll}>Ver todas las cuentas</button>`
       : html`<${Await} of=${list}>${(accounts) => (accounts.length ? html`<ul class="settings-list">${accounts.map(row)}</ul><${ProblemText}>${more.problem}<//>
         ${accounts.length % ACCOUNTS === 0 && html`<button type="button" class="button outline" disabled=${more.busy} onClick=${() => more.run(async () => list.setData([...accounts, ...await api.listAccounts(ACCOUNTS, accounts.at(-1).name)]))}>${more.busy ? "Cargando" : "Ver más"}</button>`}`
-        : html`<${Empty} title="Todavía no hay cuentas">Pega la lista de Excel con el número y la contraseña de cada persona.<//>`)}<//>`}
+        : html`<${Empty} title="Todavía no hay cuentas">Sube la lista con el número y la contraseña de cada persona.<//>`)}<//>`}
     ${editing && html`<${AccountDialog} number=${editing.number} onSaved=${changed} onClose=${() => setEditing(null)} />`}
     ${isPasting && html`<${PasteAccounts} onSaved=${changed} onClose=${() => setPasting(false)} />`}
     ${removing && html`<${Confirm} title=${`Eliminar la cuenta ${removing}`} action="Eliminar cuenta" busy=${removal.busy} problem=${removal.problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>La persona ya no podrá entrar ni enviar desde ningún teléfono. Sus calificaciones y VOC anteriores se conservan en los paneles.<//>`}
@@ -268,21 +281,29 @@ function PasteAccounts({ onSaved, onClose }) {
   const [text, setText] = useState("");
   const [done, setDone] = useState(0);
   const { busy, problem, run, setProblem } = useAction();
-  const { rows, wrong, shared } = readAccounts(text);
+  const { rows, wrong, blanks, shared } = readAccounts(text);
+  const choose = async (event) => {
+    const [file] = event.target.files;
+    event.target.value = "";
+    if (file) await run(async () => { setText((await readTextFile(file)).replace(/^\ufeff/, "")); });
+  };
   const save = async (event) => {
     event.preventDefault();
-    if (!rows.length) return setProblem("Pega al menos un renglón con número y contraseña.");
+    if (!rows.length) return setProblem("Elige el archivo o pega al menos un renglón con número y contraseña.");
     let result;
     if (await run(async () => { result = await api.saveAccounts(rows, setDone); }, "Se interrumpió. Vuelve a guardar la misma lista: lo que ya se guardó no se repite.")) return onSaved();
-    toast(`${result.created} nuevas, ${result.changed} con contraseña nueva, ${result.same} sin cambios`);
+    toast(`${result.created} nuevas, ${result.changed} con contraseña nueva, ${result.same} sin cambios${blanks && result.created ? ". Descarga la lista para ver las contraseñas asignadas." : ""}`);
     onSaved(); onClose();
     return undefined;
   };
-  return html`<${Dialog} title="Pegar lista de Excel" onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
-    <p>Copia en Excel dos columnas, número de empleado y contraseña, y pégalas aquí. A quien ya tiene cuenta se le cambia la contraseña. Quien no esté en la lista conserva su cuenta.</p>
-    <${Field} label="Número y contraseña" multiline rows="7" autocomplete="off" autocapitalize="none" spellcheck=${false} value=${text} disabled=${busy} onInput=${setText} />
+  return html`<${Dialog} title="Subir lista de empleados" onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
+    <p>Usa el mismo formato de la lista que se descarga: número de empleado y contraseña. A quien ya tiene cuenta se le cambia la contraseña. Quien no esté en la lista conserva su cuenta.</p>
+    <p>Si dejas vacía la contraseña de una persona nueva, se le asigna una de 8 números.</p>
+    <label class="button outline file-button"><${Icon} name="document" />Elegir archivo CSV<input type="file" accept=".csv,.txt,text/csv" disabled=${busy} onChange=${choose} /></label>
+    <${Field} label="O pega aquí las dos columnas de Excel" multiline rows="7" autocomplete="off" autocapitalize="none" spellcheck=${false} value=${text} disabled=${busy} onInput=${setText} />
     ${wrong.length > 0 && html`<div class="problem" role="status"><${Icon} name="warning" /><div><p>${wrong.length === 1 ? "1 renglón no se guardará" : `${wrong.length} renglones no se guardarán`}:</p>
       <ul>${wrong.slice(0, 5).map((item) => html`<li key=${item.line}>Renglón ${item.line} (${item.text}): ${item.problem}</li>`)}${wrong.length > 5 && html`<li>y ${wrong.length - 5} más</li>`}</ul></div></div>`}
+    ${blanks > 0 && html`<p class="note"><${Icon} name="key" /><span>${blanks} ${blanks === 1 ? "persona" : "personas"} sin contraseña en la lista: si es nueva se le asigna una; si ya tiene cuenta conserva la suya.</span></p>`}
     ${shared > 0 && html`<p class="note"><${Icon} name="warning" /><span>${shared} personas comparten contraseña con alguien más. Cualquiera de ellas podría entrar con el número de otra.</span></p>`}
     <${ProblemText}>${problem}<//>
     <button class="button" disabled=${busy}>${busy ? `Guardando ${done} de ${rows.length}` : rows.length ? `Guardar ${rows.length} ${rows.length === 1 ? "cuenta" : "cuentas"}` : "Guardar cuentas"}</button></form><//>`;

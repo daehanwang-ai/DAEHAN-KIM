@@ -1,5 +1,5 @@
 // Panel: una contraseña por área. Resumen, VOC, opiniones y publicaciones del proveedor.
-import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { AverageChart, Change, Distribution, hours, OptionBars, Opposites, Tile } from "./charts.js";
 import {
@@ -7,11 +7,12 @@ import {
   periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, toCsv, vocStats,
 } from "./logic.js";
 import { DishesPanel, LivePanel, MaterialsPanel } from "./board.js";
+import { translate } from "./idioma.js";
 import { PhotoDialog } from "./mine.js";
 import { Owner } from "./owner.js";
 import { Publications } from "./publish.js";
 import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
-import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Segments, Sign, StarRow, StatusBadge, toast, useAction, useLoad } from "./ui.js";
+import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, LanguageButton, ProblemText, saveFile, Segments, Sign, StarRow, StatusBadge, Title, toast, useAction, useLoad } from "./ui.js";
 
 const STARS = [1, 2, 3, 4, 5];
 const go = (hash) => { location.hash = hash; };
@@ -39,11 +40,11 @@ export function Admin({ path }) {
 function Gate({ first, notice, onEnter }) {
   const [chosen, setChosen] = useState(first === OWNER || AREAS[first] ? first : null);
   const areas = activeAreas();
-  return html`<header class="top"><a class="brand" href="#/" aria-label="SEMEX, inicio"><img src="img/logo.webp" alt="" width="58" height="43" /></a><nav><a class="top-link" href="#/"><${Icon} name="back" />Empleados</a></nav></header>
-    <main><div class="page gate"><h1>Panel de administración</h1>
+  return html`<header class="top"><a class="brand" href="#/" aria-label="SEMEX, inicio"><img src="img/logo.webp" alt="" width="58" height="43" /></a><nav><${LanguageButton} /><a class="top-link" href="#/"><${Icon} name="back" />Empleados</a></nav></header>
+    <main><div class="page gate"><${Title}>Panel de administración<//>
       ${notice ? html`<p class="problem" role="alert"><${Icon} name="warning" /><span>${notice}</span></p>` : html`<p>Elige tu área y escribe la contraseña que te dio Servicios Generales.</p>`}
       <ul class="doors">${areas.map((area) => html`<li key=${area.id}><button type="button" class="door" onClick=${() => setChosen(area.id)}><${Sign} area=${area} size="small" /><strong>${area.name}</strong><${Icon} name="lock" /></button></li>`)}</ul>
-      <button type="button" class="door owner-door" onClick=${() => setChosen(OWNER)}><${Icon} name="key" /><strong>Propietario</strong><small>Contraseñas, avisos y comparativo</small></button>
+      <button type="button" class="door owner-door" onClick=${() => setChosen(OWNER)}><${Icon} name="key" /><strong>Propietario</strong><small>Accesos, empleados y comparativo</small></button>
       ${chosen && html`<${PasswordDialog} key=${chosen} id=${chosen} onEnter=${() => onEnter(chosen)} onClose=${() => setChosen(null)} />`}
     </div></main>`;
 }
@@ -72,8 +73,8 @@ export function Shell({ title, icon, color, tabs, tab, base, back, onLeave, chil
   const current = useRef(null);
   useEffect(() => { current.current?.scrollIntoView({ inline: "center", block: "nearest" }); }, [tab]); // en el teléfono no caben todas
   return html`<header class="panel-top" style=${{ "--area": color }}>
-      <div class="panel-title">${back ? html`<a class="icon-button" href=${back}><${Icon} name="back" label="Volver a Propietario" /></a>` : html`<span class="sign small"><${Icon} name=${icon} /></span>`}<div><small>Admin</small><h1>${title}</h1></div></div>
-      <nav class="panel-exits"><a class="top-link" href="#/">Ver como empleado</a><button type="button" class="top-link" onClick=${onLeave}><${Icon} name="exit" />Salir</button></nav>
+      <div class="panel-title">${back ? html`<a class="icon-button" href=${back}><${Icon} name="back" label="Volver a Propietario" /></a>` : html`<span class="sign small"><${Icon} name=${icon} /></span>`}<div><small>Admin</small><${Title} name=${[tabs.find(([id]) => id === tab)?.[1], title]}>${title}<//></div></div>
+      <nav class="panel-exits"><${LanguageButton} /><a class="top-link" href="#/">Ver como empleado</a><button type="button" class="top-link" onClick=${onLeave}><${Icon} name="exit" />Salir</button></nav>
     </header>
     <nav class="tabs" aria-label="Secciones del panel">${tabs.map(([id, text, count]) => html`<a key=${id} ref=${id === tab ? current : null} href=${`${base}/${id}`} aria-current=${id === tab ? "page" : undefined}>${text}${count > 0 && html`<span class="dot">${count}</span>`}</a>`)}</nav>
     <main><div class="page panel">${children}</div></main>`;
@@ -192,7 +193,9 @@ async function exportPeriod(area, period, { rows, vocs }) {
   for (const item of comments) table.push([item.day, "Comentario", 1, item.stars, labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect), item.comment]);
   for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : "", voc.urgent ? "Sí" : ""]);
   for (const cheer of cheers) table.push([cheer.day, "Ánimo", 1, "", "", "", "", cheer.text]);
-  saveFile(new Blob([toCsv(table.map((row) => [...row, ...Array(table[0].length - row.length).fill("")]))], { type: "text/csv;charset=utf-8" }), `semex-${area.id}-${period.start}.csv`);
+  const written = ["Texto", "Lugar", "Contacto", "Respuesta"].map((name) => table[0].indexOf(name)); // lo que escribieron las personas no se traduce
+  const cells = table.map((row, line) => row.map((cell, i) => (line && (written.includes(i) || row[1] !== "VOC" && i === 7) ? cell : translate(cell))));
+  saveFile(new Blob([toCsv(cells.map((row) => [...row, ...Array(table[0].length - row.length).fill("")]))], { type: "text/csv;charset=utf-8" }), `semex-${area.id}-${period.start}.csv`);
 }
 
 // ---------------------------------------------------------------- VOC
@@ -210,7 +213,7 @@ function VocInbox({ area, pending, isOwner }) {
       const sorted = [...(vocs ?? [])].sort((a, b) => (filter === "open" ? Boolean(b.urgent) - Boolean(a.urgent) || a.createdAt - b.createdAt : b.createdAt - a.createdAt)); // primero lo urgente y lo que lleva más tiempo esperando
       return sorted.length ? html`<ul class="inbox">${sorted.map((voc) => html`<li key=${voc.id}><button type="button" class="card inbox-item" onClick=${() => setChosen(voc)}>
           <span class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}${isLate(voc, api.serverNow()) && html`<span class="badge late">Más de 3 días</span>`}<span>${momentTitle(voc.createdAt, today)}</span></span>
-          <strong>${labelOf(area.topics, voc.topic)}${voc.place && `, ${voc.place}`}</strong><span class="excerpt">${voc.text}</span>${voc.photo && html`<span class="hint"><${Icon} name="camera" />Con foto</span>`}</button></li>`)}</ul>`
+          <strong>${translate(labelOf(area.topics, voc.topic))}${voc.place && `, ${voc.place}`}</strong><span class="excerpt">${voc.text}</span>${voc.photo && html`<span class="hint"><${Icon} name="camera" />Con foto</span>`}</button></li>`)}</ul>`
         : html`<${Empty} title=${filter === "open" ? "No hay VOC pendientes" : "Sin VOC en este periodo"} />`;
     }}<//>
     ${chosen && html`<${VocDialog} key=${chosen.id} area=${area} voc=${chosen} isOwner=${isOwner} onChanged=${changed} onClose=${() => setChosen(null)} />`}

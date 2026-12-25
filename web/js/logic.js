@@ -162,7 +162,7 @@ export function periodTitle({ kind, start }) {
 export const periodTag = ({ kind, start }) => (kind === "week" ? `s${start}` : kind === "month" ? `m${start}` : null);
 
 export function bucketsOf({ kind, start }) {
-  if (kind === "year") return MONTHS.map((name, i) => ({ tag: `m${start}-${String(i + 1).padStart(2, "0")}`, short: capital(name.slice(0, 3)), title: `${capital(name)} ${start}` }));
+  if (kind === "year") return MONTHS.map((name, i) => ({ tag: `m${start}-${String(i + 1).padStart(2, "0")}`, short: name.slice(0, 3), title: `${capital(name)} ${start}` }));
   const first = kind === "week" ? start : `${start}-01`;
   const total = kind === "week" ? 7 : new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5)), 0)).getUTCDate();
   return Array.from({ length: total }, (_, i) => {
@@ -244,22 +244,53 @@ export function employeePasswordProblem(password, number) {
 /** Ocho cifras al azar: fáciles de dictar y de escribir. No empieza con 0 porque Excel lo quitaría. */
 export const randomDigits = (random) => Array.from(random, (byte, i) => (i ? byte % 10 : 1 + (byte % 9))).join("");
 
-/** Dos columnas de Excel: número y contraseña. { rows, wrong: [{ line, text, problem }], shared: personas con una contraseña repetida } */
+/** Celdas de un renglón: separadas por tabulador (pegado), por coma o punto y coma (CSV) o por espacios. */
+function readCells(text) {
+  if (text.includes("\t")) return text.split("\t").map((cell) => cell.trim());
+  if (!/[;,]/.test(text)) return text.split(/\s+/);
+  const cells = [""];
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"' && quoted && text[i + 1] === '"') { cells[cells.length - 1] += '"'; i++; }
+    else if (char === '"') quoted = !quoted;
+    else if (!quoted && (char === "," || char === ";")) cells.push("");
+    else cells[cells.length - 1] += char;
+  }
+  return cells.map((cell) => cell.trim().replace(/^="(.*)"$/, "$1").replace(/^'(?=[=+\-@])/, ""));
+}
+/** Lista completa para editar en Excel y volver a subir. Una contraseña de puros números se protege: Excel le quitaría los ceros. */
+export function accountsCsv(accounts) {
+  const cell = (value) => `"${(/^[\d.,:/+\-eE]+$/.test(value) ? `="${value}"` : /^[=+\-@]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
+  return `\ufeff${[["Número de empleado", "Contraseña"], ...accounts.map(({ number, password }) => [number, password])].map((row, i) => (i ? `"${row[0]}",${cell(row[1])}` : row.map((name) => `"${name}"`).join(","))).join("\r\n")}\r\n`;
+}
+
+/**
+ * Dos columnas de Excel: número y contraseña. Con la contraseña vacía ("") se asigna sola al guardar.
+ * { rows, wrong: [{ line, text, problem }], blanks: personas sin contraseña en la lista, shared: personas con una contraseña repetida }
+ */
 export function readAccounts(raw) {
   const rows = new Map();
   const wrong = [];
-  raw.split(/\r?\n/).forEach((source, i) => {
+  const lines = raw.split(/\r?\n/);
+  const isOnlyNumbers = lines.every((line) => !/[\t;,]|\S\s+\S/.test(line)); // una sola columna copiada de Excel
+  lines.forEach((source, i) => {
     const text = source.trim();
     if (!text || (i === 0 && !/\d/.test(text))) return; // renglón vacío o encabezado
-    const cells = text.split(text.includes("\t") ? "\t" : /[;,]/.test(text) ? /[;,]/ : /\s+/).map((cell) => cell.trim());
+    const cells = readCells(/^\s/.test(source) ? text : source.trimEnd() + (/\t\s*$/.test(source) ? "\t" : ""));
+    if (!cells.some(Boolean)) return;
     const number = cleanNumber(cells[0]);
     const password = cells[1] ?? "";
-    const problem = !isNumber(number) ? "El número no es válido." : rows.has(number) ? "Este número está repetido." : employeePasswordProblem(password, number);
+    const isBlank = !password && (cells.length > 1 || isOnlyNumbers);
+    const problem = !isNumber(number) ? "El número no es válido." : rows.has(number) ? "Este número está repetido." : isBlank ? null : employeePasswordProblem(password, number);
     if (problem) wrong.push({ line: i + 1, text: cells[0], problem }); else rows.set(number, password);
   });
   const times = new Map();
-  for (const password of rows.values()) times.set(password, (times.get(password) ?? 0) + 1);
-  return { rows: [...rows].map(([number, password]) => ({ number, password })), wrong, shared: [...times.values()].filter((n) => n > 1).reduce((sum, n) => sum + n, 0) };
+  for (const password of rows.values()) if (password) times.set(password, (times.get(password) ?? 0) + 1);
+  return {
+    rows: [...rows].map(([number, password]) => ({ number, password })), wrong, blanks: [...rows.values()].filter((password) => !password).length,
+    shared: [...times.values()].filter((n) => n > 1).reduce((sum, n) => sum + n, 0),
+  };
 }
 
 // ---------------------------------------------------------------- Publicaciones

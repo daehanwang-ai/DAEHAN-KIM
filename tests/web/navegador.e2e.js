@@ -56,6 +56,8 @@ async function login(page, number, password) {
   await page.getByLabel("Contraseña", { exact: true }).fill(password);
   await press(page, "Entrar");
 }
+/** Página nueva: su nombre está en la pestaña y el cursor en su título, donde empieza a leer el lector de pantalla. */
+const arrives = (page, title) => page.waitForFunction((expected) => document.title === expected && document.activeElement.tagName === "H1", title);
 const hasFocus = (locator) => locator.evaluate((element) => element === document.activeElement);
 const stopValues = (scope) => scope.locator(".line.editable input").evaluateAll((inputs) => inputs.map(({ value }) => value));
 /** Lo que recibe un campo al pegar celdas copiadas de Excel. */
@@ -155,7 +157,7 @@ for (let round = 1; round <= ROUNDS; round++) {
     await t.test("crea una contraseña distinta para cada área y recibe el mensaje para el proveedor", async () => {
       await go(owner, "#/admin/owner/accesos");
       const row = (name) => owner.locator(".settings-list li", { hasText: name });
-      await press(row("Comedor"), "Crear");
+      await press(row("Comedor"), "Dar acceso");
       await dialog(owner).getByLabel("Contraseña nueva").fill("corta");
       await press(dialog(owner), "Guardar contraseña");
       await see(dialog(owner).getByText("Usa al menos 8 caracteres."));
@@ -164,7 +166,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(dialog(owner).getByText(`Contraseña: ${passwords.comedor}`));
       await press(dialog(owner), "Listo");
       await see(row("Comedor").getByText(/Activa/));
-      await press(row("Transporte"), "Crear");
+      await press(row("Transporte"), "Dar acceso");
       passwords.transporte = await dialog(owner).getByLabel("Contraseña nueva").inputValue();
       assert.match(passwords.transporte, /^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
       await press(dialog(owner), "Guardar contraseña");
@@ -181,7 +183,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(owner, "Mensaje para Comedor");
       await see(dialog(owner).getByText(`Contraseña: ${passwords.comedor}`));
       await press(dialog(owner), "Cerrar");
-      await owner.getByRole("link", { name: "Entrar a Transporte" }).click();
+      await owner.getByRole("link", { name: "Abrir panel de Transporte" }).click();
       await see(owner.locator(".panel-title h1", { hasText: "Transporte" }));
       assert.deepEqual(await owner.locator(".tabs a").allInnerTexts(), ["Resumen", "VOC", "Opiniones", "En vivo", "Publicar"]);
     });
@@ -209,10 +211,10 @@ for (let round = 1; round <= ROUNDS; round++) {
     await t.test("cuentas: el propietario pega la lista de Excel, agrega a una persona y ve las contraseñas vigentes", async () => {
       await go(owner, "#/admin/owner/empleados");
       await see(owner.getByText("Todavía no hay cuentas"));
-      await press(owner, "Pegar lista de Excel");
+      await press(owner, "Subir lista (CSV)");
       await press(dialog(owner), "Guardar cuentas");
-      await see(dialog(owner).getByText("Pega al menos un renglón con número y contraseña."));
-      await dialog(owner).getByLabel("Número y contraseña").fill("Número\tContraseña\n00451\tclave-0451\n7001\tclave-7001\n7002\tclave-7002\n7004\t123\n");
+      await see(dialog(owner).getByText("Elige el archivo o pega al menos un renglón con número y contraseña."));
+      await dialog(owner).getByLabel("O pega aquí las dos columnas de Excel").fill("Número\tContraseña\n00451\tclave-0451\n7001\tclave-7001\n7002\tclave-7002\n7004\t123\n");
       await see(dialog(owner).getByText(/Renglón 5 \(7004\): Usa al menos 6 caracteres/));
       await press(dialog(owner), "Guardar 3 cuentas");
       await see(owner.getByText("3 nuevas, 0 con contraseña nueva, 0 sin cambios"));
@@ -264,6 +266,11 @@ for (let round = 1; round <= ROUNDS; round++) {
       await employee.goto(qr);
       await see(employee.getByRole("heading", { name: "¿Cómo te fue hoy?" }));
       assert.equal(new URL(employee.url()).hash, "#/");
+      assert.equal(await employee.title(), "SEMEX");
+      await employee.getByRole("link", { name: /Comedor/ }).click();
+      await arrives(employee, "Comedor - SEMEX");
+      await employee.getByRole("link", { name: "Volver al inicio" }).click();
+      await arrives(employee, "SEMEX");
       assert.deepEqual(await employee.locator(".tile strong").allInnerTexts(), ["Comedor", "Transporte", "Limpieza y baños", "Mantenimiento", "Dormitorio", "Vigilancia y accesos", "MRO", "Otros servicios"]);
       assert.equal(await employee.getByText("Nómina").count(), 0);
     });
@@ -314,6 +321,12 @@ for (let round = 1; round <= ROUNDS; round++) {
       await employee.getByRole("link", { name: /Comedor/ }).click();
       await see(employee.getByText("Hay opción sin picante."));
       await hasPixels(employee.getByAltText("Menú coreano, página 1"));
+      await employee.locator(".page-image").focus(); // también sin tocar la pantalla: abre, amplía y cierra con el teclado
+      await employee.keyboard.press("Enter");
+      await button(dialog(employee), "Ampliar").press("Enter");
+      await see(dialog(employee).locator(".viewer.large"));
+      await employee.keyboard.press("Escape");
+      await employee.waitForFunction(() => !document.querySelector("dialog") && document.activeElement.matches(".page-image")); // el cursor vuelve a donde estaba
     });
 
     await t.test("transporte sube una ruta en PDF con sus paradas; el empleado la ve en pantalla y descarga el PDF", async () => {
@@ -648,6 +661,13 @@ for (let round = 1; round <= ROUNDS; round++) {
         await checkColumns(vendor, `tablero, ${kind}`);
       }
       await press(vendor, "Semana");
+      assert.equal(await vendor.title(), "Resumen - Comedor - SEMEX");
+      const columns = vendor.locator(".column");
+      await see(columns);
+      assert.equal(await vendor.locator(".column[tabindex='0']").count(), 1, "con Tab se llega una vez a la gráfica");
+      await columns.first().focus();
+      await vendor.keyboard.press("ArrowRight");
+      assert.ok(await hasFocus(columns.nth(1)), "dentro de la gráfica se avanza con las flechas");
       await see(vendor.locator(".bars", { hasText: "Comida" }).getByText("3.7 (3)"));
       const menus = vendor.locator(".chart", { hasText: "Por menú" });
       await see(menus.locator(".bars > div", { hasText: "Coreano" }).getByText("4.0 (1)"));
@@ -793,6 +813,73 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(dialog(employee).getByText("El equipo recibirá tu mensaje"));
       await press(dialog(employee), "Listo");
       assert.equal((await database.list("areas/limpieza/cheers")).length, 1);
+    });
+
+    await t.test("lista de empleados: se descarga en CSV y el mismo archivo se vuelve a subir, con una persona más", async () => {
+      await go(owner, "#/admin/owner/empleados");
+      await reload(owner);
+      const [download] = await Promise.all([owner.waitForEvent("download"), press(owner, "Descargar lista (CSV)")]);
+      const text = fs.readFileSync(await download.path(), "utf8");
+      assert.match(text, /^\ufeff"Número de empleado","Contraseña"\r\n/);
+      const people = text.trim().split("\r\n").length - 1;
+      assert.equal(await owner.locator(".account").count(), people);
+      await press(owner, "Subir lista (CSV)");
+      const upload = (name, content) => dialog(owner).locator("input[type=file]").setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.from(content) });
+      await upload("lista.xlsx", "PK\u0003\u0004");
+      await see(dialog(owner).getByText(/Es un libro de Excel/));
+      await upload("lista.csv", `${text}"7099","clave-7099"\r\n`);
+      await press(dialog(owner), `Guardar ${people + 1} cuentas`);
+      await see(owner.getByText(`1 nuevas, 0 con contraseña nueva, ${people} sin cambios`));
+      await see(owner.locator(".account", { hasText: "7099" }));
+      await press(owner, "Subir lista (CSV)"); // solo números: el sistema asigna la contraseña y conserva las que ya había
+      await upload("numeros.csv", "Número de empleado,Contraseña\r\n7098,\r\n7099,\r\n");
+      await see(dialog(owner).getByText(/2 personas sin contraseña en la lista/));
+      await press(dialog(owner), "Guardar 2 cuentas");
+      await see(owner.getByText(/1 nuevas, 0 con contraseña nueva, 1 sin cambios\. Descarga la lista/));
+      const [second] = await Promise.all([owner.waitForEvent("download"), press(owner, "Descargar lista (CSV)")]);
+      const list = fs.readFileSync(await second.path(), "utf8");
+      assert.match(list, /"7098","=""[1-9]\d{7}"""\r\n/);
+      assert.match(list, /"7099","clave-7099"\r\n/);
+    });
+
+    await t.test("coreano: un botón cambia toda la página, se recuerda y no queda ninguna frase en español", async () => {
+      const place = await employee.evaluate(() => location.hash);
+      const written = new Set(); // lo que no está en el diccionario porque lo escribió una persona
+      const collect = async (page, hashes) => {
+        for (const hash of hashes) {
+          await go(page, hash);
+          await page.waitForTimeout(350);
+          await page.locator(".loading").first().waitFor({ state: "detached" });
+          for (const text of await page.evaluate(async () => [...(await import("/js/idioma.js")).missing])) written.add(text);
+          const size = page.viewportSize();
+          await page.setViewportSize({ width: 320, height: 800 });
+          await checkLayout(page, `coreano, ${hash}`);
+          await page.setViewportSize(size);
+        }
+      };
+      await go(employee, "#/");
+      await press(employee, "한국어");
+      await see(employee.getByRole("heading", { name: "오늘 하루 어떠셨습니까?" }));
+      await reload(employee);
+      await see(employee.getByRole("heading", { name: "오늘 하루 어떠셨습니까?" }));
+      assert.equal(await employee.evaluate(() => document.documentElement.lang), "ko");
+      const areas = ["comedor", "transporte", "limpieza", "mantenimiento", "dormitorio", "vigilancia", "mro"];
+      await collect(employee, ["#/", ...areas.map((id) => `#/a/${id}`), "#/mis"]);
+      await go(employee, "#/a/limpieza");
+      await press(employee, /신고·제안/);
+      await see(dialog(employee).getByText("오늘 VOC를 이미 보내셨습니다").or(dialog(employee).getByText(/VOC/)));
+      await press(dialog(employee), "닫기");
+      await press(owner, "한국어");
+      await collect(owner, [...["resumen", "accesos", "avisos", "qr", "empleados", "areas"].map((tab) => `#/admin/owner/${tab}`), ...areas.flatMap((id) => ["resumen", "voc", "opiniones", "vivo", "publicar"].map((tab) => `#/admin/${id}/${tab}`)), "#/admin/comedor/platillos", "#/admin/mro/materiales"]);
+      await go(owner, "#/admin/owner/accesos");
+      await see(owner.getByRole("heading", { name: "업체별 관리자 권한" }));
+      await see(owner.locator(".tabs a", { hasText: "업체 권한" }));
+      const people = ["Cambio de unidad en la ruta 1", "Buzón general", "Bibimbap", "Enchiladas", "Alameda Hidalgo", "Av. 5 de Febrero y Zaragoza", "Plaza del Parque", "Planta, acceso 1", "Ruta 1 Centro", "Barra 1", "Llaves con llavero rojo", "Auditoría el lunes", "Fuga grande junto al tablero eléctrico"];
+      assert.deepEqual([...written].filter((text) => !people.includes(text)), []);
+      for (const page of [employee, owner]) { await press(page, "Español"); await see(page.getByRole("button", { name: "한국어" })); }
+      await go(employee, "#/");
+      await see(employee.getByRole("heading", { name: "¿Cómo te fue hoy?" }));
+      await go(employee, place);
     });
 
     await t.test("todas las pantallas caben de 320 a 1280 px y cumplen accesibilidad WCAG AA", async () => {

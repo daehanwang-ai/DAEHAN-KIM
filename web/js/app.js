@@ -1,13 +1,14 @@
 // Estructura de la página: encabezado, inicio y navegación por la dirección (#/a/comedor, #/mis, #/admin).
-import { html, render, useEffect, useState } from "../vendor/preact-htm.js";
+import { html, render, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { AreaPage } from "./area.js";
 import { MyBus } from "./live.js";
 import { Login } from "./identity.js";
+import { startLanguage } from "./idioma.js";
 import { AREA_IDS, AREAS, isLive, rangeTitle } from "./logic.js";
 import { MinePage } from "./mine.js";
 import { activeAreas, areaOf, loadMine, loadPortal, refreshOnReturn, sentToday, useStore } from "./store.js";
-import { Icon, LoadProblem, Loading, Sign, Toasts, useLoad } from "./ui.js";
+import { Icon, LanguageButton, LoadProblem, Loading, Sign, Title, Toasts, useLoad } from "./ui.js";
 
 const readRoute = (hash = location.hash) => {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
@@ -51,7 +52,7 @@ function Header() {
   return html`<header class="top">
     <a class="brand" href="#/" aria-label="SEMEX, inicio"><img src="img/logo.webp" alt="" width="58" height="43" /></a>
     <nav>${api.me() && html`<a class="top-link" href="#/mis"><${Icon} name="history" />Mis envíos${news > 0 && html`<span class="dot">${news}<span class="hidden"> con respuesta nueva</span></span>`}</a>`}
-      <a class="top-link admin" href="#/admin"><${Icon} name="lock" />Admin</a></nav>
+      <${LanguageButton} /><a class="top-link admin" href="#/admin"><${Icon} name="lock" />Admin</a></nav>
   </header>`;
 }
 
@@ -69,7 +70,7 @@ function Home() {
     ${urgent.map((post) => html`<a class="alert" key=${post.id} href=${`#/a/${post.area.id}`}><${Icon} name="warning" label="Urgente" /><span><strong>${post.title}</strong><small>${post.area.name}</small></span><${Icon} name="next" /></a>`)}
     <${MyBus} />
     ${others.length > 0 && html`<section class="news"><h2>Avisos</h2>${others.map((post) => html`<a class="news-item" key=${post.id} href=${`#/a/${post.area.id}`}><${Sign} area=${post.area} size="tiny" /><span><strong>${post.title}</strong><small>${post.area.name}</small></span></a>`)}</section>`}
-    <div class="welcome"><h1>¿Cómo te fue hoy?</h1><p>Elige un servicio para calificarlo, reportar algo o ver sus avisos.</p></div>
+    <div class="welcome"><${Title} name="">¿Cómo te fue hoy?<//><p>Elige un servicio para calificarlo, reportar algo o ver sus avisos.</p></div>
     <ul class="signs">${areas.map((area) => html`<li key=${area.id}><${Tile} area=${area} today=${today} /></li>`)}</ul>
     <footer class="legal"><p>Los proveedores no ven quién envió cada mensaje. Servicios Generales sí ve el número de empleado de cada VOC, pero no el de las calificaciones ni el de los ánimos. Servicios Generales también asigna y conoce tu contraseña: no uses una personal.</p></footer>
   </div>`;
@@ -89,6 +90,7 @@ function Tile({ area, today }) {
 export async function startApp(root) {
   // Quien administra no tiene número de empleado: el QR lo lleva directo a su panel
   if (!api.me() && api.admin() && ["", "#", "#/"].includes(location.hash)) location.replace(`#/admin/${api.admin().id}`);
+  await startLanguage();
   render(html`<${App} />`, root);
   await loadPortal();
   loadMine();

@@ -1,6 +1,7 @@
 // Lo que comparten las pantallas: portal, lo enviado hoy y si hay respuestas nuevas.
-import { useEffect, useState } from "../vendor/preact-htm.js";
+import { useEffect, useState } from "./html.js";
 import { api } from "./api.js";
+import { changeLanguage } from "./idioma.js";
 import { AREA_IDS, AREAS, cleanPortal, dayOf } from "./logic.js";
 
 const state = { areas: null, error: null, today: null, sent: [], news: 0, ended: false }; // ended: la cuenta dejó de valer en este teléfono
@@ -24,6 +25,10 @@ export function useStore() {
   return state;
 }
 
+export async function switchLanguage() {
+  await changeLanguage();
+  change({});
+}
 export async function loadPortal() {
   try {
     const areas = cleanPortal(await api.openPortal());

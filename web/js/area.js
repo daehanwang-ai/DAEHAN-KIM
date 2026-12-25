@@ -1,5 +1,5 @@
 // Página de un área para el empleado: menú o rutas, estrellas, VOC y ánimo.
-import { html, useEffect, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { compressImage } from "./files.js";
 import {
@@ -8,7 +8,7 @@ import {
 import { Arrival, Dishes, LiveBoard, Materials, readStop, routeState, StateBadge, useNow, writeStop } from "./live.js";
 import { LoginSheet } from "./identity.js";
 import { areaOf, leave, loadMine, sentToday, useStore, watchVoc } from "./store.js";
-import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, useAction, useBlobUrl, Viewer } from "./ui.js";
+import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, Title, useAction, useBlobUrl, Viewer } from "./ui.js";
 
 export function AreaPage({ id, place = "" }) {
   const { today } = useStore();
@@ -19,7 +19,7 @@ export function AreaPage({ id, place = "" }) {
   const close = () => setSheet(null);
 
   return html`<div class="area-page" style=${{ "--area": area.color }}>
-    <header class="area-band"><a class="icon-button" href="#/"><${Icon} name="back" label="Volver al inicio" /></a><${Icon} name=${area.icon} /><div><h1>${area.name}</h1><p>${AREAS[id].hint}</p></div></header>
+    <header class="area-band"><a class="icon-button" href="#/"><${Icon} name="back" label="Volver al inicio" /></a><${Icon} name=${area.icon} /><div><${Title}>${area.name}<//><p>${AREAS[id].hint}</p></div></header>
 
     <${PostList} title="Avisos" posts=${live.filter((post) => post.kind === "notice")} />
 

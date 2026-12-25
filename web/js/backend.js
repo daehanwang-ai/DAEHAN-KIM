@@ -1,6 +1,6 @@
 // Único archivo que conoce Firebase. El resto de la página usa las funciones que devuelve createBackend().
 // La versión de demostración (demo/backend.js) ofrece las mismas funciones con datos de ejemplo.
-import { addDays, AREA_IDS, dayOf, isClosedTag, LIMITS, mondayOf, monthOf, newId, openCatalog, OWNER, packCatalog, Problem, ratingTags, slotOf } from "./logic.js";
+import { addDays, AREA_IDS, dayOf, isClosedTag, LIMITS, mondayOf, monthOf, newId, openCatalog, OWNER, packCatalog, Problem, randomDigits, ratingTags, slotOf } from "./logic.js";
 import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 
 const FILE_BYTES = 900_000;
@@ -368,14 +368,15 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   const readAccount = async (number) => (await panel.get(`accounts/${number}`)).data;
   const listAccounts = async (limit, after) => (await panel.list("accounts", { limit, after })).map(({ id, name, data }) => ({ number: id, name, ...data }));
   const countAccounts = () => panel.count("accounts");
-  /** Crea cuentas o cambia su contraseña. [rows]: { number, password }. Repetir la misma lista no cambia nada. Devuelve { created, changed, same }. */
+  /** Crea cuentas o cambia su contraseña. [rows]: { number, password }; con password "" se asigna sola a las cuentas nuevas. Repetir la misma lista no cambia nada. Devuelve { created, changed, same }. */
   async function saveAccounts(rows, onProgress = () => {}) {
     const result = { created: 0, changed: 0, same: 0 };
     for (let i = 0; i < rows.length; i += ACCOUNT_BATCH) {
       const batch = rows.slice(i, i + ACCOUNT_BATCH);
       const saved = await panel.getMany(batch.map(({ number }) => `accounts/${number}`));
-      const writes = await Promise.all(batch.map(async ({ number, password }) => {
+      const writes = await Promise.all(batch.map(async ({ number, password: chosen }) => {
         const old = saved.get(`accounts/${number}`);
+        const password = chosen || old?.password || randomDigits(random(8)); // sin contraseña en la lista: conserva la suya o recibe una
         if (old?.password === password) { result.same++; return []; }
         result[old ? "changed" : "created"]++;
         const login = await loginOf(number, password, crypto);

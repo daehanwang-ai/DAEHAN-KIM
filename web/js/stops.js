@@ -1,5 +1,5 @@
 // Editor de paradas: la misma línea que ve el empleado, con la hora y el nombre editables.
-import { html, useEffect, useRef } from "../vendor/preact-htm.js";
+import { html, useEffect, useRef } from "./html.js";
 import { cleanTime, LIMITS, readStops } from "./logic.js";
 import { Icon } from "./ui.js";
 

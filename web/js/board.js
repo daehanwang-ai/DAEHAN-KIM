@@ -1,6 +1,7 @@
 // Panel: estado en vivo de cada área, platillos del comedor y lista de materiales de MRO.
-import { html, useEffect, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
+import { translate } from "./idioma.js";
 import { StateBadge, useNow } from "./live.js";
 import { addDays, AREAS, CONTAINS, dayTitle, isLive, labelOf, LIMITS, menuTitle, readCatalog, routeName, rowState, sinceTitle } from "./logic.js";
 import { loadPortal, useStore } from "./store.js";
@@ -25,7 +26,7 @@ export function LivePanel({ area }) {
   // Al cambiar de estado se borra la nota anterior: "Llega el viernes" ya no aplica cuando funciona
   const choose = async (row, state) => {
     if (state === "retraso") return setLate(row);
-    if (!(await save({ ...row, state, minutes: 0, note: state === row.state ? row.note : "" }))) toast(`${row.name}: ${labelOf(states, state).toLowerCase()}`);
+    if (!(await save({ ...row, state, minutes: 0, note: state === row.state ? row.note : "" }))) toast(`${translate(row.name)}: ${translate(labelOf(states, state))}`);
     return undefined;
   };
   const remove = async () => { if (!(await run(async () => { await api.removeRow(area.id, removing.id); await loadPortal(); }))) { setRemoving(null); toast("Renglón quitado"); } };
@@ -43,7 +44,7 @@ export function LivePanel({ area }) {
     })}</ul>
     ${editing && html`<${RowDialog} area=${area} row=${editing} onSave=${save} busy=${busy} onClose=${() => setEditing(null)} />`}
     ${late && html`<${Dialog} title=${`Retraso de ${late.name}`} onClose=${() => setLate(null)}><p>¿Cuántos minutos tarde pasa por cada parada?</p>
-      <div class="chips">${DELAYS.map((minutes) => html`<button type="button" key=${minutes} class="chip" disabled=${busy} onClick=${async () => { if (!(await save({ ...late, state: "retraso", minutes, note: "" }))) { setLate(null); toast(`${late.name}: ${minutes} min de retraso`); } }}>${minutes} min</button>`)}</div><${ProblemText}>${problem}<//><//>`}
+      <div class="chips">${DELAYS.map((minutes) => html`<button type="button" key=${minutes} class="chip" disabled=${busy} onClick=${async () => { if (!(await save({ ...late, state: "retraso", minutes, note: "" }))) { setLate(null); toast(`${translate(late.name)}: ${translate(`${minutes} min de retraso`)}`); } }}>${minutes} min</button>`)}</div><${ProblemText}>${problem}<//><//>`}
     ${removing && html`<${Confirm} title=${`Quitar "${removing.name}"`} action="Quitar" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>Los empleados dejarán de verlo.<//>`}
   </section>`;
 }

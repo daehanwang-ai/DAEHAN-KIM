@@ -1,8 +1,10 @@
 // Piezas de interfaz que comparten todas las pantallas.
-import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { ICONS } from "./icons.js";
+import { language, translate } from "./idioma.js";
 import { messageOf, STAR_WORDS, STATUS } from "./logic.js";
+import { switchLanguage } from "./store.js";
 
 export const Icon = ({ name, label }) => html`
   <svg class="icon" viewBox="0 0 24 24" role=${label ? "img" : "presentation"} aria-label=${label} aria-hidden=${label ? undefined : "true"}><path d=${ICONS[name] ?? ICONS.help} /></svg>`;
@@ -84,12 +86,26 @@ export function saveFile(blob, name) {
 // ---------------------------------------------------------------- Avisos breves
 let showToast = () => {};
 export const toast = (message) => showToast(message);
+export function LanguageButton() {
+  const isKorean = language() === "ko";
+  return html`<button type="button" class="top-link" translate="no" lang=${isKorean ? "es" : "ko"} onClick=${switchLanguage}>${isKorean ? "Español" : "한국어"}</button>`;
+}
+
+let isFirstPage = true;
+/** Título de la página. Al cambiar de página recibe el cursor, para que el teclado y el lector de pantalla empiecen ahí. [name]: el de la pestaña. */
+export function Title({ name, children }) {
+  const heading = useRef(null);
+  useEffect(() => { document.title = [...[name ?? children].flat().filter(Boolean).map((part) => translate(part)), "SEMEX"].join(" - "); });
+  useEffect(() => { if (!isFirstPage) heading.current.focus({ preventScroll: true }); isFirstPage = false; }, []);
+  return html`<h1 ref=${heading} tabindex="-1">${children}</h1>`;
+}
+
 export function Toasts() {
   const [message, setMessage] = useState(null);
   useEffect(() => { showToast = (text) => setMessage({ text }); }, []);
   useEffect(() => {
     if (!message) return undefined;
-    const timer = setTimeout(() => setMessage(null), 4500);
+    const timer = setTimeout(() => setMessage(null), Math.max(4500, message.text.length * 90)); // los largos duran más
     return () => clearTimeout(timer);
   }, [message]);
   return html`<div class="toasts" role="status" aria-live="polite">${message && html`<p class="toast">${message.text}</p>`}</div>`;
@@ -153,12 +169,12 @@ export function Confirm({ title, children, action, busy, problem, onConfirm, onC
   <//>`;
 }
 
-/** Imagen a pantalla completa. Tocar la imagen la amplía y se recorre con el dedo. */
+/** Imagen a pantalla completa. Tocar la imagen también la amplía; se recorre con el dedo o con las flechas. */
 export function Viewer({ urls, title, onClose }) {
   const [isLarge, setLarge] = useState(false);
   return html`<${Dialog} title=${title} wide onClose=${onClose}>
-    <p class="hint">Toca la imagen para ${isLarge ? "verla completa" : "ampliarla"}.</p>
-    <div class=${`viewer ${isLarge ? "large" : ""}`}>${urls.map((url, i) => html`<img key=${url} src=${url} alt=${`${title}, página ${i + 1}`} onClick=${() => setLarge(!isLarge)} />`)}</div>
+    <button type="button" class="link" onClick=${() => setLarge(!isLarge)}><${Icon} name="search" />${isLarge ? "Ver completa" : "Ampliar"}</button>
+    <div class=${`viewer ${isLarge ? "large" : ""}`} tabindex=${isLarge ? "0" : undefined} role="group" aria-label=${title}>${urls.map((url, i) => html`<img key=${url} src=${url} alt=${`${title}, página ${i + 1}`} onClick=${() => setLarge(!isLarge)} />`)}</div>
   <//>`;
 }
 

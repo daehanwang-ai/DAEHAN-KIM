@@ -1,9 +1,10 @@
 // Mis envíos: lo que la persona ha enviado, con las respuestas a sus VOC.
-import { html, useState } from "../vendor/preact-htm.js";
+import { html, useState } from "./html.js";
 import { api } from "./api.js";
+import { translate } from "./idioma.js";
 import { AREAS, dayTitle, folio, labelOf, momentTitle } from "./logic.js";
 import { areaOf, leave, loadMine, useStore, watchVoc } from "./store.js";
-import { Await, Dialog, Empty, Icon, LoadProblem, Loading, ProblemText, Sign, StarRow, StatusBadge, useBlobUrl, useLoad } from "./ui.js";
+import { Await, Dialog, Empty, Icon, LoadProblem, Loading, ProblemText, Sign, StarRow, StatusBadge, Title, useBlobUrl, useLoad } from "./ui.js";
 
 const PAGE = 30;
 const KINDS = { rate: "Calificación", voc: "VOC", cheer: "Ánimo" };
@@ -11,7 +12,7 @@ const KINDS = { rate: "Calificación", voc: "VOC", cheer: "Ánimo" };
 export function MinePage() {
   const me = api.me();
   return html`<div class="page">
-    <header class="page-head"><a class="icon-button" href="#/"><${Icon} name="back" label="Volver al inicio" /></a><h1>Mis envíos</h1></header>
+    <header class="page-head"><a class="icon-button" href="#/"><${Icon} name="back" label="Volver al inicio" /></a><${Title}>Mis envíos<//></header>
     <${List} key=${me.number} number=${me.number} onLeave=${() => leave()} />
   </div>`;
 }
@@ -55,7 +56,7 @@ function Voc({ area, id, text, isRecent, today }) {
   if (voc.data.missing) return html`<p class="text">${text}</p><p class="hint">Este VOC fue retirado por Servicios Generales.</p>`;
   const { status, topic, place, reply, updatedAt, photo, due, urgent } = voc.data;
   return html`
-    <p class="meta"><${StatusBadge} status=${status} />${urgent && html`<span class="badge bad">Urgente</span>`}<span>${labelOf(AREAS[area].topics, topic)}${place && `, ${place}`}</span><span>Folio ${folio(id)}</span></p>
+    <p class="meta"><${StatusBadge} status=${status} />${urgent && html`<span class="badge bad">Urgente</span>`}<span>${translate(labelOf(AREAS[area].topics, topic))}${place && `, ${place}`}</span><span>Folio ${folio(id)}</span></p>
     <p class="text">${voc.data.text}</p>
     ${photo && html`<button type="button" class="link" onClick=${() => setShowsPhoto(true)}>Ver mi foto</button>`}
     ${status === "progress" && due && html`<p><strong>Fecha estimada: ${dayTitle(due, today).toLowerCase()}</strong></p>`}

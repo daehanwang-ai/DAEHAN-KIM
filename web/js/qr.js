@@ -1,5 +1,5 @@
 // Códigos QR y cartel para imprimir.
-import { html, useEffect } from "../vendor/preact-htm.js";
+import { html, spanish, useEffect, useRef } from "./html.js";
 import qrcode from "../vendor/qr.js";
 import { Icon } from "./ui.js";
 
@@ -32,12 +32,13 @@ export function qrPng(text) {
 
 /** Hoja completa lista para imprimir. */
 export function Poster({ url, area, place, onClose }) {
-  useEffect(() => { scrollTo(0, 0); }, []);
-  return html`<div class="poster-tools"><button type="button" class="button quiet" onClick=${onClose}><${Icon} name="back" />Volver</button><button type="button" class="button" onClick=${() => print()}><${Icon} name="print" />Imprimir</button></div>
-    <article class="poster" style=${{ "--area": area?.color ?? "#1428A0" }}>
-      <header><span class="sign"><${Icon} name=${area?.icon ?? "star"} /></span><div><p>${area?.name ?? "Servicios de la planta"}</p>${place && html`<small>${place}</small>`}</div></header>
+  const printer = useRef(null);
+  useEffect(() => { scrollTo(0, 0); printer.current.focus(); }, []);
+  return html`<main><div class="poster-tools"><button type="button" class="button quiet" onClick=${onClose}><${Icon} name="back" />Volver</button><button type="button" class="button" ref=${printer} onClick=${() => print()}><${Icon} name="print" />Imprimir</button></div>
+    ${spanish`<article class="poster" lang="es" style=${{ "--area": area?.color ?? "#1428A0" }}>
+      <header><span class="sign"><${Icon} name=${area?.icon ?? "star"} /></span><div><p>${area?.name ?? "Servicios de la planta"}</p>${place && spanish`<small>${place}</small>`}</div></header>
       <h1>Escanea y opina</h1><${QrPicture} text=${url} />
       <p class="poster-steps">Abre la cámara de tu teléfono, apunta al código y toca las estrellas. No necesitas instalar nada.</p>
       <footer><img src="img/logo.webp" alt="SEMEX" width="87" height="64" /><p>Entra con tu número de empleado</p></footer>
-    </article>`;
+    </article>`}</main>`;
 }

@@ -1,11 +1,11 @@
 // Entrada de los empleados: número y la contraseña que asigna Servicios Generales. Una sola vez por teléfono.
-import { html, useState } from "../vendor/preact-htm.js";
+import { html, useState } from "./html.js";
 import { api } from "./api.js";
 import { cleanNumber, isNumber } from "./logic.js";
 import { entered, useStore } from "./store.js";
-import { Dialog, Field, Icon, ProblemText, useAction } from "./ui.js";
+import { Dialog, Field, Icon, ProblemText, Title, useAction } from "./ui.js";
 
-export const Login = () => html`<div class="page login"><div class="welcome"><h1>Entra a SEMEX</h1><p>Usa tu número de empleado y la contraseña que te dio Servicios Generales. Solo se pide una vez en este teléfono.</p></div>
+export const Login = () => html`<div class="page login"><div class="welcome"><${Title}>Entra a SEMEX<//><p>Usa tu número de empleado y la contraseña que te dio Servicios Generales. Solo se pide una vez en este teléfono.</p></div>
   <${LoginForm} />
   <p class="hint">Si olvidaste tu contraseña, pídela en Servicios Generales.</p>
   <a class="action" href="#/admin"><${Icon} name="lock" /><span><strong>Entrar como administrador</strong><small>Propietario y proveedores, sin número de empleado</small></span><${Icon} name="next" /></a></div>`;

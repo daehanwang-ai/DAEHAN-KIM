@@ -36,6 +36,14 @@ async function jpegUnder(limit, draw) {
 }
 
 /** JPG de [side] píxeles como máximo y menos de [limit] bytes: { bytes, w, h }. */
+/** Texto de un CSV. Excel lo guarda en UTF-8 o en la codificación de Windows, según la versión. */
+export async function readTextFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes[0] === 0x50 && bytes[1] === 0x4B) throw Object.assign(new Error("Es un libro de Excel. En Excel elige Guardar como, tipo CSV, y sube ese archivo."), { friendly: true });
+  if (bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder("utf-16le").decode(bytes);
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return new TextDecoder("windows-1252").decode(bytes); }
+}
+
 export async function compressImage(file, { side, limit }) {
   const image = await decode(file);
   const fit = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));

@@ -168,6 +168,18 @@ test("anonimato: lo que ve el proveedor no trae número, llave ni nada que una d
   }
 });
 
+test("lista de empleados sin contraseña: a las cuentas nuevas se les asigna una y las demás conservan la suya", async () => {
+  await site.owner.saveAccounts([{ number: "8101", password: "clave-8101" }]);
+  const result = await site.owner.saveAccounts([{ number: "8101", password: "" }, { number: "8102", password: "" }]);
+  assert.deepEqual(result, { created: 1, changed: 0, same: 1 });
+  assert.equal((await site.owner.readAccount("8101")).password, "clave-8101");
+  const { password } = await site.owner.readAccount("8102");
+  assert.match(password, /^[1-9]\d{7}$/);
+  const phone = device();
+  await phone.signIn("8102", password);
+  assert.equal(phone.me().number, "8102");
+});
+
 test("VOC: foto con límite, respuesta solo del área y sin tocar lo que escribió el empleado", async () => {
   const phone = await site.employee("2600");
   const vendor = await site.vendor("comedor");

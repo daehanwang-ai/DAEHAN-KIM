@@ -1,5 +1,5 @@
 // Lo que cambia durante el día, visto por el empleado: estado en vivo, mi camión, platillos y materiales.
-import { html, useEffect, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { AREAS, arrivalOf, CONTAINS, dayTitle, findMaterials, labelOf, leftTitle, menuTitle, routeName, rowState, sinceTitle } from "./logic.js";
 import { areaOf, loadPortal, useStore } from "./store.js";
@@ -37,12 +37,12 @@ export const writeStop = (value) => writeMemory(STOP, value);
 const rowOf = (area, post) => area.board.find((row) => row.id === post.id);
 export const routeState = (area, post, now) => rowState("transporte", rowOf(area, post), now);
 
-export function Arrival({ area, post, stop }) {
+export function Arrival({ area, post, stop, isLink }) {
   const now = useNow();
   const found = post.stops.find(({ name }) => name === stop);
   if (!found) return null;
   const { isCancelled, late, left, time } = arrivalOf(found.time, rowOf(area, post), now);
-  return html`<div class="arrival" role="status"><small>${found.name}</small>
+  return html`<div class="arrival" role=${isLink ? undefined : "status"}><small>${found.name}</small>
     <strong>${isCancelled ? "Hoy no pasa" : leftTitle(left)}</strong>
     <p>${isCancelled ? "Transporte canceló esta ruta por hoy." : `${left < 0 ? "Pasó" : "Pasa"} a las ${time}${late ? `, con ${late} min de retraso` : ""}`}</p></div>`;
 }
@@ -57,7 +57,7 @@ export function MyBus() {
   if (!stop) return null;
   const { left, isCancelled } = arrivalOf(stop.time, rowOf(area, post), now);
   if (!isCancelled && (left < 0 || left > 120)) return null;
-  return html`<a class="my-bus" href="#/a/transporte" style=${{ "--area": area.color }}><${Icon} name="bus" /><div><p>${routeName(post)}</p><${Arrival} area=${area} post=${post} stop=${stop.name} /></div><${Icon} name="next" /></a>`;
+  return html`<a class="my-bus" href="#/a/transporte" style=${{ "--area": area.color }}><${Icon} name="bus" /><div><p>${routeName(post)}</p><${Arrival} area=${area} post=${post} stop=${stop.name} isLink /></div><${Icon} name="next" /></a>`;
 }
 
 // ---------------------------------------------------------------- Platillos
