@@ -105,6 +105,7 @@ test("directo: no se puede calificar de más, en otro día, sin recibo ni con el
   await denied(intruder.commit(await handmade(phone, "comedor", { key: "b".repeat(64) })), "llave inventada");
   await denied(intruder.commit(await handmade(phone, "comedor", { key: other.me().key })), "llave de otra persona");
   await denied(intruder.commit(await handmade(phone, "cocina")), "área que no existe");
+  await denied(intruder.commit((await handmade(phone, "comedor", { day: tomorrow })).slice(0, 1)), "apartar un recibo de mañana");
   await intruder.commit(await handmade(phone, "comedor")); // escrito a mano, pero correcto: la regla no depende de la página
   await denied(intruder.commit(await handmade(phone, "comedor")), "segunda vez");
 });
@@ -163,6 +164,8 @@ test("VOC: foto con límite, respuesta solo del área y sin tocar lo que escribi
   const path = `areas/comedor/voc/${item}`;
   assert.equal((await phone.readVocPhoto("comedor", item)).size, 650_000);
   await denied(intruder.commit([server.create(`${path}/photo/2`, { data: bytes(10) })]), "segunda foto");
+  const plain = await (await site.employee("2601")).sendVoc("comedor", voc);
+  await denied(intruder.commit([server.create(`areas/comedor/voc/${plain}/photo/1`, { data: bytes(10) })]), "foto en el VOC de otra persona");
 
   const [seen] = (await vendor.listVoc("comedor", "status", "new")).filter((each) => each.id === item);
   assert.equal(seen.text, voc.text);
@@ -170,7 +173,7 @@ test("VOC: foto con límite, respuesta solo del área y sin tocar lo que escribi
   await denied(intruder.commit([server.merge(path, { status: "done", reply: "Intruso", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]));
   await denied(vendor.replyVoc(seen, { status: "done", reply: "" }), "cerrar sin respuesta");
   await denied(vendor.replyVoc(seen, { status: "new", reply: "Volver a nuevo" }));
-  await denied(vendor.direct.commit([server.merge(path, { text: "Todo perfecto", updatedAt: SERVER_TIME })]), "cambiar el texto");
+  await denied(vendor.direct.commit([server.merge(path, { text: "Todo perfecto", status: "progress", reply: "Gracias", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]), "cambiar el texto");
   await vendor.replyVoc(seen, { status: "progress", reply: "Lo revisamos hoy." });
   const first = await phone.readVoc("comedor", item);
   assert.deepEqual([first.status, first.reply], ["progress", "Lo revisamos hoy."]);

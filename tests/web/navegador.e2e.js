@@ -473,6 +473,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       await checkAccessibility(employee, "ventana de ánimo");
     });
 
+    // Al tomar una captura, Playwright agrega un estilo propio y Safari avisa que la página lo bloqueó
+    if (process.env.CAPTURAS) errors = errors.filter((message) => !message.includes("Refused to apply a stylesheet"));
     await t.test("ningún error en la consola de los navegadores", () => assert.deepEqual(errors, []));
     await Promise.all(browser.contexts().map((context) => context.close()));
   });
