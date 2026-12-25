@@ -178,12 +178,13 @@ service cloud.firestore {
       return d.createdAt == request.time && d.day == day && d.week == week() && d.month == day[0:7];
     }
     function isVoc(d) {
-      return d.keys().hasOnly(['day', 'week', 'month', 'topic', 'place', 'text', 'photo', 'contact', 'status', 'reply', 'receipt', 'createdAt'])
+      return d.keys().hasOnly(['day', 'week', 'month', 'topic', 'place', 'text', 'photo', 'urgent', 'contact', 'status', 'reply', 'receipt', 'createdAt'])
         && isDated(d)
         && d.topic.matches('^[a-z]{1,20}$')
         && d.place is string && d.place.size() <= 80
         && d.text is string && d.text.size() >= 5 && d.text.size() <= 1000
         && d.photo is bool
+        && d.urgent is bool
         && d.contact is string && d.contact.size() <= 80
         && d.status == 'new' && d.reply == '';
     }
@@ -193,7 +194,8 @@ service cloud.firestore {
         && d.keys().hasOnly(['data']) && d.data is bytes && d.data.size() <= 700000;
     }
     function isReply(d) {
-      return d.diff(resource.data).affectedKeys().hasOnly(['status', 'reply', 'repliedAt', 'updatedAt'])
+      return d.diff(resource.data).affectedKeys().hasOnly(['status', 'reply', 'due', 'repliedAt', 'updatedAt'])
+        && d.due.matches('^(|[0-9]{4}-[0-9]{2}-[0-9]{2})$')
         && d.status in ['progress', 'done']
         && d.reply is string && d.reply.size() <= 1000
         && (d.status == 'progress' || d.reply.size() >= 2)
@@ -223,9 +225,19 @@ service cloud.firestore {
     function isMyPart(d) {
       return isArea(d.last) && holds(d.last)
         && d.diff(resource.data).affectedKeys().hasOnly([d.last, 'last'])
-        && d[d.last].keys().hasOnly(['posts', 'wall'])
-        && d[d.last].posts is list && d[d.last].posts.size() <= 40
-        && d[d.last].wall is list && d[d.last].wall.size() <= 12;
+        && d[d.last].keys().hasOnly(['posts', 'wall', 'board', 'dishes'])
+        && fits(d[d.last], 'posts', 40) && fits(d[d.last], 'wall', 12)
+        && fits(d[d.last], 'board', 40) && fits(d[d.last], 'dishes', 200);
+    }
+    function fits(part, name, limit) { return part.get(name, []) is list && part.get(name, []).size() <= limit; }
+    // Materiales de MRO: la página lo descarga solo al buscar uno
+    match /catalog/{area} {
+      allow get: if area == 'mro';
+      allow create, update: if area == 'mro' && manages(area) && isCatalog(request.resource.data);
+      allow delete: if area == 'mro' && manages(area);
+    }
+    function isCatalog(d) {
+      return d.keys().hasOnly(['text', 'at']) && d.at == request.time && d.text is string && d.text.size() <= 600000;
     }
     match /files/{id} {
       allow get: if true;
@@ -245,6 +257,11 @@ service cloud.firestore {
       allow list: if isOwner();
       allow create, update: if isOwner() && isArea(id) && isAccess(request.resource.data);
       allow delete: if isOwner() && isArea(id);
+    }
+    // Contraseña vigente de cada panel: solo la ve el propietario
+    match /vault/{id} {
+      allow read: if isOwner();
+      allow write: if isOwner() && isArea(id);
     }
     function isAccess(d) {
       return d.keys().hasOnly(['account', 'uid', 'changedAt'])

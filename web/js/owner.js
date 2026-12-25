@@ -63,23 +63,28 @@ function Comparison({ onDenied }) {
 
 // ---------------------------------------------------------------- Contraseñas
 function Passwords() {
-  const access = useLoad(() => api.listAccess(), []);
+  const access = useLoad(async () => { const [list, secrets] = await Promise.all([api.listAccess(), api.listPasswords()]); return { list, secrets }; }, []);
+  const [isVisible, setVisible] = useState(false);
+  const [sending, setSending] = useState(null); // área cuyo mensaje de acceso se vuelve a mostrar
   const [chosen, setChosen] = useState(null); // área a la que se le cambia la contraseña
   const [removing, setRemoving] = useState(null);
   const [isMine, setMine] = useState(false);
   const { busy, problem, run } = useAction();
   const { today } = useStore();
   const remove = async () => { if (!(await run(() => api.removePassword(removing.id)))) { setRemoving(null); toast("Acceso cerrado"); access.reload(); } };
-  return html`<section class="stack"><h2>Una contraseña por área</h2><p>Al cambiarla, quien usaba la anterior queda fuera de inmediato. Por seguridad no se puede volver a ver: si se olvida, crea otra.</p>
-    <${Await} of=${access}>${(list) => html`<ul class="settings-list">${AREA_IDS.map(areaOf).filter((area) => area.on || list[area.id]).map((area) => html`<li key=${area.id} class="card"><${Sign} area=${area} size="small" />
-      <div><strong>${area.name}</strong><p class="hint">${list[area.id] ? `Activa. Cambió: ${momentTitle(list[area.id].changedAt, today).toLowerCase()}` : "Sin contraseña: nadie puede entrar"}</p></div>
-      <div class="buttons"><button type="button" class="button outline" onClick=${() => setChosen(area)}>${list[area.id] ? "Cambiar" : "Crear"}</button>${list[area.id] && html`<button type="button" class="link danger" onClick=${() => setRemoving(area)}>Cerrar acceso</button>`}</div></li>`)}</ul>`}<//>
+  return html`<section class="stack"><h2>Una contraseña por área</h2><p>Con tu cuenta de propietario entras a todas las áreas sin usarlas. Al cambiar una, quien usaba la anterior queda fuera de inmediato.</p>
+    <label class="check"><input type="checkbox" checked=${isVisible} onChange=${() => setVisible(!isVisible)} />Mostrar contraseñas</label>
+    <${Await} of=${access}>${({ list, secrets }) => html`<ul class="settings-list">${AREA_IDS.map(areaOf).filter((area) => area.on || list[area.id]).map((area) => html`<li key=${area.id} class="card"><${Sign} area=${area} size="small" />
+      <div><strong>${area.name}</strong><p class="hint">${list[area.id] ? `Activa. Cambió: ${momentTitle(list[area.id].changedAt, today).toLowerCase()}` : "Sin contraseña: nadie puede entrar"}</p>${isVisible && list[area.id] && html`<p class="secret">${secrets[area.id] ?? "No disponible: cámbiala para poder verla"}</p>`}</div>
+      <div class="buttons">${list[area.id] && html`<a class="button" href=${`#/admin/${area.id}`} aria-label=${`Entrar a ${area.name}`}>Entrar</a>`}<button type="button" class="button outline" onClick=${() => setChosen(area)}>${list[area.id] ? "Cambiar" : "Crear"}</button>${secrets[area.id] && html`<button type="button" class="link" aria-label=${`Mensaje para ${area.name}`} onClick=${() => setSending({ area, password: secrets[area.id] })}><${Icon} name="copy" />Mensaje</button>`}${list[area.id] && html`<button type="button" class="link danger" onClick=${() => setRemoving(area)}>Cerrar acceso</button>`}</div></li>`)}</ul>`}<//>
     <div class="card row-card"><div><strong>Tu contraseña de propietario</strong><p class="hint">Si la olvidas, se repone con el instalador en Cloud Shell.</p></div><button type="button" class="button outline" onClick=${() => setMine(true)}>Cambiar</button></div>
     ${chosen && html`<${PasswordForArea} key=${chosen.id} area=${chosen} onSaved=${access.reload} onClose=${() => setChosen(null)} />`}
+    ${sending && html`<${Dialog} title=${`Acceso de ${sending.area.name}`} onClose=${() => setSending(null)}><div class="stack"><p class="text quoted message">${accessMessage(sending.area, sending.password)}</p><${ShareButtons} text=${accessMessage(sending.area, sending.password)} /></div><//>`}
     ${removing && html`<${Confirm} title=${`Cerrar el acceso de ${removing.name}`} action="Cerrar acceso" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>El proveedor saldrá del panel y no podrá volver a entrar hasta que crees otra contraseña. No se borra ningún dato.<//>`}
     ${isMine && html`<${MyPassword} onClose=${() => setMine(false)} />`}
   </section>`;
 }
+const accessMessage = (area, password) => `Acceso al panel SEMEX, ${area.name}\n${siteUrl()}#/admin/${area.id}\nContraseña: ${password}\n\nAhí puedes ver las calificaciones, responder los VOC y publicar para los empleados. No compartas la contraseña fuera de tu equipo.`;
 function PasswordForArea({ area, onSaved, onClose }) {
   const [password, setPassword] = useState(newPassword);
   const [message, setMessage] = useState(null);
@@ -89,11 +94,11 @@ function PasswordForArea({ area, onSaved, onClose }) {
     const bad = passwordProblem(password);
     if (bad) return setProblem(bad);
     if (await run(() => api.setPassword(area.id, password), "No se pudo guardar la contraseña. Inténtalo de nuevo.")) return undefined;
-    setMessage(`Acceso al panel SEMEX, ${area.name}\n${siteUrl()}#/admin/${area.id}\nContraseña: ${password}\n\nAhí puedes ver las calificaciones, responder los VOC y publicar para los empleados. No compartas la contraseña fuera de tu equipo.`);
+    setMessage(accessMessage(area, password));
     onSaved();
     return undefined;
   };
-  if (message) return html`<${Dialog} title="Contraseña guardada" onClose=${onClose}><div class="stack"><p>Manda este mensaje al proveedor ahora. La contraseña no se podrá volver a ver.</p><p class="text quoted message">${message}</p>
+  if (message) return html`<${Dialog} title="Contraseña guardada" onClose=${onClose}><div class="stack"><p>Manda este mensaje al proveedor. Lo puedes volver a ver aquí, en Contraseñas.</p><p class="text quoted message">${message}</p>
     <${ShareButtons} text=${message} /><button type="button" class="button quiet" onClick=${onClose}>Listo</button></div><//>`;
   return html`<${Dialog} title=${`Contraseña de ${area.name}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
     <${Field} label="Contraseña nueva" hint="Puedes usar la sugerida o escribir otra de al menos 8 caracteres." value=${password} autocomplete="off" autocapitalize="none" spellcheck=${false} onInput=${setPassword} />
@@ -286,19 +291,19 @@ function PasteAccounts({ onSaved, onClose }) {
 // ---------------------------------------------------------------- Áreas
 function AreaSettings() {
   useStore();
-  const [areas, setAreas] = useState(() => Object.fromEntries(AREA_IDS.map((id) => { const { on, name } = areaOf(id); return [id, { on, name }]; })));
+  const [areas, setAreas] = useState(() => Object.fromEntries(AREA_IDS.map((id) => { const { on, name, phone } = areaOf(id); return [id, { on, name, phone }]; })));
   const { busy, problem, run, setProblem } = useAction();
   const edit = (id, part) => setAreas({ ...areas, [id]: { ...areas[id], ...part } });
   const save = async (event) => {
     event.preventDefault();
     if (!Object.values(areas).some(({ on }) => on)) return setProblem("Deja al menos un área visible.");
     if (Object.values(areas).some(({ name }) => name.trim().length < 2)) return setProblem("Cada área necesita un nombre.");
-    const clean = Object.fromEntries(Object.entries(areas).map(([id, { on, name }]) => [id, { on, name: name.trim() }]));
+    const clean = Object.fromEntries(Object.entries(areas).map(([id, { on, name, phone }]) => [id, { on, name: name.trim(), phone: phone.trim() }]));
     if (!(await run(async () => { await api.saveAreas(clean); await loadPortal(); }))) toast("Áreas guardadas");
     return undefined;
   };
-  return html`<form class="stack" onSubmit=${save} novalidate><h2>Áreas que ven los empleados</h2><p>Oculta las que no uses o cambia su nombre. Ocultar un área no borra sus datos.</p>
-    <ul class="settings-list">${AREA_IDS.map((id) => html`<li key=${id} class="card"><${Sign} area=${AREAS[id]} size="small" /><${Field} label=${`Nombre de ${AREAS[id].name}`} value=${areas[id].name} max=${40} onInput=${(name) => edit(id, { name })} />
+  return html`<form class="stack" onSubmit=${save} novalidate><h2>Áreas que ven los empleados</h2><p>Oculta las que no uses o cambia su nombre. Si escribes un teléfono, el empleado puede llamar desde la página del área. Ocultar un área no borra sus datos.</p>
+    <ul class="settings-list">${AREA_IDS.map((id) => html`<li key=${id} class="card"><${Sign} area=${AREAS[id]} size="small" /><div class="pair"><${Field} label=${`Nombre de ${AREAS[id].name}`} value=${areas[id].name} max=${40} onInput=${(name) => edit(id, { name })} /><${Field} label=${`Teléfono de ${AREAS[id].name}`} type="tel" value=${areas[id].phone} max=${LIMITS.phone} onInput=${(phone) => edit(id, { phone })} /></div>
       <label class="check"><input type="checkbox" checked=${areas[id].on} onChange=${() => edit(id, { on: !areas[id].on })} />Visible</label></li>`)}</ul>
     <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar áreas"}</button></form>`;
 }

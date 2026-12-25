@@ -1,6 +1,6 @@
 // Único archivo que conoce Firebase. El resto de la página usa las funciones que devuelve createBackend().
 // La versión de demostración (demo/backend.js) ofrece las mismas funciones con datos de ejemplo.
-import { addDays, AREA_IDS, dayOf, isClosedTag, mondayOf, monthOf, newId, OWNER, Problem, ratingTags, slotOf } from "./logic.js";
+import { addDays, AREA_IDS, dayOf, isClosedTag, LIMITS, mondayOf, monthOf, newId, openCatalog, OWNER, packCatalog, Problem, ratingTags, slotOf } from "./logic.js";
 import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 
 const FILE_BYTES = 900_000;
@@ -127,9 +127,9 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     const clean = { stars, option, menu, aspect, comment: comment.trim() };
     return send("rate", area, { stars, text: clean.comment, build: (day) => ({ day, ...clean, tags: ratingTags({ day, ...clean }) }) });
   };
-  const sendVoc = (area, { topic, place, text, contact, photo }) => send("voc", area, {
+  const sendVoc = (area, { topic, place, text, contact, photo, urgent = false }) => send("voc", area, {
     text: text.trim(),
-    build: (day) => ({ ...dated(day), topic, place: place.trim(), text: text.trim(), contact: contact.trim(), photo: Boolean(photo), status: "new", reply: "" }),
+    build: (day) => ({ ...dated(day), topic, place: place.trim(), text: text.trim(), contact: contact.trim(), photo: Boolean(photo), urgent, status: "new", reply: "" }),
     more: (item) => (photo ? [open.create(`areas/${area}/voc/${item}/photo/1`, { data: photo })] : []),
   });
   const sendCheer = (area, text) => send("cheer", area, { text: text.trim(), build: (day) => ({ ...dated(day), text: text.trim() }) });
@@ -223,8 +223,8 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   const listVoc = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/voc`, { where: [field, "EQUAL", value], limit: 1000 }));
   const listCheers = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/cheers`, { where: [field, "EQUAL", value], limit: 1000 }));
 
-  const replyVoc = (voc, { status, reply }) => panel.commit([
-    panel.merge(`areas/${voc.area}/voc/${voc.id}`, { status, reply: reply.trim(), updatedAt: SERVER_TIME, ...(!voc.repliedAt && { repliedAt: SERVER_TIME }) }),
+  const replyVoc = (voc, { status, reply, due = "" }) => panel.commit([
+    panel.merge(`areas/${voc.area}/voc/${voc.id}`, { status, reply: reply.trim(), due, updatedAt: SERVER_TIME, ...(!voc.repliedAt && { repliedAt: SERVER_TIME }) }),
   ]);
   async function removeSent(area, collection, item) {
     await panel.commit([panel.remove(`areas/${area}/${collection}/${item.id}`), ...(item.photo === true ? [panel.remove(`areas/${area}/voc/${item.id}/photo/1`)] : [])]);
@@ -236,7 +236,8 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   async function changePortal(key, change) {
     for (let attempt = 0; ; attempt++) {
       const portal = await panel.get("public/portal");
-      const data = { [key]: change(portal.data?.[key] ?? {}), ...(key !== "settings" && { last: key }) };
+      const old = portal.data?.[key] ?? {};
+      const data = { [key]: { ...old, ...change(old) }, ...(key !== "settings" && { last: key }) };
       try {
         await panel.commit([portal.data ? panel.merge("public/portal", data, portal.updateTime) : panel.create("public/portal", data)]);
         return;
@@ -303,7 +304,7 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     if (files) await removeFiles(filesOf(post)).catch(() => {});
   }
   async function removePost(area, post) {
-    await changePortal(area, ({ posts = [], wall = [] }) => ({ posts: posts.filter((other) => other.id !== post.id), wall }));
+    await changePortal(area, ({ posts = [], board = [] }) => ({ posts: posts.filter((other) => other.id !== post.id), board: board.filter((row) => row.id !== post.id) }));
     await removeFiles(filesOf(post)).catch(() => {});
   }
   /** Muestra u oculta un mensaje de ánimo en la página del área. */
@@ -311,6 +312,27 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     const others = wall.filter((other) => other.id !== cheer.id);
     return { posts, wall: isShown ? [{ id: cheer.id, text: cheer.text, day: cheer.day }, ...others].slice(0, 12) : others };
   });
+
+  // ------------------------------------------------------------ Estado en vivo, platillos y materiales
+  /** Guarda un renglón del tablero en vivo con la hora de ahora. Sin id, lo agrega. */
+  const saveRow = (area, row) => changePortal(area, ({ board = [] }) => {
+    const next = { note: "", minutes: 0, ...row, id: row.id ?? newId(serverNow(), random(16)), at: Math.round(serverNow()) };
+    return { board: board.some(({ id }) => id === next.id) ? board.map((old) => (old.id === next.id ? next : old)) : [...board, next].slice(-LIMITS.board) };
+  });
+  const removeRow = (area, id) => changePortal(area, ({ board = [] }) => ({ board: board.filter((row) => row.id !== id) }));
+  /** Agrega o corrige un platillo. De paso quita los de días pasados. */
+  const saveDish = (dish) => changePortal("comedor", ({ dishes = [] }) => {
+    const next = { ...dish, id: dish.id ?? newId(serverNow(), random(16)) };
+    const kept = dishes.filter(({ id, day }) => id !== next.id && day >= dayOf(serverNow()));
+    if (kept.length >= LIMITS.dishes) throw new Problem("full", `Hay ${LIMITS.dishes} platillos. Quita alguno antes de agregar otro.`);
+    return { dishes: [...kept, next].filter(({ day }) => day >= dayOf(serverNow())) };
+  });
+  const removeDish = (id) => changePortal("comedor", ({ dishes = [] }) => ({ dishes: dishes.filter((dish) => dish.id !== id) }));
+  async function readCatalog() {
+    const { data } = await open.get("catalog/mro");
+    return { rows: openCatalog(data?.text), at: data?.at ?? null };
+  }
+  const saveCatalog = (rows) => panel.commit([panel.set("catalog/mro", { text: packCatalog(rows), at: SERVER_TIME })]);
 
   // ------------------------------------------------------------ Avisos del propietario a los proveedores
   const listNotices = async (area) => rowsOf(area, await panel.list(`areas/${area}/notices`, { orderBy: "createdAt", descending: true, limit: 20 }));
@@ -328,9 +350,11 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     const account = `${area}.${newId(serverNow(), random(16))}@${authDomain}`;
     const reply = await authCall(`${identity}/v1/accounts:signUp?key=${apiKey}`, { email: account, password, returnSecureToken: true });
     if (!reply.ok) throw reply.body?.error?.message?.startsWith("WEAK_PASSWORD") ? new Problem("weak", "Firebase considera débil esa contraseña. Prueba con otra.") : authError(reply);
-    await panel.commit([panel.set(`access/${area}`, { account, uid: reply.body.localId, changedAt: SERVER_TIME })]);
+    await panel.commit([panel.set(`access/${area}`, { account, uid: reply.body.localId, changedAt: SERVER_TIME }), panel.set(`vault/${area}`, { password })]);
   }
-  const removePassword = (area) => panel.commit([panel.remove(`access/${area}`)]);
+  const removePassword = (area) => panel.commit([panel.remove(`access/${area}`), panel.remove(`vault/${area}`)]);
+  /** { comedor: "contraseña vigente", ... }. Solo lo puede leer el propietario. */
+  const listPasswords = async () => Object.fromEntries((await panel.list("vault")).map(({ id, data }) => [id, data.password]));
 
   async function changeOwnerPassword(current, next) {
     const { account } = (await open.get(`access/${OWNER}`)).data;
@@ -380,8 +404,8 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     me, signIn, checkMe, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto,
     admin, signInAdmin, signOutAdmin, isAdminValid,
     countTags, forgetCounts, listRatings, listVoc, listCheers, replyVoc, removeSent,
-    publish, changePost, removePost, showCheer, listNotices, sendNotice, markRead, removeNotice,
-    listAccess, setPassword, removePassword, changeOwnerPassword, saveAreas,
+    publish, changePost, removePost, showCheer, saveRow, removeRow, saveDish, removeDish, readCatalog, saveCatalog, listNotices, sendNotice, markRead, removeNotice,
+    listAccess, listPasswords, setPassword, removePassword, changeOwnerPassword, saveAreas,
     readAccount, listAccounts, countAccounts, saveAccounts, removeAccount, readVocAuthor,
   };
 }

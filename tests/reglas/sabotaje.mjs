@@ -20,7 +20,7 @@ const SABOTAGE = [
   ["proveedores que borran calificaciones", "allow delete: if isOwner();", "allow delete: if manages(area);"],
   ["proveedores que entran a otra área", "(isOwner() || holds(area))", "request.auth != null"],
   ["contraseñas anteriores que siguen sirviendo", "&& get(/databases/$(database)/documents/access/$(id)).data.uid == request.auth.uid;", ";"],
-  ["proveedores que cambian el texto de un VOC", "hasOnly(['status', 'reply', 'repliedAt', 'updatedAt'])", "hasOnly(['status', 'reply', 'repliedAt', 'updatedAt', 'text'])"],
+  ["proveedores que cambian el texto de un VOC", "hasOnly(['status', 'reply', 'due', 'repliedAt', 'updatedAt'])", "hasOnly(['status', 'reply', 'due', 'repliedAt', 'updatedAt', 'text'])"],
   ["mejorar la hora de la primera respuesta", /&& d\.repliedAt == \(.*\);/, ";"],
   ["fotos agregadas al VOC de otra persona", "return !exists(voc) && getAfter(voc).data.photo == true", "return true"],
   ["proveedores que cambian la página de otra área", "&& d.diff(resource.data).affectedKeys().hasOnly([d.last, 'last'])", ""],
@@ -32,6 +32,9 @@ const SABOTAGE = [
   ["proveedores que abren entradas", "allow create, update: if isOwner() && isHex(id)", "allow create, update: if request.auth != null && isHex(id)"],
   ["proveedores que cierran entradas", "allow delete: if isOwner() && isHex(id);", "allow delete: if request.auth != null && isHex(id);"],
   ["lista de entradas a la vista", "match /login/{id} {\n      allow get: if isHex(id);", "match /login/{id} {\n      allow read: if true;"],
+  ["contraseñas de paneles a la vista de proveedores", "allow read: if isOwner();\n      allow write", "allow read: if request.auth != null;\n      allow write"],
+  ["materiales cambiados por otra área", "allow create, update: if area == 'mro' && manages(area)", "allow create, update: if area == 'mro' && request.auth != null"],
+  ["tableros en vivo sin límite", "fits(d[d.last], 'board', 40)", "true"],
   ["contraseñas de empleado muy cortas", "d.password.size() >= 6 && ", ""],
   ["proveedores que se hacen propietarios", "allow create, update: if isOwner() && isArea(id) && isAccess", "allow create, update: if request.auth != null && isAccess"],
 ];

@@ -172,6 +172,20 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(owner), "Listo");
     });
 
+    await t.test("cuenta maestra: el propietario ve la contraseña vigente de cada área y entra a todas", async () => {
+      const row = (name) => owner.locator(".settings-list li", { hasText: name });
+      assert.equal(await owner.getByText(passwords.comedor).count(), 0, "ocultas hasta que se pidan");
+      await owner.getByLabel("Mostrar contraseñas").check();
+      await see(row("Comedor").getByText(passwords.comedor));
+      await see(row("Transporte").getByText(passwords.transporte));
+      await press(owner, "Mensaje para Comedor");
+      await see(dialog(owner).getByText(`Contraseña: ${passwords.comedor}`));
+      await press(dialog(owner), "Cerrar");
+      await owner.getByRole("link", { name: "Entrar a Transporte" }).click();
+      await see(owner.locator(".panel-title h1", { hasText: "Transporte" }));
+      assert.deepEqual(await owner.locator(".tabs a").allInnerTexts(), ["Resumen", "VOC", "Opiniones", "En vivo", "Publicar"]);
+    });
+
     await t.test("cuentas: el propietario pega la lista de Excel, agrega a una persona y ve las contraseñas vigentes", async () => {
       await go(owner, "#/admin/owner/empleados");
       await see(owner.getByText("Todavía no hay cuentas"));
@@ -236,7 +250,7 @@ for (let round = 1; round <= ROUNDS; round++) {
 
     await t.test("pesa poco: el empleado no descarga el panel ni el lector de PDF", async () => {
       const files = await employee.evaluate(() => performance.getEntriesByType("resource").map(({ name }) => new URL(name).pathname).filter((name) => !name.startsWith("/emulador")));
-      assert.ok(files.length > 5 && !files.some((name) => /admin|owner|publish|charts|pdfjs|qr\.js/.test(name)), files.join(" "));
+      assert.ok(files.length > 5 && !files.some((name) => /admin|owner|publish|board|charts|pdfjs|qr\.js/.test(name)), files.join(" "));
       const weight = files.reduce((sum, name) => { const file = fs.readFileSync(new URL(`../../web${name}`, import.meta.url)); return sum + (/\.(js|css)$/.test(name) ? zlib.gzipSync(file).length : file.length); }, 0);
       console.log(`  Primera visita: ${Math.round(weight / 1024)} KB en ${files.length} archivos`);
       assert.ok(weight < 130 * 1024, `${weight} bytes`);
@@ -358,6 +372,81 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(await employee.locator(".line").count(), 1);
     });
 
+    await t.test("mi camión: elige su parada, ve cuánto falta y el retraso o la cancelación que reporta transporte", async () => {
+      await go(bus, "#/admin/transporte/vivo");
+      await reload(bus);
+      await press(employee, "Alameda Hidalgo");
+      await see(employee.locator(".arrival", { hasText: "Alameda Hidalgo" }).getByText(/Pas[aó] a las 05:50/));
+      const row = bus.locator(".live-row", { has: bus.getByRole("heading", { name: "Ruta 1 Centro, Turno 1" }) });
+      await press(row, "Con retraso");
+      await press(dialog(bus), "15 min");
+      await see(row.getByText("15 min de retraso"));
+      await reload(employee);
+      await see(employee.locator(".arrival").getByText(/Pas[aó] a las 06:05, con 15 min de retraso/));
+      await see(employee.locator(".route-head", { hasText: "Mi ruta" }).getByText("15 min de retraso"));
+      await press(row, "No pasa hoy");
+      await see(row.locator(".badge", { hasText: "No pasa hoy" }));
+      await go(employee, "#/");
+      await reload(employee);
+      await see(employee.locator(".my-bus").getByText("Hoy no pasa"));
+      await press(row, "A tiempo");
+      await see(row.locator(".badge", { hasText: "A tiempo" }));
+      await go(bus, "#/admin/transporte/publicar");
+      await go(employee, "#/a/transporte");
+      await reload(employee);
+      await see(employee.locator(".arrival").getByText(/Pas[aó] a las 05:50/));
+    });
+
+    await t.test("fila y platillos del comedor: el empleado ve la fila de ahora y se le avisa de lo que evita", async () => {
+      await go(vendor, "#/admin/comedor/vivo");
+      await press(vendor, "Agregar");
+      await press(dialog(vendor), "Guardar");
+      await see(dialog(vendor).getByText("Escribe el nombre."));
+      await dialog(vendor).getByLabel("Nombre").fill("Barra 1");
+      await press(dialog(vendor), "Guardar");
+      await see(vendor.locator(".live-row .badge", { hasText: "Sin fila" }));
+      await press(vendor, "Fila larga");
+      await see(vendor.locator(".live-row .badge", { hasText: "Fila larga" }));
+      await go(vendor, "#/admin/comedor/platillos");
+      for (const [name, menu, tag] of [["Bibimbap", "Coreano", "Huevo"], ["Enchiladas", "Mexicano", "Leche"]]) {
+        await press(vendor, "Agregar platillo");
+        await dialog(vendor).getByLabel("Platillo").fill(name);
+        await press(dialog(vendor), menu);
+        await dialog(vendor).getByLabel(/Calorías/).fill("640");
+        await press(dialog(vendor), tag);
+        await press(dialog(vendor), "Guardar platillo");
+        await see(vendor.locator(".publications li", { hasText: name }).getByText(`Contiene: ${tag.toLowerCase()}`));
+      }
+      await go(employee, "#/a/comedor");
+      await reload(employee);
+      await see(employee.locator(".live li", { hasText: "Barra 1" }).getByText("Fila larga"));
+      await see(employee.locator(".dishes li", { hasText: "Bibimbap" }).getByText("Coreano, 640 kcal"));
+      await employee.locator(".avoid summary").click();
+      await press(employee.locator(".avoid"), "Leche");
+      await see(employee.locator(".dishes li", { hasText: "Enchiladas" }).getByText("Contiene leche"));
+      assert.equal(await employee.locator(".dishes .warned").count(), 1);
+      await reload(employee);
+      await see(employee.locator(".dishes .warned", { hasText: "Enchiladas" }));
+      await go(employee, "#/a/transporte");
+    });
+
+    await t.test("materiales de MRO: pega la lista de Excel y el empleado busca, ve si hay y lo solicita", async () => {
+      await go(owner, "#/admin/mro/materiales");
+      await owner.getByLabel("Código, material y existencia").fill("Código\tMaterial\tExistencia\nG-01\tGuante de nitrilo\t1,200\nB-14\tBroca 1/4\t0\nX-1\tSin dato");
+      await see(owner.getByText("Renglón 4 (X-1)"));
+      await press(owner, "Guardar 2 materiales");
+      await see(owner.getByText(/Hay 2 materiales/));
+      await go(employee, "#/a/mro");
+      await employee.getByLabel("Busca un material o código").fill("broca");
+      await see(employee.locator(".materials li", { hasText: "Broca 1/4" }).getByText("Agotado"));
+      await employee.getByLabel("Busca un material o código").fill("nitrilo guante");
+      await see(employee.locator(".materials li", { hasText: "G-01" }).getByText("En existencia"));
+      await press(employee, "Solicitar Guante de nitrilo");
+      assert.equal(await dialog(employee).getByLabel(/Cuéntanos/).inputValue(), "Solicito Guante de nitrilo (G-01). Cantidad: ");
+      await press(dialog(employee), "Cerrar");
+      await go(employee, "#/a/transporte");
+    });
+
     await t.test("dos personas corrigen la misma ruta: avisa, no pisa lo del otro y al volver a abrirla está la versión nueva", async () => {
       const [mine, theirs] = [bus, owner].map((page) => page.getByRole("form", { name: "Editar Ruta 1 Centro, Turno 1" }));
       await go(owner, "#/admin/transporte/publicar");
@@ -465,6 +554,42 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(employee.locator(".sent-item", { hasText: "Resuelto" }).getByText("Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC."));
       await go(employee, "#/");
       await employee.locator(".top .dot").waitFor({ state: "detached" });
+    });
+
+    await t.test("reporte urgente: sale primero en el panel y el empleado ve la fecha estimada", async () => {
+      const worker = await open("/#/a/mantenimiento");
+      await login(worker, "7002", "clave-7002");
+      await press(worker, /Reportar o sugerir/);
+      await press(dialog(worker), "Agua o fugas");
+      await dialog(worker).getByLabel(/Cuéntanos/).fill("Fuga grande junto al tablero eléctrico");
+      await dialog(worker).getByLabel("Es urgente").check();
+      await see(dialog(worker).getByText(/avisa de inmediato a vigilancia/));
+      await press(dialog(worker), "Enviar VOC");
+      await see(dialog(worker).getByText("Tu VOC quedó registrado"));
+      await press(dialog(worker), "Listo");
+      await go(owner, "#/admin/mantenimiento/voc");
+      await see(owner.locator(".inbox-item .badge", { hasText: "Urgente" }));
+      await owner.locator(".inbox-item").click();
+      await press(dialog(owner), "En revisión");
+      await dialog(owner).getByLabel(/Fecha estimada/).fill("2099-01-05");
+      await press(dialog(owner), "Guardar respuesta");
+      await see(owner.getByText("Respuesta guardada. El empleado la verá en Mis envíos."));
+      await go(worker, "#/mis");
+      await see(worker.getByText("Fecha estimada: lun 5 ene"));
+      await worker.context().close();
+    });
+
+    await t.test("objeto encontrado: vigilancia lo publica y el empleado lo ve", async () => {
+      await go(owner, "#/admin/vigilancia/publicar");
+      await press(owner, "Nueva publicación");
+      await press(dialog(owner), "Objeto encontrado");
+      await dialog(owner).getByLabel("Título").fill("Llaves con llavero rojo");
+      await dialog(owner).getByLabel("Texto (opcional)").fill("Recógelas en la caseta 1.");
+      await press(dialog(owner), "Publicar objeto");
+      await see(owner.locator(".publications", { hasText: "Llaves con llavero rojo" }));
+      await go(employee, "#/a/vigilancia");
+      await reload(employee);
+      await see(employee.locator(".posts", { hasText: "Objetos encontrados" }).getByText("Recógelas en la caseta 1."));
     });
 
     await t.test("ánimo: llega al proveedor y solo se publica si él lo elige", async () => {
@@ -585,12 +710,15 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(owner, "#/admin/owner/areas");
       await owner.locator(".settings-list li").nth(6).getByLabel("Visible").uncheck();
       await owner.getByLabel("Nombre de Otros servicios").fill("Buzón general");
+      await owner.getByLabel("Teléfono de Vigilancia y accesos").fill("442 555 0100");
       await press(owner, "Guardar áreas");
       await see(owner.getByText("Áreas guardadas"));
       await go(employee, "#/");
       await reload(employee);
       await see(employee.getByText("Buzón general"));
       assert.equal(await employee.locator(".tile").count(), 7);
+      await go(employee, "#/a/vigilancia");
+      assert.equal(await employee.getByRole("link", { name: /Llamar/ }).getAttribute("href"), "tel:4425550100");
     });
 
     await t.test("contraseña nueva: el teléfono anterior sale al enviar y con la nueva conserva su historial", async () => {
@@ -648,8 +776,8 @@ for (let round = 1; round <= ROUNDS; round++) {
     });
 
     await t.test("todas las pantallas caben de 320 a 1280 px y cumplen accesibilidad WCAG AA", async () => {
-      const screens = [[employee, ["#/", "#/a/comedor", "#/a/transporte", "#/mis"]], [vendor, ["#/admin/comedor/resumen", "#/admin/comedor/voc", "#/admin/comedor/opiniones", "#/admin/comedor/publicar"]],
-        [owner, ["#/admin/owner/resumen", "#/admin/owner/accesos", "#/admin/owner/avisos", "#/admin/owner/qr", "#/admin/owner/empleados", "#/admin/owner/areas"]]];
+      const screens = [[employee, ["#/", "#/a/comedor", "#/a/transporte", "#/a/vigilancia", "#/mis"]], [vendor, ["#/admin/comedor/resumen", "#/admin/comedor/voc", "#/admin/comedor/opiniones", "#/admin/comedor/vivo", "#/admin/comedor/platillos", "#/admin/comedor/publicar"]],
+        [owner, ["#/admin/owner/resumen", "#/admin/owner/accesos", "#/admin/owner/avisos", "#/admin/owner/qr", "#/admin/owner/empleados", "#/admin/owner/areas", "#/admin/transporte/vivo", "#/admin/mro/materiales"]]];
       for (const [page, addresses] of screens) for (const address of addresses) {
         await go(page, address);
         await page.locator(".loading").first().waitFor({ state: "detached" });

@@ -6,6 +6,7 @@ import {
   addCounts, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
   periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, toCsv, vocStats,
 } from "./logic.js";
+import { DishesPanel, LivePanel, MaterialsPanel } from "./board.js";
 import { PhotoDialog } from "./mine.js";
 import { Owner } from "./owner.js";
 import { Publications } from "./publish.js";
@@ -83,10 +84,13 @@ function AreaPanel({ id, tab = "resumen", isOwner, onLeave, onDenied }) {
   const area = areaOf(id);
   const pending = useLoad(async () => (await Promise.all(["new", "progress"].map((status) => api.listVoc(id, "status", status)))).flat(), []);
   useEffect(() => { if (["denied", "expired"].includes(pending.error?.code)) onDenied(); }, [pending.error]);
-  const tabs = [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["opiniones", "Opiniones"], ["publicar", "Publicar"]];
+  const tabs = [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["opiniones", "Opiniones"], ["vivo", "En vivo"], ...(id === "comedor" ? [["platillos", "Platillos"]] : id === "mro" ? [["materiales", "Materiales"]] : []), ["publicar", "Publicar"]];
   return html`<${Shell} title=${area.name} icon=${area.icon} color=${area.color} tabs=${tabs} tab=${tab} base=${`#/admin/${id}`} back=${isOwner ? "#/admin/owner" : null} onLeave=${onLeave}>
     ${tab === "voc" ? html`<${VocInbox} area=${area} pending=${pending} isOwner=${isOwner} />`
       : tab === "opiniones" ? html`<${Opinions} area=${area} isOwner=${isOwner} />`
+      : tab === "vivo" ? html`<${LivePanel} area=${area} />`
+      : tab === "platillos" && id === "comedor" ? html`<${DishesPanel} area=${area} />`
+      : tab === "materiales" && id === "mro" ? html`<${MaterialsPanel} />`
       : tab === "publicar" ? html`<${Publications} area=${area} />`
       : html`<${Notices} area=${area} isOwner=${isOwner} /><${Dashboard} area=${area} pending=${pending} />`}
   <//>`;
@@ -180,13 +184,13 @@ function Dashboard({ area, pending }) {
 async function exportPeriod(area, period, { rows, vocs }) {
   const tag = periodTag(period);
   const [comments, cheers] = await Promise.all([api.listRatings(area.id, [`${tag}|comment|good`, `${tag}|comment|bad`], { limit: 2000 }), api.listCheers(area.id, period.kind, period.start)]);
-  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Menú", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta"]];
+  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Menú", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta", "Urgente"]];
   for (const row of rows.filter(({ counts }) => counts)) {
     const { total, average } = summarize(row.counts);
     table.push([row.tag.slice(1), "Resumen del día", total, average === null ? "" : average.toFixed(2)]);
   }
   for (const item of comments) table.push([item.day, "Comentario", 1, item.stars, labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect), item.comment]);
-  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : ""]);
+  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : "", voc.urgent ? "Sí" : ""]);
   for (const cheer of cheers) table.push([cheer.day, "Ánimo", 1, "", "", "", "", cheer.text]);
   saveFile(new Blob([toCsv(table.map((row) => [...row, ...Array(table[0].length - row.length).fill("")]))], { type: "text/csv;charset=utf-8" }), `semex-${area.id}-${period.start}.csv`);
 }
@@ -203,9 +207,9 @@ function VocInbox({ area, pending, isOwner }) {
   return html`<section class="stack"><${Segments} label="Qué VOC mostrar" options=${[["open", "Sin resolver"], ["all", "Todos por periodo"]]} value=${filter} onChange=${setFilter} />
     ${filter === "all" && html`<${PeriodBar} period=${period} kinds=${["week", "month"]} onChange=${setPeriod} />`}
     <${Await} of=${source}>${(vocs) => {
-      const sorted = [...(vocs ?? [])].sort((a, b) => (filter === "open" ? a.createdAt - b.createdAt : b.createdAt - a.createdAt)); // lo que lleva más tiempo esperando, primero
+      const sorted = [...(vocs ?? [])].sort((a, b) => (filter === "open" ? Boolean(b.urgent) - Boolean(a.urgent) || a.createdAt - b.createdAt : b.createdAt - a.createdAt)); // primero lo urgente y lo que lleva más tiempo esperando
       return sorted.length ? html`<ul class="inbox">${sorted.map((voc) => html`<li key=${voc.id}><button type="button" class="card inbox-item" onClick=${() => setChosen(voc)}>
-          <span class="meta"><${StatusBadge} status=${voc.status} />${isLate(voc, api.serverNow()) && html`<span class="badge late">Más de 3 días</span>`}<span>${momentTitle(voc.createdAt, today)}</span></span>
+          <span class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}${isLate(voc, api.serverNow()) && html`<span class="badge late">Más de 3 días</span>`}<span>${momentTitle(voc.createdAt, today)}</span></span>
           <strong>${labelOf(area.topics, voc.topic)}${voc.place && `, ${voc.place}`}</strong><span class="excerpt">${voc.text}</span>${voc.photo && html`<span class="hint"><${Icon} name="camera" />Con foto</span>`}</button></li>`)}</ul>`
         : html`<${Empty} title=${filter === "open" ? "No hay VOC pendientes" : "Sin VOC en este periodo"} />`;
     }}<//>
@@ -216,6 +220,7 @@ function VocInbox({ area, pending, isOwner }) {
 function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   const [reply, setReply] = useState(voc.reply);
   const [status, setStatus] = useState(voc.status === "new" ? "progress" : voc.status);
+  const [due, setDue] = useState(voc.due ?? "");
   const [showsPhoto, setShowsPhoto] = useState(false);
   const author = useLoad(() => (isOwner ? api.readVocAuthor(voc) : null), []);
   const { today } = useStore();
@@ -223,11 +228,11 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   const save = async (event) => {
     event.preventDefault();
     if (status === "done" && reply.trim().length < 2) return setProblem("Escribe una respuesta antes de marcarlo como resuelto.");
-    if (!(await run(() => api.replyVoc(voc, { status, reply })))) { toast("Respuesta guardada. El empleado la verá en Mis envíos."); onChanged(); onClose(); }
+    if (!(await run(() => api.replyVoc(voc, { status, reply, due: status === "progress" ? due : "" })))) { toast("Respuesta guardada. El empleado la verá en Mis envíos."); onChanged(); onClose(); }
     return undefined;
   };
   return html`<${Dialog} title=${`VOC ${folio(voc.id)}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
-    <p class="meta"><${StatusBadge} status=${voc.status} /><span>${momentTitle(voc.createdAt, today)}</span></p>
+    <p class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}<span>${momentTitle(voc.createdAt, today)}</span></p>
     <p><strong>${labelOf(area.topics, voc.topic)}</strong>${voc.place && `, ${voc.place}`}</p><p class="text quoted">${voc.text}</p>
     ${isOwner ? html`<p>Número de empleado: <strong>${author.loading ? "buscando" : author.data ?? "no disponible"}</strong></p>${voc.contact && html`<p class="hint">Contacto: ${voc.contact}</p>`}`
       : html`<p class="hint">${voc.contact ? `Contacto: ${voc.contact}` : "La persona no dejó sus datos de contacto."}</p>`}
@@ -235,6 +240,7 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
     <${Choices} label="Respuestas rápidas" options=${REPLIES.map(([name]) => [name, name])} value="" onChange=${(name) => { const [, text, next] = REPLIES.find(([id]) => id === name); setReply(text); setStatus(next); }} />
     <${Field} label="Respuesta" multiline value=${reply} max=${LIMITS.reply} onInput=${setReply} />
     <${Choices} label="Estado" options=${[["progress", STATUS.progress], ["done", STATUS.done]]} value=${status} onChange=${setStatus} />
+    ${status === "progress" && html`<${Field} label="Fecha estimada de solución (opcional)" type="date" min=${today} value=${due} onInput=${setDue} />`}
     <${ProblemText}>${problem}<//>
     <button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar respuesta"}</button>
     ${isOwner && html`<${RemoveButton} area=${area.id} collection="voc" item=${voc} onRemoved=${() => { onChanged(); onClose(); }} />`}

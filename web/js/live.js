@@ -1,0 +1,111 @@
+// Lo que cambia durante el día, visto por el empleado: estado en vivo, mi camión, platillos y materiales.
+import { html, useEffect, useState } from "../vendor/preact-htm.js";
+import { api } from "./api.js";
+import { AREAS, arrivalOf, CONTAINS, dayTitle, findMaterials, labelOf, leftTitle, menuTitle, routeName, rowState, sinceTitle } from "./logic.js";
+import { areaOf, loadPortal, useStore } from "./store.js";
+import { Await, Choices, Empty, Icon, toast, useAction, useLoad } from "./ui.js";
+
+/** Preferencia guardada solo en este teléfono. */
+const readMemory = (name) => { try { return JSON.parse(localStorage.getItem(name)); } catch { return null; } };
+const writeMemory = (name, value) => { try { if (value) localStorage.setItem(name, JSON.stringify(value)); else localStorage.removeItem(name); } catch { /* dura mientras la página está abierta */ } };
+
+/** Hora del servidor, que avanza sola cada 20 segundos. */
+export function useNow() {
+  const [, tick] = useState(0);
+  useEffect(() => { const timer = setInterval(() => tick((n) => n + 1), 20e3); return () => clearInterval(timer); }, []);
+  return api.serverNow();
+}
+export const StateBadge = ({ state }) => html`<span class=${`badge ${state.tone}`}>${state.label}</span>`;
+
+// ---------------------------------------------------------------- Tablero en vivo
+export function LiveBoard({ area, place }) {
+  const now = useNow();
+  const { busy, run } = useAction();
+  const rows = area.board.map((row) => ({ ...row, now: rowState(area.id, row, now) })).filter((row) => row.now)
+    .sort((a, b) => (b.name === place) - (a.name === place) || a.name.localeCompare(b.name, "es", { numeric: true }));
+  if (area.id === "transporte" || !rows.length) return null; // en transporte, el estado va en cada ruta
+  return html`<section class="posts live"><div class="section-head"><h2>${AREAS[area.id].board.title}</h2>
+      <button type="button" class="link" disabled=${busy} onClick=${() => run(async () => { await loadPortal(); toast("Información actualizada"); })}><${Icon} name="refresh" />Actualizar</button></div>
+    <ul>${rows.map((row) => html`<li key=${row.id}><div><strong>${row.name}</strong>${row.note && html`<p>${row.note}</p>`}
+      <small>${area.id === "limpieza" && row.state === "limpio" ? "Última limpieza" : "Reportado"} ${sinceTitle(row.at, now)}</small></div><${StateBadge} state=${row.now} /></li>`)}</ul></section>`;
+}
+
+// ---------------------------------------------------------------- Mi camión
+const STOP = "semex-parada"; // { route: "Ruta 1 Centro, Turno 1", stop: "Alameda Hidalgo" }
+export const readStop = () => readMemory(STOP);
+export const writeStop = (value) => writeMemory(STOP, value);
+const rowOf = (area, post) => area.board.find((row) => row.id === post.id);
+export const routeState = (area, post, now) => rowState("transporte", rowOf(area, post), now);
+
+export function Arrival({ area, post, stop }) {
+  const now = useNow();
+  const found = post.stops.find(({ name }) => name === stop);
+  if (!found) return null;
+  const { isCancelled, late, left, time } = arrivalOf(found.time, rowOf(area, post), now);
+  return html`<div class="arrival" role="status"><small>${found.name}</small>
+    <strong>${isCancelled ? "Hoy no pasa" : leftTitle(left)}</strong>
+    <p>${isCancelled ? "Transporte canceló esta ruta por hoy." : `${left < 0 ? "Pasó" : "Pasa"} a las ${time}${late ? `, con ${late} min de retraso` : ""}`}</p></div>`;
+}
+/** En el inicio, desde dos horas antes de que pase el camión de la persona. */
+export function MyBus() {
+  const { today } = useStore();
+  const now = useNow();
+  const mine = readStop();
+  const area = areaOf("transporte");
+  const post = area.on && mine && area.posts.find((each) => each.kind === "route" && routeName(each) === mine.route && each.from <= today && today <= each.to);
+  const stop = post && post.stops.find(({ name }) => name === mine.stop);
+  if (!stop) return null;
+  const { left, isCancelled } = arrivalOf(stop.time, rowOf(area, post), now);
+  if (!isCancelled && (left < 0 || left > 120)) return null;
+  return html`<a class="my-bus" href="#/a/transporte" style=${{ "--area": area.color }}><${Icon} name="bus" /><div><p>${routeName(post)}</p><${Arrival} area=${area} post=${post} stop=${stop.name} /></div><${Icon} name="next" /></a>`;
+}
+
+// ---------------------------------------------------------------- Platillos
+const AVOID = "semex-evito";
+export function Dishes({ area }) {
+  const { today } = useStore();
+  const days = [...new Set(area.dishes.map(({ day }) => day))].filter((day) => day >= today).sort().slice(0, 7);
+  const [chosen, setChosen] = useState(null);
+  const [avoid, setAvoid] = useState(() => readMemory(AVOID) ?? []);
+  if (!days.length) return null;
+  const day = days.includes(chosen) ? chosen : days[0];
+  const toggle = (tag) => {
+    const next = avoid.includes(tag) ? avoid.filter((other) => other !== tag) : [...avoid, tag];
+    writeMemory(AVOID, next.length ? next : null);
+    setAvoid(next);
+  };
+  return html`<section class="posts dishes"><h2>Platillos</h2>
+    ${days.length > 1 ? html`<${Choices} label="Día" options=${days.map((each) => [each, dayTitle(each, today)])} value=${day} onChange=${setChosen} />` : html`<p>${dayTitle(day, today)}</p>`}
+    ${AREAS.comedor.options.map(([meal, name]) => {
+      const dishes = area.dishes.filter((dish) => dish.day === day && dish.meal === meal).sort((a, b) => (a.menu || "z").localeCompare(b.menu || "z"));
+      return dishes.length > 0 && html`<div class="post" key=${meal}><h3>${name}</h3><ul>${dishes.map((dish) => {
+        const warned = dish.tags.filter((tag) => avoid.includes(tag));
+        return html`<li key=${dish.id} class=${warned.length ? "warned" : ""}><strong>${dish.name}</strong>
+          <small>${[menuTitle(area, dish.menu), dish.kcal > 0 && `${dish.kcal} kcal`].filter(Boolean).join(", ")}</small>
+          ${warned.length > 0 && html`<p class="contains"><${Icon} name="warning" />Contiene ${warned.map((tag) => labelOf(CONTAINS, tag).toLowerCase()).join(", ")}</p>`}
+          ${dish.tags.length > warned.length && html`<p class="hint">${warned.length ? "También" : "Contiene"}: ${dish.tags.filter((tag) => !warned.includes(tag)).map((tag) => labelOf(CONTAINS, tag).toLowerCase()).join(", ")}</p>`}</li>`;
+      })}</ul></div>`;
+    })}
+    <details class="avoid"><summary>${avoid.length ? `Te avisamos si contiene: ${avoid.map((tag) => labelOf(CONTAINS, tag).toLowerCase()).join(", ")}` : "Avisarme si un platillo contiene algo que evito"}</summary>
+      <div class="chips" role="group" aria-label="Lo que evito">${CONTAINS.map(([tag, name]) => html`<button type="button" key=${tag} class="chip" aria-pressed=${avoid.includes(tag) ? "true" : "false"} onClick=${() => toggle(tag)}>${name}</button>`)}</div>
+      <p class="hint">Se guarda solo en este teléfono; nadie más lo ve.</p></details>
+    <p class="hint">Los datos los captura el comedor y pueden estar incompletos. Si tienes una alergia, confirma en la barra antes de comer.</p></section>`;
+}
+
+// ---------------------------------------------------------------- Materiales
+const SHOWN = 20;
+export function Materials({ onAsk }) {
+  const [search, setSearch] = useState("");
+  const [isOpen, setOpen] = useState(false);
+  const catalog = useLoad(() => (isOpen ? api.readCatalog() : null), [isOpen]); // se descarga hasta que alguien busca
+  return html`<section class="posts"><h2>¿Hay en existencia?</h2>
+    <label class="search"><${Icon} name="search" /><input type="search" placeholder="Material o código" aria-label="Busca un material o código" value=${search} onFocus=${() => setOpen(true)} onInput=${(event) => { setOpen(true); setSearch(event.target.value); }} /></label>
+    ${isOpen && search.trim().length > 1 && html`<${Await} of=${catalog}>${({ rows, at } = {}) => {
+      const found = findMaterials(rows ?? [], search);
+      if (!rows?.length) return html`<${Empty} title="MRO todavía no sube su lista">Pide el material en un VOC.<//>`;
+      return html`${found.length ? html`<ul class="materials">${found.slice(0, SHOWN).map((item) => html`<li key=${item.code}><div><strong>${item.name}</strong><small>${item.code}</small></div>
+          <span class=${`badge ${item.ok ? "good" : "bad"}`}>${item.ok ? "En existencia" : "Agotado"}</span><button type="button" class="link" aria-label=${`Solicitar ${item.name}`} onClick=${() => onAsk(item)}>Solicitar</button></li>`)}</ul>`
+          : html`<${Empty} title="No está en la lista">Revisa el nombre o pídelo en un VOC.<//>`}
+        <p class="hint">${found.length > SHOWN ? `Se muestran ${SHOWN} de ${found.length}. Escribe más para afinar. ` : ""}Lista de MRO: ${sinceTitle(at, api.serverNow())}.</p>`;
+    }}<//>`}</section>`;
+}

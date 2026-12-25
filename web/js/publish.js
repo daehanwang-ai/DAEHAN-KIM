@@ -7,8 +7,8 @@ import { newRow, StopsEditor } from "./stops.js";
 import { loadPortal, useStore } from "./store.js";
 import { Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, toast, useAction, useBlobUrl } from "./ui.js";
 
-const DAYS = { menu: 6, route: 364, notice: 7, doc: 90 };
-const NAMES = { menu: "menú", route: "ruta", notice: "aviso", doc: "documento" };
+const DAYS = { menu: 6, route: 364, notice: 7, doc: 90, found: 30 };
+const NAMES = { menu: "menú", route: "ruta", notice: "aviso", doc: "documento", found: "objeto" };
 const hasFile = (post) => post.pages.length > 0 || post.pdf !== null;
 const written = (stops) => JSON.stringify(stops.filter(({ time, name }) => time || name).map(({ time, name }) => [time, name]));
 
@@ -114,6 +114,7 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
       <${ProblemText}>${reading.problem}<//></div>
     <${Field} label="Texto (opcional)" multiline rows="3" value=${text} max=${LIMITS.post} onInput=${setText} />
     <div class="pair"><${Field} label="Se muestra desde" type="date" value=${from} onInput=${setFrom} /><${Field} label="Hasta" type="date" value=${to} min=${from} onInput=${setTo} /></div>
+    ${kind === "found" && html`<p class="hint">Escribe dónde se recoge. No publiques nombres ni fotos de identificaciones.</p>`}
     ${kind === "notice" && html`<label class="check"><input type="checkbox" checked=${urgent} onChange=${() => setUrgent(!urgent)} />Urgente: mostrar arriba en la página de inicio</label>`}
     ${post ? html`<div class="save-bar"><${ProblemText}>${problem}<//><div class="buttons"><button class="button" disabled=${busy || reading.busy}>${busy ? "Guardando" : "Guardar"}</button><button type="button" class="button quiet" onClick=${onCancel}>Cancelar</button></div></div>`
       : html`<${ProblemText}>${problem}<//><button class="button" disabled=${busy || reading.busy}>${busy ? "Publicando" : `Publicar ${NAMES[kind]}`}</button>`}

@@ -1,6 +1,6 @@
 // Datos de ejemplo: tres meses de calificaciones, VOC, ánimos, menú y rutas. Nada de esto es real.
 import { loginOf } from "../web/js/backend.js";
-import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, ratingTags, slotOf } from "../web/js/logic.js";
+import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, packCatalog, ratingTags, slotOf } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
 
 export const DEMO_PASSWORDS = { [OWNER]: "demo-dueno", ...Object.fromEntries(AREA_IDS.map((id) => [id, `demo-${id}`])) };
@@ -32,8 +32,24 @@ const VOCS = [
   ["transporte", "unidad", "Ruta 1", "El asiento 12 tiene el cinturón roto.", 8, "done", "Se reparó el cinturón y se revisaron todos los de la unidad.", ""],
   ["limpieza", "insumos", "Baño planta 2", "No hay papel ni jabón desde la mañana.", 1, "progress", "Ya mandamos material. Revisaremos el surtido dos veces por turno.", ""],
   ["mantenimiento", "luz", "Pasillo B", "Lámpara parpadeando frente a los lockers.", 4, "new", "", ""],
+  ["mantenimiento", "riesgo", "Escalera norte", "El barandal está suelto y alguien se puede caer.", 1, "progress", "Ya cerramos el paso. El soldador viene en la fecha indicada.", ""],
   ["dormitorio", "agua", "Edificio A, 203", "Sale muy poca agua en la regadera.", 6, "done", "Se limpió la válvula y ya tiene presión normal.", ""],
 ];
+const URGENT = "riesgo"; // el VOC con este tema se muestra como urgente y con fecha estimada
+const DISHES = [
+  ["comida", "coreano", "Bibimbap de res", 640, ["res", "huevo", "soya", "ajonjoli"]], ["comida", "mexicano", "Enchiladas verdes con pollo", 710, ["leche", "picante"]],
+  ["comida", "", "Sopa de verduras", 120, []], ["cena", "coreano", "Kimchi jjigae con tofu", 480, ["cerdo", "soya", "picante"]], ["cena", "mexicano", "Pescado a la veracruzana", 520, ["pescado"]],
+];
+const ROW = { note: "", minutes: 0 };
+const BOARDS = { // [nombre, estado, minutos desde que se reportó, nota]
+  comedor: [["Barra 1", "larga", 4], ["Barra 2", "libre", 4]],
+  limpieza: [["Baño planta 1", "limpio", 35], ["Baño planta 2", "proceso", 6], ["Vestidores", "limpio", 80]],
+  mantenimiento: [["Clima del comedor", "reparacion", 60 * 26, "La refacción llega el lunes."], ["Elevador de carga", "bien", 60 * 50]],
+  dormitorio: [["Lavadora 1", "libre", 12], ["Lavadora 2", "ocupado", 25], ["Secadora 1", "fuera", 60 * 20, "Ya está pedida la reparación."]],
+  vigilancia: [["Acceso 1", "abierto", 40], ["Estacionamiento norte", "lleno", 18]],
+  mro: [["Ventanilla de MRO", "abierta", 90]],
+};
+const MATERIALS = [["GU-0102", "Guante de nitrilo, talla M", true], ["GU-0103", "Guante de nitrilo, talla G", false], ["LE-0040", "Lentes de seguridad claros", true], ["BR-0114", "Broca para metal 1/4", true], ["CI-0021", "Cinta amarilla de piso 2 pulgadas", false], ["BA-0009", "Batería AA, paquete de 4", true]];
 const ROUTES = [
   ["Ruta 1 Centro", [["05:50", "Alameda Hidalgo"], ["06:05", "Av. 5 de Febrero"], ["06:20", "Plaza del Parque"], ["06:40", "Bernardo Quintana"], ["07:15", "Planta, acceso 1"]]],
   ["Ruta 2 El Marqués", [["05:45", "La Cañada"], ["06:00", "Saldarriaga"], ["06:25", "La Pradera"], ["07:10", "Planta, acceso 1"]]],
@@ -53,6 +69,7 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
     if (id !== "nomina") {
       firebase.addAccount(`${id}@demo`, DEMO_PASSWORDS[id], `uid-${id}`);
       put(`access/${id}`, { account: `${id}@demo`, uid: `uid-${id}`, changedAt: SERVER_TIME }, at(addDays(today, -20), 10));
+      if (id !== OWNER) put(`vault/${id}`, { password: DEMO_PASSWORDS[id] });
     }
   }
   const hex = () => Array.from(bytes(32), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -99,8 +116,8 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
     const slot = slotOf(day, "voc", area);
     put(`receipts/${receipt}`, { key, login, number, slot, item: id, createdAt: SERVER_TIME }, ms);
     put(`personal/${key}/sent/${slot}`, { area, kind: "voc", item: id, stars: 0, text: text.slice(0, 120), createdAt: SERVER_TIME }, ms);
-    put(path, { day, week: mondayOf(day), month: monthOf(day), topic, place, text, contact, photo: false, status: "new", reply: "", receipt, createdAt: SERVER_TIME }, ms);
-    if (status !== "new") firebase.commit([db.merge(path, { status, reply, repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })], new Date(ms + (4 + random() * 20) * 3600e3).toISOString());
+    put(path, { day, week: mondayOf(day), month: monthOf(day), topic, place, text, contact, photo: false, urgent: topic === URGENT, status: "new", reply: "", receipt, createdAt: SERVER_TIME }, ms);
+    if (status !== "new") firebase.commit([db.merge(path, { status, reply, due: topic === URGENT ? addDays(today, 2) : "", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })], new Date(ms + (4 + random() * 20) * 3600e3).toISOString());
   }
   const wall = [];
   for (const [i, text] of ["¡Gracias por su trabajo!", "Las señoras de la barra 2 siempre nos reciben con una sonrisa.", "¡La comida de hoy fue excelente!", "Se nota el esfuerzo del equipo."].entries()) {
@@ -116,13 +133,17 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   put("files/ruta", { area: "transporte", type: "image/jpeg", data: routePage, createdAt: SERVER_TIME });
   const monday = mondayOf(today);
   const post = { text: "", urgent: false, shift: "", stops: [], pages: [], pdf: null, from: today, to: addDays(today, 7) };
+  const board = Object.fromEntries(Object.entries(BOARDS).map(([area, rows]) => [area, rows.map(([name, state, minutes, note = ""], i) => ({ ...ROW, id: `vivo-${i}`, name, state, note, at: now - minutes * 60e3 }))]));
+  put("catalog/mro", { text: packCatalog(MATERIALS.map(([code, name, ok]) => ({ code, name, ok }))), at: SERVER_TIME }, now - 3 * 3600e3);
   put("public/portal", {
-    settings: { areas: {} }, last: "comedor",
-    comedor: { wall, posts: AREAS.comedor.menus.map(([id, name], i) => ({ ...post, id: `menu-${id}`, kind: "menu", title: `Menú ${name.toLowerCase()}`, from: monday, to: addDays(monday, 6), pages: [{ id: `menu-${id}`, ...menuSize }], at: now - i })) },
-    transporte: { wall: [], posts: [
+    ...Object.fromEntries(Object.keys(board).map((area) => [area, { posts: [], wall: [], board: board[area] }])),
+    settings: { areas: { vigilancia: { on: true, name: AREAS.vigilancia.name, phone: "442 555 0100" } } }, last: "comedor",
+    comedor: { wall, board: board.comedor, dishes: [0, 1].flatMap((next) => DISHES.map(([meal, menu, name, kcal, tags], i) => ({ id: `platillo-${next}-${i}`, day: addDays(today, next), meal, menu, name, kcal, tags }))), posts: AREAS.comedor.menus.map(([id, name], i) => ({ ...post, id: `menu-${id}`, kind: "menu", title: `Menú ${name.toLowerCase()}`, from: monday, to: addDays(monday, 6), pages: [{ id: `menu-${id}`, ...menuSize }], at: now - i })) },
+    transporte: { wall: [], board: [["ruta0", "bien"], ["ruta2", "retraso", 15]].map(([id, state, minutes = 0]) => ({ ...ROW, id, name: id, state, minutes, at: now - 20 * 60e3 })), posts: [
       { ...post, id: "retraso", kind: "notice", title: "Ruta 3: hoy sale 15 minutos más tarde", text: "Hay obras en Boulevard Universitario. Mañana vuelve a su horario normal.", urgent: true, to: today, at: now },
       ...ROUTES.map(([title, stops], i) => ({ ...post, id: `ruta${i}`, kind: "route", title, shift: "Turno 1", stops: stops.map(([time, name]) => ({ time, name })), to: addDays(today, 300), at: now - i, ...(i === 0 && { pages: [{ id: "ruta", ...routeSize }] }) })),
     ] },
-    mro: { wall: [], posts: [{ ...post, id: "entrega", kind: "notice", title: "Horario de entrega de materiales", text: "Del lunes al viernes de 12:00 a 15:00 en la ventanilla de MRO. Lleva tu gafete y el código del material.", to: addDays(today, 14), at: now - 5 }] },
+    vigilancia: { wall: [], board: board.vigilancia, posts: [{ ...post, id: "llaves", kind: "found", title: "Llaves con llavero rojo", text: "Se encontraron en el estacionamiento norte. Recógelas en la caseta 1.", to: addDays(today, 30), at: now - 9 }] },
+    mro: { wall: [], board: board.mro, posts: [{ ...post, id: "entrega", kind: "notice", title: "Horario de entrega de materiales", text: "Del lunes al viernes de 12:00 a 15:00 en la ventanilla de MRO. Lleva tu gafete y el código del material.", to: addDays(today, 14), at: now - 5 }] },
   });
 }

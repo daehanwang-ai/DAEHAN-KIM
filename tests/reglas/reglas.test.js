@@ -183,14 +183,15 @@ test("VOC: foto con límite, respuesta solo del área y sin tocar lo que escribi
   const [seen] = (await vendor.listVoc("comedor", "status", "new")).filter((each) => each.id === item);
   assert.equal(seen.text, voc.text);
   await denied(rival.replyVoc(seen, { status: "done", reply: "No es mi área" }));
-  await denied(intruder.commit([server.merge(path, { status: "done", reply: "Intruso", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]));
+  await denied(intruder.commit([server.merge(path, { status: "done", reply: "Intruso", due: "", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]));
   await denied(vendor.replyVoc(seen, { status: "done", reply: "" }), "cerrar sin respuesta");
   await denied(vendor.replyVoc(seen, { status: "new", reply: "Volver a nuevo" }));
-  await denied(vendor.direct.commit([server.merge(path, { text: "Todo perfecto", status: "progress", reply: "Gracias", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]), "cambiar el texto");
-  await vendor.replyVoc(seen, { status: "progress", reply: "Lo revisamos hoy." });
+  await denied(vendor.direct.commit([server.merge(path, { text: "Todo perfecto", status: "progress", reply: "Gracias", due: "", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]), "cambiar el texto");
+  await denied(vendor.replyVoc(seen, { status: "progress", reply: "", due: "pronto" }), "fecha imposible");
+  await vendor.replyVoc(seen, { status: "progress", reply: "Lo revisamos hoy.", due: "2026-12-30" });
   const first = await phone.readVoc("comedor", item);
-  assert.deepEqual([first.status, first.reply], ["progress", "Lo revisamos hoy."]);
-  await denied(vendor.direct.commit([server.merge(path, { status: "done", reply: "Listo", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]), "mejorar la hora de respuesta");
+  assert.deepEqual([first.status, first.reply, first.due, first.urgent], ["progress", "Lo revisamos hoy.", "2026-12-30", false]);
+  await denied(vendor.direct.commit([server.merge(path, { status: "done", reply: "Listo", due: "", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]), "mejorar la hora de respuesta");
   await vendor.replyVoc({ ...seen, ...first }, { status: "done", reply: "Ya quedó." });
   const last = await phone.readVoc("comedor", item);
   assert.deepEqual([last.status, last.reply, last.repliedAt], ["done", "Ya quedó.", first.repliedAt]);
@@ -234,6 +235,52 @@ test("publicar: cada proveedor cambia solo su parte del portal y sus archivos", 
   await vendor.removePost("comedor", saved);
   assert.equal((await server.get(`files/${saved.pages[0].id}`)).data, null);
   assert.deepEqual((await device().openPortal()).comedor.posts, []);
+});
+
+test("estado en vivo y platillos: solo los cambia su área, conservan lo publicado y tienen límite", async () => {
+  const [food, bus] = [await site.vendor("comedor"), await site.vendor("transporte")];
+  await food.publish("comedor", { ...post, title: "Aviso que se queda" });
+  await food.saveRow("comedor", { name: "Barra 1", state: "larga" });
+  await food.saveDish({ day: "2099-01-05", meal: "comida", menu: "coreano", name: "Bibimbap", kcal: 640, tags: ["huevo"] });
+  await food.saveDish({ day: "2020-01-05", meal: "comida", menu: "", name: "De otro año", kcal: 0, tags: [] });
+  let { comedor } = await device().openPortal();
+  assert.deepEqual([comedor.posts.length, comedor.board.length, comedor.dishes.map(({ name }) => name)], [1, 1, ["Bibimbap"]]);
+  await food.saveRow("comedor", { ...comedor.board[0], state: "libre" });
+  await food.saveDish({ ...comedor.dishes[0], name: "Bibimbap de res" });
+  ({ comedor } = await device().openPortal());
+  assert.deepEqual([comedor.board.map(({ state }) => state), comedor.dishes.map(({ name }) => name)], [["libre"], ["Bibimbap de res"]]);
+  await denied(bus.saveRow("comedor", { name: "Barra 9", state: "libre" }), "otra área");
+  await denied(intruder.commit([server.merge("public/portal", { comedor: { board: [] }, last: "comedor" })]), "público");
+  await denied(food.direct.commit([server.merge("public/portal", { comedor: { board: Array(41).fill({ id: "x" }) }, last: "comedor" })]), "demasiados renglones");
+  await food.removeRow("comedor", comedor.board[0].id);
+  await food.removeDish(comedor.dishes[0].id);
+  await food.removePost("comedor", comedor.posts[0]);
+  ({ comedor } = await device().openPortal());
+  assert.deepEqual([comedor.posts, comedor.board, comedor.dishes], [[], [], []]);
+});
+
+test("al retirar una ruta se quita también su estado del día", async () => {
+  const bus = await site.vendor("transporte");
+  await bus.publish("transporte", { ...post, kind: "route", title: "Ruta 9" });
+  const [route] = (await device().openPortal()).transporte.posts;
+  await bus.saveRow("transporte", { id: route.id, name: "Ruta 9", state: "retraso", minutes: 15 });
+  assert.equal((await device().openPortal()).transporte.board[0].minutes, 15);
+  await bus.removePost("transporte", route);
+  assert.deepEqual((await device().openPortal()).transporte.board, []);
+});
+
+test("materiales: los sube solo MRO y cualquiera consulta si hay", async () => {
+  await site.owner.setPassword("mro", "clave-mro-1");
+  const store = device();
+  await store.signInAdmin("mro", "clave-mro-1");
+  const rows = [{ code: "G-01", name: "Guante", ok: true }];
+  await store.saveCatalog(rows);
+  assert.deepEqual((await device().readCatalog()).rows, rows);
+  const food = await site.vendor("comedor");
+  await denied(food.saveCatalog(rows), "otra área");
+  await denied(intruder.commit([server.set("catalog/mro", { text: "", at: SERVER_TIME })]), "público");
+  await denied(store.direct.commit([server.set("catalog/mro", { text: "x".repeat(600_001), at: SERVER_TIME })]), "lista enorme");
+  await denied(site.owner.direct.commit([server.set("catalog/comedor", { text: "", at: SERVER_TIME })]), "solo existe el de MRO");
 });
 
 test("corregir una ruta: cambia horas y paradas sin perder el archivo, y no pisa lo que otra persona acaba de guardar", async () => {
@@ -328,7 +375,15 @@ test("contraseñas: cada área con la suya; al cambiarla, la sesión anterior te
   await device().signInAdmin("transporte", "nueva-clave-1");
   site.passwords.transporte = "nueva-clave-1";
 
+  assert.equal((await site.owner.listPasswords()).transporte, "nueva-clave-1", "el propietario ve la contraseña vigente");
+  const other = await site.vendor("comedor");
+  for (const who of [intruder, vendor.direct, other.direct]) {
+    await denied(who.get("vault/comedor"), "leer la contraseña de un panel");
+    await denied(who.commit([server.set("vault/comedor", { password: "robada-123" })]), "cambiar la contraseña guardada");
+  }
+
   await site.owner.removePassword("transporte");
+  assert.equal((await site.owner.listPasswords()).transporte, undefined);
   await assert.rejects(device().signInAdmin("transporte", "nueva-clave-1"), problem("closed"));
   await site.owner.setPassword("transporte", "nueva-clave-1");
 });

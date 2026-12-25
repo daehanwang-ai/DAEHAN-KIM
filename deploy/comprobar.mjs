@@ -57,6 +57,7 @@ if (config) {
   });
   await check("같은 날 두 번째 별점은 막힙니다", () => mustFail(() => phone.sendRating(AREA, { stars: 1, option: "", aspect: "trato", comment: "" }), ["used"]));
   await check("직원 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get(`accounts/${NUMBER}`), ["denied"]));
+  await check("업체 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get("vault/comedor"), ["denied"]));
   await check("외부인은 의견을 볼 수 없습니다", () => mustFail(() => stranger.list(`areas/${AREA}/ratings`, { limit: 1 }), ["denied"]));
   if (OWNER_PASSWORD) await check("1차 관리자로 로그인해 통계를 읽습니다", async () => {
     const owner = device(config);
@@ -65,6 +66,7 @@ if (config) {
     await owner.countTags(AREA, [`d${dayOf(owner.serverNow())}|5`]);
     await Promise.all(AREA_IDS.map((area) => owner.listVoc(area, "status", "new")));
     await owner.listAccess();
+    await owner.listPasswords();
     await owner.countAccounts();
   });
   if (created.length) await check("점검용 자료를 지웁니다", () => server.commit(created.map((path) => server.remove(path))));

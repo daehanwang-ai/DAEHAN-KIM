@@ -53,11 +53,12 @@ function Voc({ area, id, text, isRecent, today }) {
   if (voc.loading) return html`<p class="text">${text}</p><${Loading}>Buscando la respuesta<//>`;
   if (voc.error) return html`<p class="text">${text}</p><${LoadProblem} error=${voc.error} onRetry=${voc.reload} />`;
   if (voc.data.missing) return html`<p class="text">${text}</p><p class="hint">Este VOC fue retirado por Servicios Generales.</p>`;
-  const { status, topic, place, reply, updatedAt, photo } = voc.data;
+  const { status, topic, place, reply, updatedAt, photo, due, urgent } = voc.data;
   return html`
-    <p class="meta"><${StatusBadge} status=${status} /><span>${labelOf(AREAS[area].topics, topic)}${place && `, ${place}`}</span><span>Folio ${folio(id)}</span></p>
+    <p class="meta"><${StatusBadge} status=${status} />${urgent && html`<span class="badge bad">Urgente</span>`}<span>${labelOf(AREAS[area].topics, topic)}${place && `, ${place}`}</span><span>Folio ${folio(id)}</span></p>
     <p class="text">${voc.data.text}</p>
     ${photo && html`<button type="button" class="link" onClick=${() => setShowsPhoto(true)}>Ver mi foto</button>`}
+    ${status === "progress" && due && html`<p><strong>Fecha estimada: ${dayTitle(due, today).toLowerCase()}</strong></p>`}
     ${reply ? html`<div class="reply"><p class="reply-from">Respuesta, ${momentTitle(updatedAt, today)}</p><p class="text">${reply}</p></div>`
       : html`<p class="hint">${status === "new" ? "El equipo todavía no responde." : "El equipo ya lo está atendiendo."}</p>`}
     ${showsPhoto && html`<${PhotoDialog} area=${area} id=${id} onClose=${() => setShowsPhoto(false)} />`}`;

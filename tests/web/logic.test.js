@@ -151,6 +151,49 @@ test("portal: un dato mal formado no rompe la página", () => {
   for (const broken of [null, undefined, {}, { settings: 3 }]) assert.equal(logic.cleanPortal(broken).nomina.on, false);
 });
 
+test("portal: tablero, platillos y teléfono mal formados se ignoran", () => {
+  const { comedor, vigilancia } = logic.cleanPortal({
+    settings: { areas: { vigilancia: { phone: "442 555 0100" } } },
+    comedor: { board: [null, { id: 3 }, { id: "a", name: "Barra 1", state: "libre", at: "x" }], dishes: [{ day: "hoy" }, { id: "p", day: "2026-12-25", name: "Pozole", meal: "comida", tags: ["cerdo", "<b>"], kcal: "x" }] },
+  });
+  assert.deepEqual(comedor.board, [{ id: "a", name: "Barra 1", state: "libre", note: "", minutes: 0, at: 0 }]);
+  assert.deepEqual(comedor.dishes, [{ id: "p", day: "2026-12-25", meal: "comida", menu: "", name: "Pozole", kcal: 0, tags: ["cerdo"] }]);
+  assert.deepEqual([vigilancia.phone, comedor.phone], ["442 555 0100", ""]);
+});
+
+test("estado en vivo: lo que cambia a diario vence a medianoche; lo demás se queda", () => {
+  const now = Date.parse("2026-12-25T18:00:00Z"); // 12:00 en la planta
+  const row = (state, back = 0, minutes = 0) => ({ state, minutes, at: now - back * 3600e3 });
+  assert.deepEqual(logic.rowState("comedor", row("larga"), now), { label: "Fila larga", tone: "bad" });
+  assert.equal(logic.rowState("comedor", row("larga", 13), now), null, "la fila de ayer no se muestra");
+  assert.equal(logic.rowState("mantenimiento", row("reparacion", 72), now).label, "En reparación");
+  assert.equal(logic.rowState("transporte", row("retraso", 0, 15), now).label, "15 min de retraso");
+  for (const none of [undefined, row(""), row("inventado")]) assert.equal(logic.rowState("comedor", none, now), null);
+  assert.deepEqual([0.5, 12, 90, 60 * 24].map((minutes) => logic.sinceTitle(now - minutes * 60e3, now)), ["hace un momento", "hace 12 min", "hoy, 10:30", "ayer, 12:00"]);
+});
+
+test("mi camión: cuánto falta, con retraso, cancelado y de noche", () => {
+  const now = Date.parse("2026-12-25T12:00:00Z"); // 06:00 en la planta
+  const left = (time, row, ms = now) => logic.arrivalOf(time, row && { minutes: 0, at: now, ...row }, ms);
+  assert.deepEqual(left("06:12"), { isCancelled: false, late: 0, left: 12, time: "06:12" });
+  assert.deepEqual(left("05:55", { state: "retraso", minutes: 15 }), { isCancelled: false, late: 15, left: 10, time: "06:10" });
+  assert.equal(left("06:12", { state: "cancelada" }).isCancelled, true);
+  assert.equal(left("06:12", { state: "retraso", minutes: 15, at: now - 86400e3 }).late, 0, "el retraso de ayer no cuenta");
+  assert.equal(left("00:10", null, Date.parse("2026-12-26T05:50:00Z")).left, 20, "a las 23:50 falta poco para las 00:10");
+  assert.equal(left("23:55", { state: "retraso", minutes: 10 }).time, "00:05");
+  assert.deepEqual([-3, 0, 12, 75].map(logic.leftTitle), ["Ya pasó", "Pasa ahora", "En 12 min", "En 1 h 15 min"]);
+});
+
+test("materiales: se pegan de Excel, no se guardan cantidades y se buscan sin acentos", () => {
+  const { rows, wrong } = logic.readCatalog("Código\tMaterial\tExistencia\nG-01\tGuante de nitrilo\t1,200\nT-02\tBroca 1/4\"\t0\n\nX-03\tSin cantidad\nG-01\tGuante de nitrilo azul\t5");
+  assert.deepEqual(rows, [{ code: "G-01", name: "Guante de nitrilo azul", ok: true }, { code: "T-02", name: "Broca 1/4\"", ok: false }]);
+  assert.deepEqual(wrong, [{ line: 5, text: "X-03" }]);
+  assert.deepEqual(logic.openCatalog(logic.packCatalog(rows)), rows);
+  assert.deepEqual(logic.openCatalog(undefined), []);
+  assert.deepEqual(logic.findMaterials(rows, "nitriló guan").map(({ code }) => code), ["G-01"]);
+  assert.deepEqual(logic.findMaterials(rows, "  "), []);
+});
+
 test("vigencia de una publicación, incluidos el primer y el último día", () => {
   const post = { from: "2026-12-21", to: "2026-12-24" };
   assert.deepEqual(["2026-12-20", "2026-12-21", "2026-12-24", "2026-12-25"].map((day) => logic.isLive(post, day)), [false, true, true, false]);

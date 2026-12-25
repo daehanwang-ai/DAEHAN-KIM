@@ -2,6 +2,7 @@
 import { html, render, useEffect, useState } from "../vendor/preact-htm.js";
 import { api } from "./api.js";
 import { AreaPage } from "./area.js";
+import { MyBus } from "./live.js";
 import { Login } from "./identity.js";
 import { AREA_IDS, AREAS, isLive, rangeTitle } from "./logic.js";
 import { MinePage } from "./mine.js";
@@ -65,6 +66,7 @@ function Home() {
   return html`<div class="home">
     ${news > 0 && html`<a class="alert answered" href="#/mis"><${Icon} name="report" /><span><strong>Respondieron tu VOC</strong><small>Toca para leer la respuesta</small></span><${Icon} name="next" /></a>`}
     ${urgent.map((post) => html`<a class="alert" key=${post.id} href=${`#/a/${post.area.id}`}><${Icon} name="warning" label="Urgente" /><span><strong>${post.title}</strong><small>${post.area.name}</small></span><${Icon} name="next" /></a>`)}
+    <${MyBus} />
     ${others.length > 0 && html`<section class="news"><h2>Avisos</h2>${others.map((post) => html`<a class="news-item" key=${post.id} href=${`#/a/${post.area.id}`}><${Sign} area=${post.area} size="tiny" /><span><strong>${post.title}</strong><small>${post.area.name}</small></span></a>`)}</section>`}
     <div class="welcome"><h1>¿Cómo te fue hoy?</h1><p>Elige un servicio para calificarlo, reportar algo o ver sus avisos.</p></div>
     <ul class="signs">${areas.map((area) => html`<li key=${area.id}><${Tile} area=${area} today=${today} /></li>`)}</ul>

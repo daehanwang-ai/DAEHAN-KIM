@@ -5,13 +5,14 @@ import { compressImage } from "./files.js";
 import {
   AREAS, CHEERS, findRoutes, folio, isLive, likelyOption, LIMITS, rangeTitle, ratingProblem, routeName, routeTimes, STAR_WORDS, vocProblem,
 } from "./logic.js";
+import { Arrival, Dishes, LiveBoard, Materials, readStop, routeState, StateBadge, useNow, writeStop } from "./live.js";
 import { areaOf, leave, loadMine, sentToday, useStore, watchVoc } from "./store.js";
 import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, useAction, useBlobUrl, Viewer } from "./ui.js";
 
 export function AreaPage({ id, place = "" }) {
   const { today } = useStore();
   const area = areaOf(id);
-  const [sheet, setSheet] = useState(null); // { kind: "rate" | "voc" | "cheer", stars }
+  const [sheet, setSheet] = useState(null); // { kind: "rate" | "voc" | "cheer", stars, topic, text }
   const rated = sentToday("rate", id);
   const live = area.posts.filter((post) => isLive(post, today));
   const close = () => setSheet(null);
@@ -20,6 +21,8 @@ export function AreaPage({ id, place = "" }) {
     <header class="area-band"><a class="icon-button" href="#/"><${Icon} name="back" label="Volver al inicio" /></a><${Icon} name=${area.icon} /><div><h1>${area.name}</h1><p>${AREAS[id].hint}</p></div></header>
 
     <${PostList} title="Avisos" posts=${live.filter((post) => post.kind === "notice")} />
+
+    <${LiveBoard} area=${area} place=${place} />
 
     <section class="rate-box" aria-label="Calificar">
       ${rated
@@ -30,13 +33,16 @@ export function AreaPage({ id, place = "" }) {
     <section class="actions">
       <button type="button" class="action" onClick=${() => setSheet({ kind: "voc" })}><${Icon} name="report" /><span><strong>Reportar o sugerir (VOC)</strong><small>${sentToday("voc") ? "Ya enviaste tu VOC de hoy" : "Te responden en Mis envíos"}</small></span><${Icon} name="next" /></button>
       <button type="button" class="action" onClick=${() => setSheet({ kind: "cheer" })}><${Icon} name="heart" /><span><strong>Mandar ánimo al equipo</strong><small>${sentToday("cheer", id) ? "Ya enviaste tu mensaje de hoy" : "Un mensaje al día"}</small></span><${Icon} name="next" /></button>
+      ${area.phone && html`<a class="action" href=${`tel:${area.phone.replace(/[^\d+]/g, "")}`}><${Icon} name="phone" /><span><strong>Llamar</strong><small>${area.phone}</small></span><${Icon} name="next" /></a>`}
     </section>
 
+    ${id === "comedor" && html`<${Dishes} area=${area} />`}
+    ${id === "mro" && html`<${Materials} onAsk=${(item) => setSheet({ kind: "voc", topic: "solicitud", text: `Solicito ${item.name} (${item.code}). Cantidad: ` })} />`}
     <${Posts} area=${area} posts=${live} />
     ${area.wall.length > 0 && html`<section class="wall"><h2>Mensajes para el equipo</h2><ul>${area.wall.map((cheer) => html`<li key=${cheer.id}>${cheer.text}</li>`)}</ul></section>`}
 
     ${sheet?.kind === "rate" && html`<${RateSheet} area=${area} stars=${sheet.stars} onVoc=${() => setSheet({ kind: "voc" })} onClose=${close} />`}
-    ${sheet?.kind === "voc" && html`<${VocSheet} area=${area} place=${place} onClose=${close} />`}
+    ${sheet?.kind === "voc" && html`<${VocSheet} area=${area} place=${place} first=${sheet} onClose=${close} />`}
     ${sheet?.kind === "cheer" && html`<${CheerSheet} area=${area} onClose=${close} />`}
   </div>`;
 }
@@ -47,9 +53,10 @@ function Posts({ area, posts }) {
   const menus = posts.filter((post) => post.kind === "menu").sort((a, b) => (a.from < b.from ? -1 : 1));
   const routes = posts.filter((post) => post.kind === "route");
   return html`
+    <${PostList} title="Objetos encontrados" posts=${posts.filter((post) => post.kind === "found")} />
     <${PostList} title="Documentos" posts=${posts.filter((post) => post.kind === "doc")} />
     ${area.id === "comedor" && html`<section class="posts"><h2>Menú</h2>${menus.length ? menus.map((post) => html`<${Post} key=${post.id} post=${post} />`) : html`<${Empty} title="Todavía no hay menú publicado">Aparecerá aquí en cuanto el comedor lo suba.<//>`}</section>`}
-    ${area.id === "transporte" && html`<${Routes} posts=${routes} />`}`;
+    ${area.id === "transporte" && html`<${Routes} area=${area} posts=${routes} />`}`;
 }
 
 function Post({ post }) {
@@ -86,31 +93,40 @@ function PageImage({ page, alt, onReady, onOpen }) {
 
 const PINNED = "semex-ruta";
 const readPinned = () => { try { return localStorage.getItem(PINNED); } catch { return null; } };
-function Routes({ posts }) {
+function Routes({ area, posts }) {
   const [search, setSearch] = useState("");
   const [pinned, setPinned] = useState(readPinned);
+  const [mine, setMine] = useState(readStop); // parada de la persona
   const pin = (name) => {
     const next = name === pinned ? null : name;
     try { if (next) localStorage.setItem(PINNED, next); else localStorage.removeItem(PINNED); } catch { /* solo dura mientras la página está abierta */ }
     setPinned(next);
+  };
+  const chooseStop = (route, stop) => {
+    const next = mine?.route === route && mine.stop === stop ? null : { route, stop };
+    writeStop(next);
+    setMine(next);
+    if (next && pinned !== route) pin(route);
   };
   const found = findRoutes(posts, search).sort((a, b) => (routeName(b) === pinned) - (routeName(a) === pinned) || routeName(a).localeCompare(routeName(b), "es", { numeric: true }));
   return html`<section class="posts"><h2>Rutas y horarios</h2>
     ${posts.length > 3 && html`<label class="search"><${Icon} name="search" /><input type="search" placeholder="Busca tu parada o colonia" aria-label="Busca tu parada o colonia" value=${search} onInput=${(event) => setSearch(event.target.value)} /></label>`}
     ${!posts.length && html`<${Empty} title="Todavía no hay rutas publicadas">Aparecerán aquí en cuanto transporte las suba.<//>`}
     ${posts.length > 0 && !found.length && html`<${Empty} title="Ninguna ruta pasa por ahí">Prueba con otra colonia o avenida.<//>`}
-    ${found.map((post) => html`<${Route} key=${post.id} post=${post} isPinned=${routeName(post) === pinned} isOpen=${routeName(post) === pinned || (search !== "" && found.length === 1)} onPin=${() => pin(routeName(post))} />`)}
+    ${found.map((post) => html`<${Route} key=${post.id} area=${area} post=${post} stop=${mine?.route === routeName(post) ? mine.stop : null} onStop=${(stop) => chooseStop(routeName(post), stop)} isPinned=${routeName(post) === pinned} isOpen=${routeName(post) === pinned || (search !== "" && found.length === 1)} onPin=${() => pin(routeName(post))} />`)}
   </section>`;
 }
-function Route({ post, isPinned, isOpen, onPin }) {
+function Route({ area, post, stop: mine, onStop, isPinned, isOpen, onPin }) {
   const [open, setOpen] = useState(isOpen);
+  const state = routeState(area, post, useNow());
   useEffect(() => { if (isOpen) setOpen(true); }, [isOpen]);
   return html`<article class="post route">
     <h3><button type="button" class="route-head" aria-expanded=${open ? "true" : "false"} onClick=${() => setOpen(!open)}>
-      <span><strong>${post.title}</strong><small>${routeTimes(post) || "Ver detalles"}</small></span>${isPinned && html`<span class="badge">Mi ruta</span>`}<${Icon} name="next" /></button></h3>
+      <span><strong>${post.title}</strong><small>${routeTimes(post) || "Ver detalles"}</small>${(state || isPinned) && html`<span class="meta">${state && html`<${StateBadge} state=${state} />`}${isPinned && html`<span class="badge">Mi ruta</span>`}</span>`}</span><${Icon} name="next" /></button></h3>
     ${open && html`<div class="route-body">
       ${post.text && html`<p class="text">${post.text}</p>`}
-      ${post.stops.length > 0 && html`<ol class="line">${post.stops.map((stop, i) => html`<li key=${i}><time>${stop.time}</time><span>${stop.name}</span></li>`)}</ol>`}
+      ${post.stops.length > 0 && html`${mine ? html`<${Arrival} area=${area} post=${post} stop=${mine} /><p class="hint">Según el horario y lo que reporta transporte; no es GPS.</p>` : html`<p class="hint">Toca tu parada para ver cuánto falta para tu camión.</p>`}
+        <ol class="line">${post.stops.map((stop, i) => html`<li key=${i}><time>${stop.time}</time><button type="button" class="stop" aria-pressed=${stop.name === mine ? "true" : "false"} onClick=${() => onStop(stop.name)}>${stop.name}</button></li>`)}</ol>`}
       <${Attachments} post=${post} />
       <button type="button" class="link" onClick=${onPin}>${isPinned ? "Dejar de mostrar primero" : "Mostrar siempre primero (mi ruta)"}</button>
     </div>`}
@@ -163,16 +179,17 @@ function RateSheet({ area, stars: first, onVoc, onClose }) {
   <//>`;
 }
 
-function VocSheet({ area, place: firstPlace, onClose }) {
-  const [topic, setTopic] = useState("");
+function VocSheet({ area, place: firstPlace, first, onClose }) {
+  const [topic, setTopic] = useState(first.topic ?? "");
   const [place, setPlace] = useState(firstPlace.slice(0, LIMITS.place));
-  const [text, setText] = useState("");
+  const [text, setText] = useState(first.text ?? "");
+  const [urgent, setUrgent] = useState(false);
   const [contact, setContact] = useState("");
   const [photo, setPhoto] = useState(null);
   const [item, setItem] = useState(null);
   const photoAction = useAction();
   const { step, submit, busy, problem, setProblem } = useSend(async () => {
-    const id = await api.sendVoc(area.id, { topic, place, text, contact, photo: photo?.bytes ?? null });
+    const id = await api.sendVoc(area.id, { topic, place, text, contact, urgent, photo: photo?.bytes ?? null });
     setItem(id);
     watchVoc(id, area.id, null);
   });
@@ -198,6 +215,8 @@ function VocSheet({ area, place: firstPlace, onClose }) {
       <${Choices} label="¿De qué se trata?" options=${area.topics} value=${topic} onChange=${setTopic} />
       <${Field} label="Cuéntanos qué pasó o qué propones" multiline value=${text} max=${LIMITS.voc} onInput=${setText} />
       <${Field} label=${`${area.place} (opcional)`} value=${place} max=${LIMITS.place} onInput=${setPlace} />
+      ${area.hasUrgent && html`<div><label class="check"><input type="checkbox" checked=${urgent} onChange=${() => setUrgent(!urgent)} />Es urgente</label>
+        ${urgent && html`<p class="note"><${Icon} name="warning" /><span>Si hay peligro o alguien está herido, no esperes la respuesta: avisa de inmediato a vigilancia${areaOf("vigilancia").phone ? ` (${areaOf("vigilancia").phone})` : ""} o llama al 911.</span></p>`}</div>`}
       <div class="field"><span class="label">Foto (opcional)</span>
         ${photo ? html`<div class="photo-preview"><img src=${photo.url} alt="Foto que vas a enviar" /><button type="button" class="link" onClick=${() => setPhoto(null)}>Quitar foto</button></div>`
           : html`<label class="button outline file-button"><${Icon} name="camera" />${photoAction.busy ? "Preparando la foto" : "Agregar foto"}<input type="file" accept="image/*" onChange=${choosePhoto} /></label>`}

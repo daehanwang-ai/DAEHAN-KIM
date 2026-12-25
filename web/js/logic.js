@@ -8,7 +8,9 @@ const MENU = ["menu", "Menú"];
 const ROUTE = ["route", "Ruta"];
 const NOTICE = ["notice", "Aviso"];
 const DOCUMENT = ["doc", "Documento"];
+const FOUND = ["found", "Objeto encontrado"];
 const OTHER = ["otro", "Otro"];
+const WINDOW = { title: "Atención ahora", example: "Ventanilla principal", daily: true, states: [["abierta", "Abierta", "good"], ["cerrada", "Cerrada", "bad"]] };
 
 /** Los identificadores (comedor, sabor...) se guardan en la base de datos: no cambiarlos. */
 export const AREAS = {
@@ -18,13 +20,15 @@ export const AREAS = {
     options: [["desayuno", "Desayuno"], ["comida", "Comida"], ["cena", "Cena"]],
     menus: [["coreano", "Coreano"], ["mexicano", "Mexicano"]],
     aspects: [["sabor", "Sabor"], ["temperatura", "Temperatura"], ["variedad", "Variedad"], ["cantidad", "Cantidad"], ["limpieza", "Limpieza"], ["atencion", "Atención"], ["espera", "Tiempo de espera"]],
+    board: { title: "Fila ahora", example: "Barra 1", daily: true, states: [["libre", "Sin fila", "good"], ["media", "Fila corta", "warn"], ["larga", "Fila larga", "bad"], ["cerrada", "Cerrada", ""]] },
     topics: [["sabor", "Sabor o cocción"], ["higiene", "Higiene"], ["atencion", "Atención"], ["cantidad", "Cantidad"], ["menu", "Sugerencia de menú"], ["instalaciones", "Instalaciones"], OTHER],
   },
   transporte: {
-    name: "Transporte", hint: "Rutas, paradas y horarios", color: "#0F766E", icon: "bus", kinds: [ROUTE, NOTICE],
+    name: "Transporte", hint: "Rutas, paradas y horarios", color: "#0F766E", icon: "bus", kinds: [ROUTE, NOTICE, FOUND],
     question: "¿Cómo estuvo tu viaje hoy?", place: "Ruta o parada",
     options: [["entrada", "Ida al trabajo"], ["salida", "Regreso a casa"]],
     aspects: [["puntualidad", "Puntualidad"], ["operador", "Trato del operador"], ["manejo", "Forma de manejar"], ["comodidad", "Asientos y clima"], ["limpieza", "Limpieza"], ["cupo", "Cupo"]],
+    board: { title: "Rutas de hoy", daily: true, states: [["bien", "A tiempo", "good"], ["retraso", "Con retraso", "warn"], ["cancelada", "No pasa hoy", "bad"]] },
     topics: [["retraso", "Retraso"], ["ruta", "Ruta u horario"], ["manejo", "Forma de manejar"], ["unidad", "Estado del camión"], ["perdido", "Objeto perdido"], OTHER],
   },
   limpieza: {
@@ -32,27 +36,31 @@ export const AREAS = {
     question: "¿Qué tan limpio estuvo hoy?", place: "Baño o zona",
     options: [["banos", "Baños"], ["comunes", "Áreas comunes"]],
     aspects: [["limpieza", "Limpieza"], ["insumos", "Papel y jabón"], ["olor", "Olor"], ["frecuencia", "Frecuencia"]],
+    board: { title: "Estado de baños y áreas", example: "Baño planta 1", states: [["limpio", "Limpio", "good"], ["proceso", "En limpieza", "warn"], ["cerrado", "Fuera de servicio", "bad"]] },
     topics: [["bano", "Baño sucio"], ["insumos", "Falta papel o jabón"], ["basura", "Basura"], ["olor", "Mal olor"], ["plagas", "Plagas"], OTHER],
   },
   mantenimiento: {
-    name: "Mantenimiento", hint: "Luz, agua, clima y reparaciones", color: "#92580C", icon: "tools", kinds: [NOTICE, DOCUMENT],
+    name: "Mantenimiento", hint: "Luz, agua, clima y reparaciones", color: "#92580C", icon: "tools", hasUrgent: true, kinds: [NOTICE, DOCUMENT],
     question: "¿Cómo te atendió mantenimiento?", place: "Lugar exacto",
     options: [],
     aspects: [["rapidez", "Rapidez"], ["calidad", "Calidad del trabajo"], ["trato", "Trato"]],
+    board: { title: "Equipos e instalaciones", example: "Clima del comedor", states: [["bien", "Funciona", "good"], ["reparacion", "En reparación", "warn"], ["fuera", "Fuera de servicio", "bad"]] },
     topics: [["luz", "Luz o electricidad"], ["agua", "Agua o fugas"], ["clima", "Clima"], ["mobiliario", "Puertas y muebles"], ["riesgo", "Riesgo de accidente"], OTHER],
   },
   dormitorio: {
-    name: "Dormitorio", hint: "Habitaciones y convivencia", color: "#4F46E5", icon: "bed", kinds: [NOTICE, DOCUMENT],
+    name: "Dormitorio", hint: "Habitaciones y convivencia", color: "#4F46E5", icon: "bed", hasUrgent: true, kinds: [NOTICE, DOCUMENT],
     question: "¿Cómo estuvo tu estancia hoy?", place: "Edificio y habitación",
     options: [],
     aspects: [["limpieza", "Limpieza"], ["ruido", "Ruido"], ["agua", "Agua y clima"], ["seguridad", "Seguridad"], ["muebles", "Muebles"]],
+    board: { title: "Servicios del dormitorio", example: "Lavadora 1", states: [["libre", "Disponible", "good"], ["ocupado", "Ocupado", "warn"], ["fuera", "Fuera de servicio", "bad"]] },
     topics: [["mantenimiento", "Mantenimiento"], ["limpieza", "Limpieza"], ["agua", "Agua o clima"], ["convivencia", "Ruido o convivencia"], ["seguridad", "Seguridad"], OTHER],
   },
   vigilancia: {
-    name: "Vigilancia y accesos", hint: "Entradas, gafetes y estacionamiento", color: "#334155", icon: "shield", kinds: [NOTICE, DOCUMENT],
+    name: "Vigilancia y accesos", hint: "Entradas, gafetes y estacionamiento", color: "#334155", icon: "shield", hasUrgent: true, kinds: [NOTICE, FOUND, DOCUMENT],
     question: "¿Cómo te atendió vigilancia hoy?", place: "Acceso o caseta",
     options: [],
     aspects: [["trato", "Trato"], ["rapidez", "Rapidez"], ["orden", "Orden"]],
+    board: { title: "Accesos y estacionamiento", example: "Acceso 1", daily: true, states: [["abierto", "Abierto", "good"], ["lleno", "Con fila o lleno", "warn"], ["cerrado", "Cerrado", "bad"]] },
     topics: [["gafete", "Gafete o acceso"], ["trato", "Trato"], ["estacionamiento", "Estacionamiento"], ["perdido", "Objeto perdido"], ["seguridad", "Seguridad"], OTHER],
   },
   mro: {
@@ -60,6 +68,7 @@ export const AREAS = {
     question: "¿Cómo te atendió MRO?", place: "Planta o código de material",
     options: [],
     aspects: [["entrega", "Tiempo de entrega"], ["existencia", "Existencia"], ["calidad", "Calidad"], ["atencion", "Atención"]],
+    board: WINDOW,
     topics: [["solicitud", "Solicitud de material"], ["retraso", "Entrega atrasada"], ["agotado", "Material agotado"], ["equivocado", "Material equivocado"], ["calidad", "Calidad"], OTHER],
   },
   nomina: {
@@ -67,6 +76,7 @@ export const AREAS = {
     question: "¿Cómo te atendieron hoy?", place: "Área o turno",
     options: [],
     aspects: [["claridad", "Claridad"], ["rapidez", "Rapidez"], ["trato", "Trato"]],
+    board: WINDOW,
     topics: [["pagos", "Nómina o pagos"], ["extra", "Tiempo extra"], ["permisos", "Vacaciones o permisos"], ["prestaciones", "Prestaciones"], ["ambiente", "Ambiente laboral"], OTHER],
   },
   general: {
@@ -74,6 +84,7 @@ export const AREAS = {
     question: "¿Cómo te atendió Servicios Generales?", place: "Lugar",
     options: [],
     aspects: [["rapidez", "Rapidez"], ["trato", "Trato"], ["calidad", "Calidad"]],
+    board: WINDOW,
     topics: [["sugerencia", "Sugerencia"], ["queja", "Queja"], ["solicitud", "Solicitud"], OTHER],
   },
 };
@@ -88,7 +99,7 @@ export const REPLIES = [
   ["Atendido", "Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC.", "done"],
   ["Sugerencia", "Gracias por tu sugerencia. La tomaremos en cuenta en la planeación de este mes.", "done"],
 ];
-export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, password: 40, stops: 80, stop: 80 };
+export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, password: 40, stops: 80, stop: 80, board: 40, row: 40, note: 80, dish: 80, dishes: 200, catalog: 4000, phone: 20 };
 export const LATE_HOURS = 72;
 
 // ---------------------------------------------------------------- Fechas (Querétaro: UTC-6 todo el año)
@@ -259,7 +270,7 @@ const isDay = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test
 /** Lo publicado lo escriben los proveedores: aquí se descarta lo que no tenga la forma esperada. */
 export function cleanPost(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.id !== "string") return null;
-  const kind = ["menu", "route", "notice", "doc"].includes(raw.kind) ? raw.kind : "notice";
+  const kind = ["menu", "route", "notice", "doc", "found"].includes(raw.kind) ? raw.kind : "notice";
   if (!isDay(raw.from) || !isDay(raw.to)) return null;
   return {
     id: raw.id, kind, title: text(raw.title, LIMITS.title), text: text(raw.text, LIMITS.post), from: raw.from, to: raw.to,
@@ -276,7 +287,12 @@ export function cleanPortal(raw) {
     areas[id] = {
       on: typeof settings[id]?.on === "boolean" ? settings[id].on : !AREAS[id].off,
       name: text(settings[id]?.name, 40) || AREAS[id].name,
+      phone: text(settings[id]?.phone, LIMITS.phone),
       posts: list(raw?.[id]?.posts).map(cleanPost).filter(Boolean).sort((a, b) => b.at - a.at),
+      board: list(raw?.[id]?.board).filter((row) => typeof row?.id === "string" && typeof row?.name === "string").slice(0, LIMITS.board)
+        .map((row) => ({ id: row.id, name: text(row.name, LIMITS.title + 42), state: text(row.state, 20), note: text(row.note, LIMITS.note), minutes: Number(row.minutes) || 0, at: Number(row.at) || 0 })),
+      dishes: list(raw?.[id]?.dishes).filter((dish) => typeof dish?.id === "string" && isDay(dish.day) && typeof dish.name === "string")
+        .map((dish) => ({ id: dish.id, day: dish.day, meal: text(dish.meal, 20), menu: text(dish.menu, 20), name: text(dish.name, LIMITS.dish), kcal: Number(dish.kcal) || 0, tags: list(dish.tags).filter((tag) => labelOf(CONTAINS, tag)) })),
       wall: list(raw?.[id]?.wall).filter((cheer) => typeof cheer?.text === "string" && typeof cheer?.id === "string").slice(0, LIMITS.wall),
     };
   }
@@ -288,6 +304,59 @@ export const isExpired = (post, today) => post.to < today;
 export const routeName = ({ title, shift }) => [title, shift].filter(Boolean).join(", ");
 /** "Turno 1, 05:50 a 07:15" */
 export const routeTimes = ({ shift, stops }) => [shift, stops.length > 0 && `${stops[0].time} a ${stops.at(-1).time}`].filter(Boolean).join(", ");
+
+// ---------------------------------------------------------------- Estado en vivo, platillos y materiales
+export const CONTAINS = [["gluten", "Gluten"], ["leche", "Leche"], ["huevo", "Huevo"], ["soya", "Soya"], ["cacahuate", "Cacahuate"], ["nueces", "Nueces"], ["pescado", "Pescado"], ["mariscos", "Mariscos"], ["ajonjoli", "Ajonjolí"], ["cerdo", "Cerdo"], ["res", "Res"], ["picante", "Picante"]];
+/** Estado que se muestra a los empleados, o null si ya no vale: lo que cambia cada día solo cuenta el día en que se reportó. */
+export function rowState(areaId, row, now) {
+  const { states, daily } = AREAS[areaId].board;
+  const [, label, tone] = states.find(([id]) => id === row?.state) ?? [];
+  return label && (!daily || dayOf(row.at) === dayOf(now)) ? { label: row.state === "retraso" && row.minutes ? `${row.minutes} min de retraso` : label, tone } : null;
+}
+export function sinceTitle(ms, now) {
+  const minutes = Math.max(0, Math.floor((now - ms) / 60e3));
+  if (minutes < 1) return "hace un momento";
+  if (minutes < 60) return `hace ${minutes} min`;
+  if (dayOf(ms) === dayOf(now)) return `hoy, ${clockOf(ms)}`;
+  return momentTitle(ms, dayOf(now)).toLowerCase();
+}
+/** Cuánto falta para que pase el camión por una parada, con el retraso reportado. */
+export function arrivalOf(time, row, now) {
+  const minutesOf = (clock) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+  const isToday = Boolean(row) && dayOf(row.at) === dayOf(now);
+  if (isToday && row.state === "cancelada") return { isCancelled: true, late: 0, left: null, time };
+  const late = isToday && row.state === "retraso" ? row.minutes : 0;
+  const due = (minutesOf(time) + late) % 1440;
+  let left = due - minutesOf(clockOf(now));
+  if (left < -720) left += 1440; // una ruta de noche que pasa después de las doce
+  return { isCancelled: false, late, left, time: `${String(Math.floor(due / 60)).padStart(2, "0")}:${String(due % 60).padStart(2, "0")}` };
+}
+export function leftTitle(left) {
+  if (left < 0) return "Ya pasó";
+  if (left === 0) return "Pasa ahora";
+  return left < 60 ? `En ${left} min` : `En ${Math.floor(left / 60)} h ${left % 60} min`;
+}
+/** Tres columnas de Excel: código, material y existencia. Solo se guarda si hay o no: las cantidades no se publican. */
+export function readCatalog(raw) {
+  const rows = new Map();
+  const wrong = [];
+  raw.split(/\r?\n/).forEach((source, i) => {
+    if (!source.trim()) return;
+    const [code = "", name = "", stock = ""] = source.split(source.includes("\t") ? "\t" : ";").map((cell) => cell.trim());
+    const amount = Number(stock.replace(/,/g, ""));
+    if (i === 0 && stock && Number.isNaN(amount)) return; // encabezado
+    if (!code || !name || !stock || Number.isNaN(amount)) wrong.push({ line: i + 1, text: code || source.trim().slice(0, 20) });
+    else rows.set(code, { code: code.slice(0, 30), name: name.slice(0, 80), ok: amount > 0 });
+  });
+  return { rows: [...rows.values()], wrong };
+}
+/** Un texto con un renglón por material pesa la quinta parte que una lista de objetos. */
+export const packCatalog = (rows) => rows.map(({ code, name, ok }) => `${code}\t${name}\t${ok ? 1 : 0}`).join("\n");
+export const openCatalog = (packed) => (packed ? packed.split("\n").map((line) => { const [code, name, ok] = line.split("\t"); return { code, name, ok: ok === "1" }; }) : []);
+export function findMaterials(rows, search) {
+  const words = plain(search).split(/\s+/).filter(Boolean);
+  return words.length ? rows.filter(({ code, name }) => words.every((word) => plain(`${code} ${name}`).includes(word))) : [];
+}
 
 // Paradas de una ruta: se escriben una por una o se pegan de Excel
 /** "615", "6.15", "06:15:00" o "6:15 p. m." quedan como "06:15" y "18:15". Vacío si no es una hora. */
