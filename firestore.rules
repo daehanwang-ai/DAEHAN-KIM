@@ -1,387 +1,271 @@
 rules_version = '2';
 
 // =============================================================================
-// SEMEX · Reglas de seguridad de Firestore (v2.0)
+// SEMEX web · Reglas de seguridad de Firestore (v4)
 //
-// Roles
-//   - Propietario: daehanwang@gmail.com (fijo en estas reglas; nadie más puede cambiarlo).
-//   - Master adjunto: hasta 3 correos en config/access.masterEmails (solo el propietario los edita).
-//   - Administrador de área: documento admins/{correo} con channelIds y active == true
-//     (lo crean los Masters). Solo ve, responde y analiza sus áreas.
-//   - Colaborador: cualquier cuenta de Google. Envía VOC, califica menús y lee
-//     únicamente las respuestas de SUS propios VOC.
+// Empleados: no crean cuenta. Su teléfono calcula una llave secreta con el número de empleado y el NIP.
+//   Aquí solo se guarda la huella de esa llave. Cada envío gasta un recibo (receipts) que depende de la
+//   llave, del día y del área: por eso cabe un solo envío por persona y día, aunque cambie de teléfono,
+//   borre el historial o use una ventana privada. El envío no lleva número ni llave: el proveedor no
+//   puede saber quién lo escribió.
+// Paneles: una contraseña por área (cuenta de Firebase Authentication). access/{área} dice qué cuenta vale.
+//   Al cambiar la contraseña cambia la cuenta, y las sesiones anteriores dejan de servir en ese momento.
+// Propietario: access/owner, que solo escribe deploy/desplegar.sh. Reparte contraseñas y es el único que
+//   puede borrar envíos.
+//
+// Lo que no se permite aquí queda bloqueado. Pruebas: tests/reglas/reglas.test.js
 // =============================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Todo lo que no se permite explícitamente queda bloqueado.
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    // ---------------------------------------------------------- Fecha de la planta (Querétaro: UTC-6 todo el año)
+    function plantTime() { return request.time - duration.value(6, 'h'); }
+    function two(n) { return n < 10 ? '0' + string(n) : string(n); }
+    function dateOf(t) { return string(t.year()) + '-' + two(t.month()) + '-' + two(t.day()); }
+    function today() { return dateOf(plantTime()); }
+    function week() { return dateOf(plantTime() - duration.value(plantTime().dayOfWeek() - 1, 'd')); }
 
-    // ------------------------------------------------------------------ Identidad
-    function isSignedIn() {
-      return request.auth != null;
+    // ---------------------------------------------------------- Paneles
+    function isArea(area) {
+      return area in ['comedor', 'transporte', 'limpieza', 'mantenimiento', 'dormitorio', 'vigilancia', 'uniformes', 'nomina', 'general'];
     }
-
-    function hasVerifiedEmail() {
-      return isSignedIn()
-        && request.auth.token.email is string
-        && request.auth.token.email_verified == true;
+    function holds(id) {
+      return request.auth != null
+        && get(/databases/$(database)/documents/access/$(id)).data.uid == request.auth.uid;
     }
+    function isOwner() { return holds('owner'); }
+    function manages(area) { return isArea(area) && (isOwner() || holds(area)); }
 
-    function authEmail() {
-      return request.auth.token.email.lower();
+    // ---------------------------------------------------------- Empleados
+    function isHex(text) { return text is string && text.matches('^[0-9a-f]{64}$'); }
+    function sha(text) { return hashing.sha256(text).toHexString().lower(); }
+    function receiptOf(key, slot) { return sha(key + '|' + slot); }
+    function receipt(id) { return getAfter(/databases/$(database)/documents/receipts/$(id)).data; }
+    function registration() { return get(/databases/$(database)/documents/private/registration).data; }
+
+    // El envío [id] usa el recibo de hoy de una persona registrada, y ese recibo no sirve para ningún otro
+    function usesReceipt(d, slot, id) {
+      return isHex(d.receipt) && receipt(d.receipt).slot == slot && receipt(d.receipt).item == id;
     }
+    function isNewId(id) { return id.matches('^[0-9a-z]{25}$'); }
 
-    function isSelf(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    match /receipts/{id} {
+      allow create: if isReceipt(id, request.resource.data);
     }
-
-    function isOwnerAccount() {
-      return hasVerifiedEmail() && authEmail() == 'daehanwang@gmail.com';
-    }
-
-    function accessPath() {
-      return /databases/$(database)/documents/config/access;
-    }
-
-    function isCoMaster() {
-      return hasVerifiedEmail()
-        && exists(accessPath())
-        && authEmail() in get(accessPath()).data.masterEmails;
-    }
-
-    function isMaster() {
-      return isOwnerAccount() || isCoMaster();
-    }
-
-    function adminPath() {
-      return /databases/$(database)/documents/admins/$(authEmail());
-    }
-
-    function isActiveAreaAdmin() {
-      return hasVerifiedEmail()
-        && exists(adminPath())
-        && get(adminPath()).data.active == true;
-    }
-
-    // Master: todas las áreas. Administrador de área: solo las de su documento admins/{correo}.
-    function managesChannel(channelId) {
-      return isMaster()
-        || (isActiveAreaAdmin() && channelId in get(adminPath()).data.channelIds);
-    }
-
-    // ------------------------------------------------------------------ Utilidades
-    function isValidEmail(email) {
-      return email is string
-        && email.size() >= 5 && email.size() <= 120
-        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
-    }
-
-    function isShortText(value, minSize, maxSize) {
-      return value is string && value.size() >= minSize && value.size() <= maxSize;
-    }
-
-    function changed() {
-      return request.resource.data.diff(resource.data).affectedKeys();
-    }
-
-    function isDayKey(value) {
-      return value is string && value.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
-    }
-
-    // ------------------------------------------------------------------ config/access
-    // Lista de Masters adjuntos. Solo el propietario la escribe.
-    function isValidAccessConfig(d) {
-      return d.keys().hasOnly(['masterEmails', 'updatedBy', 'updatedAt'])
-        && d.masterEmails is list
-        && d.masterEmails.size() <= 3
-        && (d.masterEmails.size() < 1 || isValidEmail(d.masterEmails[0]))
-        && (d.masterEmails.size() < 2 || isValidEmail(d.masterEmails[1]))
-        && (d.masterEmails.size() < 3 || isValidEmail(d.masterEmails[2]))
-        && !('daehanwang@gmail.com' in d.masterEmails)
-        && d.updatedBy == request.auth.uid
-        && d.updatedAt == request.time;
-    }
-
-    match /config/access {
-      allow get: if isMaster();
-      allow create, update: if isOwnerAccount() && isValidAccessConfig(request.resource.data);
-      allow delete: if isOwnerAccount();
-    }
-
-    // ------------------------------------------------------------------ admins/{email}
-    function isValidAdminCore(email, d) {
-      return email == email.lower()
-        && email != 'daehanwang@gmail.com'
-        && d.email == email
-        && isShortText(d.displayName, 1, 60)
-        && d.channelIds is list && d.channelIds.size() >= 1 && d.channelIds.size() <= 20
-        && d.active is bool;
-    }
-
-    match /admins/{email} {
-      // Cada administrador puede leer SOLO su propio documento (así la app sabe qué áreas mostrarle).
-      allow get: if isMaster() || (hasVerifiedEmail() && authEmail() == email);
-      allow list: if isMaster();
-      allow create: if isMaster()
-        && request.resource.data.keys().hasOnly(['email', 'displayName', 'channelIds', 'active', 'createdBy', 'createdAt', 'updatedAt'])
-        && isValidAdminCore(email, request.resource.data)
-        && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
-      allow update: if isMaster()
-        && changed().hasOnly(['displayName', 'channelIds', 'active', 'updatedAt'])
-        && isValidAdminCore(email, request.resource.data)
-        && request.resource.data.updatedAt == request.time;
-      allow delete: if isMaster();
-    }
-
-    // ------------------------------------------------------------------ channels (áreas)
-    function isValidChannelFields(d) {
-      return isShortText(d.name, 1, 40)
-        && d.subtitle is string && d.subtitle.size() <= 100
-        && d.managerName is string && d.managerName.size() <= 60
-        && isValidEmail(d.managerEmail) && d.managerEmail == d.managerEmail.lower()
-        && d.subCategories is list && d.subCategories.size() >= 1 && d.subCategories.size() <= 15
-        && d.subCategories[0] is string
-        && d.active is bool;
-    }
-
-    match /channels/{channelId} {
-      allow get: if isSignedIn() && (resource.data.active == true || managesChannel(channelId));
-      allow list: if isSignedIn() && (resource.data.active == true || isMaster());
-      allow create: if isMaster()
-        && request.resource.data.keys().hasOnly(['createdBy', 'code', 'name', 'subtitle', 'iconKey', 'accentHex', 'managerName', 'managerEmail', 'subCategories', 'sortOrder', 'builtIn', 'active', 'createdAt', 'updatedAt'])
-        && isValidChannelFields(request.resource.data)
-        && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.code is string && request.resource.data.code.matches('^[a-z0-9_]{2,40}$')
-        && request.resource.data.iconKey in ['dormitory', 'cafeteria', 'bus', 'payroll', 'safety', 'facility', 'general']
-        && request.resource.data.accentHex is string && request.resource.data.accentHex.size() >= 7 && request.resource.data.accentHex.size() <= 9
-        && request.resource.data.sortOrder is int && request.resource.data.sortOrder >= 0 && request.resource.data.sortOrder <= 1000
-        && request.resource.data.builtIn is bool
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
-      allow update: if isMaster()
-        && changed().hasOnly(['name', 'subtitle', 'managerName', 'managerEmail', 'subCategories', 'active', 'updatedAt'])
-        && isValidChannelFields(request.resource.data)
-        && request.resource.data.updatedAt == request.time;
-      allow delete: if isMaster();
-    }
-
-    // ------------------------------------------------------------------ voc_tickets
-    function isValidNewTicket(d) {
-      return d.keys().hasOnly(['userId', 'channelId', 'channelName', 'subCategory', 'title', 'content', 'locationOrMeta',
-                               'mealType', 'rating', 'urgency', 'status', 'anonymousRequested', 'authorName', 'authorEmail',
-                               'managerName', 'managerEmail', 'emailNotified', 'commentCount', 'hasPhoto', 'createdAt', 'updatedAt'])
-        && d.userId == request.auth.uid
-        && isShortText(d.channelId, 1, 128)
-        && exists(/databases/$(database)/documents/channels/$(d.channelId))
-        && get(/databases/$(database)/documents/channels/$(d.channelId)).data.active == true
-        && isShortText(d.channelName, 1, 40)
-        && isShortText(d.subCategory, 1, 40)
-        && isShortText(d.title, 2, 100)
-        && isShortText(d.content, 5, 2000)
-        && d.locationOrMeta is string && d.locationOrMeta.size() <= 80
-        && d.mealType in ['NONE', 'LUNCH', 'LATE_NIGHT']
-        && d.rating is int && d.rating >= 0 && d.rating <= 5
-        && d.urgency in ['NORMAL', 'HIGH', 'CRITICAL']
-        && d.status == 'SUBMITTED'
-        && d.anonymousRequested is bool
-        // Anónimo de verdad: sin nombre ni correo. Si no es anónimo, el correo debe ser el de la sesión.
-        && (d.anonymousRequested == true
-              ? (d.authorName == 'Anónimo' && d.authorEmail == '')
-              : (isShortText(d.authorName, 1, 80) && d.authorEmail == authEmail()))
-        && d.managerName is string && d.managerName.size() <= 60
-        && isValidEmail(d.managerEmail) && d.managerEmail == d.managerEmail.lower()
-        && d.emailNotified == false
-        && d.commentCount == 0
-        && d.hasPhoto is bool
+    function isReceipt(id, d) {
+      return d.keys().hasOnly(['key', 'number', 'slot', 'item', 'createdAt'])
         && d.createdAt == request.time
-        && d.updatedAt == request.time;
+        && isNewId(d.item)
+        && d.slot[0:10] == today()
+        && d.slot[10:d.slot.size()].matches('^_(voc|(rate|cheer)_[a-z]+)$')
+        && isHex(d.key)
+        && id == receiptOf(d.key, d.slot)
+        && sha(d.key) == get(/databases/$(database)/documents/employees/$(d.number)).data.print;
     }
 
-    match /voc_tickets/{ticketId} {
-      // El autor ve su VOC; el administrador del área (o un Master) ve los VOC de sus áreas.
-      allow get, list: if isSignedIn()
-        && (resource.data.userId == request.auth.uid || managesChannel(resource.data.channelId));
-
-      allow create: if isSignedIn() && isValidNewTicket(request.resource.data);
-
-      allow update: if isSignedIn() && managesChannel(resource.data.channelId) && (
-        // 1) Cambio de estado. Un VOC resuelto solo lo reabre un Master.
-        (changed().hasOnly(['status', 'updatedAt'])
-          && request.resource.data.status in ['SUBMITTED', 'IN_REVIEW', 'HOLD', 'RESOLVED']
-          && (resource.data.status != 'RESOLVED' || isMaster())
-          && request.resource.data.updatedAt == request.time)
-        // 2) Contador de respuestas (+1 al responder, -1 al borrar una respuesta) y primera respuesta.
-        || (changed().hasOnly(['commentCount', 'updatedAt', 'firstReplyAt'])
-          && (request.resource.data.commentCount == resource.data.commentCount + 1
-              || (request.resource.data.commentCount == resource.data.commentCount - 1 && resource.data.commentCount > 0))
-          && (!('firstReplyAt' in changed())
-              || (request.resource.data.firstReplyAt == request.time && resource.data.get('firstReplyAt', null) == null))
-          && request.resource.data.updatedAt == request.time)
-        // 3) Marcar como reenviado por correo.
-        || (changed().hasOnly(['emailNotified', 'updatedAt'])
-          && request.resource.data.emailNotified == true
-          && request.resource.data.updatedAt == request.time)
-      );
-
-      allow delete: if isMaster();
-
-      function parentTicket() {
-        return get(/databases/$(database)/documents/voc_tickets/$(ticketId)).data;
-      }
-
-      // Respuestas oficiales: SOLO las ve el autor del VOC y el área responsable.
-      match /comments/{commentId} {
-        allow get, list: if isSignedIn()
-          && (parentTicket().userId == request.auth.uid || managesChannel(parentTicket().channelId));
-
-        allow create: if isSignedIn()
-          && managesChannel(parentTicket().channelId)
-          && request.resource.data.keys().hasOnly(['userId', 'ticketId', 'ticketAuthorId', 'channelId', 'authorName', 'authorRole',
-                                                   'content', 'managerEmail', 'emailNotified', 'createdAt'])
-          && request.resource.data.userId == request.auth.uid
-          && request.resource.data.ticketId == ticketId
-          && request.resource.data.ticketAuthorId == parentTicket().userId
-          && request.resource.data.channelId == parentTicket().channelId
-          && isShortText(request.resource.data.authorName, 1, 80)
-          && (request.resource.data.authorRole == 'MANAGER' || (request.resource.data.authorRole == 'MASTER' && isMaster()))
-          && isShortText(request.resource.data.content, 1, 1000)
-          && isValidEmail(request.resource.data.managerEmail)
-          && request.resource.data.emailNotified == false
-          && request.resource.data.createdAt == request.time
-          // Debe ir junto con el +1 del contador del VOC (misma transacción).
-          && getAfter(/databases/$(database)/documents/voc_tickets/$(ticketId)).data.commentCount == parentTicket().commentCount + 1;
-
-        allow update: if false;
-
-        allow delete: if isMaster()
-          || (isSelf(resource.data.userId) && managesChannel(parentTicket().channelId));
-      }
-
-      // Foto del VOC (Base64). Se crea solo junto con el VOC; la ven el autor y el área.
-      match /attachments/{attachmentId} {
-        allow get: if isSignedIn()
-          && (parentTicket().userId == request.auth.uid || managesChannel(parentTicket().channelId));
-        allow list: if isMaster();
-        allow create: if isSignedIn()
-          && attachmentId == 'photo'
-          && !exists(/databases/$(database)/documents/voc_tickets/$(ticketId))
-          && getAfter(/databases/$(database)/documents/voc_tickets/$(ticketId)).data.userId == request.auth.uid
-          && getAfter(/databases/$(database)/documents/voc_tickets/$(ticketId)).data.hasPhoto == true
-          && request.resource.data.keys().hasOnly(['userId', 'mime', 'data', 'width', 'height', 'createdAt'])
-          && request.resource.data.userId == request.auth.uid
-          && request.resource.data.mime == 'image/jpeg'
-          && request.resource.data.data is string && request.resource.data.data.size() <= 900000
-          && request.resource.data.width is int && request.resource.data.height is int
-          && request.resource.data.createdAt == request.time;
-        allow update: if false;
-        allow delete: if isMaster();
+    // Historial de cada persona: solo lo abre quien conoce la llave completa
+    match /personal/{key} {
+      allow get: if isHex(key);
+      allow create: if isPersonal(key, request.resource.data);
+      match /sent/{slot} {
+        allow get, list: if isHex(key);
+        allow create: if isSent(key, slot, request.resource.data);
       }
     }
-
-    // ------------------------------------------------------------------ cafeteria_menus
-    function isValidMenuFields(d) {
-      return isDayKey(d.dateLabel)
-        && d.mealType in ['LUNCH', 'LATE_NIGHT']
-        && isShortText(d.mainDish, 1, 80)
-        && d.subMenu1 is string && d.subMenu1.size() <= 80
-        && d.subMenu2 is string && d.subMenu2.size() <= 80
-        && d.sideDishes is string && d.sideDishes.size() <= 250;
+    function isPersonal(key, d) {
+      return isHex(key)
+        && d.keys().hasOnly(['number', 'createdAt'])
+        && d.createdAt == request.time
+        && sha(key) == getAfter(/databases/$(database)/documents/employees/$(d.number)).data.print;
+    }
+    function isSent(key, slot, d) {
+      return isHex(key)
+        && d.keys().hasOnly(['area', 'kind', 'item', 'stars', 'text', 'createdAt'])
+        && d.createdAt == request.time
+        && isArea(d.area)
+        && d.kind in ['rate', 'voc', 'cheer']
+        && d.stars is int
+        && d.text is string && d.text.size() <= 120
+        && receipt(receiptOf(key, slot)).item == d.item;
     }
 
-    match /cafeteria_menus/{menuId} {
-      allow get, list: if isSignedIn();
-
-      allow create: if managesChannel('cafeteria')
-        && request.resource.data.keys().hasOnly(['dateLabel', 'mealType', 'mainDish', 'subMenu1', 'subMenu2', 'sideDishes',
-                                                 'updatedAt', 'userId', 'visibility', 'ratingSum', 'ratingCount', 'createdAt'])
-        && isValidMenuFields(request.resource.data)
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.visibility == 'company'
-        && request.resource.data.ratingSum == 0
-        && request.resource.data.ratingCount == 0
+    // Un número, una persona. El código viene en el QR de la planta; la lista de números es opcional
+    match /employees/{number} {
+      allow create: if isEmployee(number, request.resource.data);
+      allow delete: if isOwner();
+    }
+    function isEmployee(number, d) {
+      return number.matches('^[A-Z1-9][A-Z0-9]{1,11}$')
+        && d.keys().hasOnly(['print', 'code', 'createdAt'])
+        && d.createdAt == request.time
+        && isHex(d.print)
+        && d.code == registration().code
+        && (registration().rosterOn == false || number in registration().roster)
+        && existsAfter(/databases/$(database)/documents/registered/$(number));
+    }
+    match /registered/{number} {
+      allow get: if true;
+      allow list, delete: if isOwner();
+      allow create: if request.resource.data.keys().hasOnly(['createdAt'])
         && request.resource.data.createdAt == request.time
-        && request.resource.data.updatedAt == request.time;
+        && !exists(/databases/$(database)/documents/employees/$(number))
+        && existsAfter(/databases/$(database)/documents/employees/$(number));
+    }
 
-      allow update: if isSignedIn() && (
-        // Edición del menú (comedor o Master). Las calificaciones no se tocan.
-        (managesChannel('cafeteria')
-          && changed().hasOnly(['dateLabel', 'mealType', 'mainDish', 'subMenu1', 'subMenu2', 'sideDishes', 'updatedAt'])
-          && isValidMenuFields(request.resource.data)
-          && request.resource.data.updatedAt == request.time)
-        // Calificación: +1 en el conteo y +estrellas en la suma, solo junto con la creación
-        // de ratings/{uid} (una calificación por persona y menú).
-        || (changed().hasOnly(['ratingSum', 'ratingCount', 'updatedAt'])
-          && request.resource.data.ratingCount == resource.data.ratingCount + 1
-          && !exists(/databases/$(database)/documents/cafeteria_menus/$(menuId)/ratings/$(request.auth.uid))
-          && existsAfter(/databases/$(database)/documents/cafeteria_menus/$(menuId)/ratings/$(request.auth.uid))
-          && request.resource.data.ratingSum == resource.data.ratingSum
-               + getAfter(/databases/$(database)/documents/cafeteria_menus/$(menuId)/ratings/$(request.auth.uid)).data.stars
-          && request.resource.data.updatedAt == request.time)
-      );
+    // ---------------------------------------------------------- Áreas
+    match /areas/{area} {
 
-      allow delete: if managesChannel('cafeteria');
+      match /ratings/{id} {
+        allow get, list: if manages(area);
+        allow create: if isArea(area) && isNewId(id) && isRating(request.resource.data)
+          && usesReceipt(request.resource.data, today() + '_rate_' + area, id);
+        allow delete: if isOwner();
+      }
 
-      match /ratings/{raterId} {
-        allow get: if isSelf(raterId) || managesChannel('cafeteria');
-        allow list: if managesChannel('cafeteria');
-        allow create: if isSelf(raterId)
-          && request.resource.data.keys().hasOnly(['userId', 'stars', 'createdAt'])
-          && request.resource.data.userId == raterId
-          && request.resource.data.stars is int
-          && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
-          && request.resource.data.createdAt == request.time
-          && getAfter(/databases/$(database)/documents/cafeteria_menus/$(menuId)).data.ratingCount
-               == get(/databases/$(database)/documents/cafeteria_menus/$(menuId)).data.ratingCount + 1;
-        allow update, delete: if false;
+      match /voc/{id} {
+        // El identificador es secreto (82 bits al azar) y solo lo recibe quien envió el VOC
+        allow get: if isNewId(id);
+        allow list: if manages(area);
+        allow create: if isArea(area) && isNewId(id) && isVoc(request.resource.data)
+          && usesReceipt(request.resource.data, today() + '_voc', id);
+        allow update: if manages(area) && isReply(request.resource.data);
+        allow delete: if isOwner();
+
+        match /photo/{n} {
+          allow get: if isNewId(id);
+          allow create: if n == '1' && isPhotoOf(area, id, request.resource.data);
+          allow delete: if isOwner();
+        }
+      }
+
+      match /cheers/{id} {
+        allow get, list: if manages(area);
+        allow create: if isArea(area) && isNewId(id) && isCheer(request.resource.data)
+          && usesReceipt(request.resource.data, today() + '_cheer_' + area, id);
+        allow delete: if isOwner();
+      }
+
+      // Avisos del propietario para el proveedor del área
+      match /notices/{id} {
+        allow get, list: if manages(area);
+        allow create: if isOwner() && isArea(area) && isNotice(request.resource.data);
+        allow update: if manages(area)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+          && request.resource.data.readAt == request.time;
+        allow delete: if isOwner();
       }
     }
 
-    // ------------------------------------------------------------------ system_meta
-    match /system_meta/{docId} {
-      allow get: if isMaster();
-      allow create, update: if isMaster()
-        && request.resource.data.keys().hasOnly(['channelsSeeded', 'updatedBy', 'updatedAt'])
-        && request.resource.data.channelsSeeded is bool
-        && request.resource.data.updatedBy == request.auth.uid
-        && request.resource.data.updatedAt == request.time;
+    // Las etiquetas (tags) son las que cuenta el tablero: el servidor las recalcula para que nadie infle otro día
+    function tagsOf(period, d) {
+      let sign = d.stars >= 4 ? 'good' : 'bad';
+      return [
+        period + '|' + string(d.stars),
+        period + '|' + d.service + '|' + string(d.stars),
+        period + '|' + sign + '|' + d.aspect,
+        period + '|' + (d.comment == '' ? 'silent' : 'comment') + '|' + sign
+      ];
+    }
+    function isRating(d) {
+      let day = today();
+      return d.keys().hasOnly(['day', 'stars', 'service', 'aspect', 'comment', 'tags', 'receipt', 'createdAt'])
+        && d.createdAt == request.time
+        && d.day == day
+        && d.stars is int && d.stars >= 1 && d.stars <= 5
+        && d.service.matches('^[a-z]{0,20}$')
+        && d.aspect.matches('^[a-z]{0,20}$')
+        && (d.stars > 2 || d.aspect != '')
+        && d.comment is string && d.comment.size() <= 300
+        && d.tags == tagsOf('d' + day, d).concat(tagsOf('s' + week(), d)).concat(tagsOf('m' + day[0:7], d));
+    }
+    function isDated(d) {
+      let day = today();
+      return d.createdAt == request.time && d.day == day && d.week == week() && d.month == day[0:7];
+    }
+    function isVoc(d) {
+      return d.keys().hasOnly(['day', 'week', 'month', 'topic', 'place', 'text', 'photo', 'contact', 'status', 'reply', 'receipt', 'createdAt'])
+        && isDated(d)
+        && d.topic.matches('^[a-z]{1,20}$')
+        && d.place is string && d.place.size() <= 80
+        && d.text is string && d.text.size() >= 5 && d.text.size() <= 1000
+        && d.photo is bool
+        && d.contact is string && d.contact.size() <= 80
+        && d.status == 'new' && d.reply == '';
+    }
+    function isPhotoOf(area, id, d) {
+      let voc = /databases/$(database)/documents/areas/$(area)/voc/$(id);
+      return !exists(voc) && getAfter(voc).data.photo == true
+        && d.keys().hasOnly(['data']) && d.data is bytes && d.data.size() <= 700000;
+    }
+    function isReply(d) {
+      return d.diff(resource.data).affectedKeys().hasOnly(['status', 'reply', 'repliedAt', 'updatedAt'])
+        && d.status in ['progress', 'done']
+        && d.reply is string && d.reply.size() <= 1000
+        && (d.status == 'progress' || d.reply.size() >= 2)
+        && d.updatedAt == request.time
+        // La hora de la primera respuesta mide el servicio: no se puede cambiar después
+        && d.repliedAt == ('repliedAt' in resource.data ? resource.data.repliedAt : request.time);
+    }
+    function isCheer(d) {
+      return d.keys().hasOnly(['day', 'week', 'month', 'text', 'receipt', 'createdAt'])
+        && isDated(d)
+        && d.text is string && d.text.size() >= 2 && d.text.size() <= 200;
+    }
+    function isNotice(d) {
+      return d.keys().hasOnly(['title', 'text', 'createdAt'])
+        && d.createdAt == request.time
+        && d.title is string && d.title.size() >= 2 && d.title.size() <= 80
+        && d.text is string && d.text.size() <= 1000;
     }
 
-    // ------------------------------------------------------------------ preferencias personales
-    match /users/{userId}/settings/{settingId} {
-      allow get: if isSelf(userId) && settingId == 'workspace';
-      allow create: if isSelf(userId) && settingId == 'workspace'
-        && request.resource.data.keys().hasOnly(['userId', 'autoOpenEmailOnSubmit', 'defaultAnonymous', 'updatedAt'])
-        && request.resource.data.userId == userId
-        && request.resource.data.autoOpenEmailOnSubmit is bool
-        && request.resource.data.defaultAnonymous is bool
-        && request.resource.data.updatedAt == request.time;
-      allow update: if isSelf(userId) && settingId == 'workspace'
-        && changed().hasOnly(['defaultAnonymous', 'autoOpenEmailOnSubmit', 'updatedAt'])
-        && request.resource.data.defaultAnonymous is bool
-        && request.resource.data.updatedAt == request.time;
-      allow delete: if isSelf(userId);
+    // ---------------------------------------------------------- Lo que ve todo el mundo al abrir la página
+    match /public/portal {
+      allow get: if true;
+      allow create: if isOwner();
+      allow update: if isOwner() || isMyPart(request.resource.data);
+    }
+    // Cada proveedor cambia solo su parte (last dice cuál es)
+    function isMyPart(d) {
+      return isArea(d.last) && holds(d.last)
+        && d.diff(resource.data).affectedKeys().hasOnly([d.last, 'last'])
+        && d[d.last].keys().hasOnly(['posts', 'wall'])
+        && d[d.last].posts is list && d[d.last].posts.size() <= 40
+        && d[d.last].wall is list && d[d.last].wall.size() <= 12;
+    }
+    match /files/{id} {
+      allow get: if true;
+      allow create: if manages(request.resource.data.area) && isNewId(id) && isFile(request.resource.data);
+      allow delete: if manages(resource.data.area);
+    }
+    function isFile(d) {
+      return d.keys().hasOnly(['area', 'type', 'data', 'createdAt'])
+        && d.createdAt == request.time
+        && d.type in ['image/jpeg', 'application/pdf']
+        && d.data is bytes && d.data.size() <= 950000;
     }
 
-    // ------------------------------------------------------------------ aviso de actualización
-    match /app_releases/{releaseId} {
-      allow get: if isSignedIn() && releaseId == 'latest';
-      allow create, update: if isMaster() && releaseId == 'latest'
-        && request.resource.data.keys().hasOnly(['latestVersionCode', 'latestVersionName', 'downloadUrl', 'releaseNotes', 'forceUpdate', 'updatedBy', 'updatedAt'])
-        && request.resource.data.latestVersionCode is int
-        && request.resource.data.latestVersionCode >= 1 && request.resource.data.latestVersionCode <= 100000
-        && isShortText(request.resource.data.latestVersionName, 1, 30)
-        && request.resource.data.downloadUrl is string
-        && request.resource.data.downloadUrl.matches('^https://.{3,490}$')
-        && request.resource.data.releaseNotes is string && request.resource.data.releaseNotes.size() <= 500
-        && request.resource.data.forceUpdate is bool
-        && request.resource.data.updatedBy == request.auth.uid
-        && request.resource.data.updatedAt == request.time;
-      allow delete: if isMaster() && releaseId == 'latest';
+    // ---------------------------------------------------------- Contraseñas y registro
+    match /access/{id} {
+      allow get: if true; // qué cuenta corresponde a cada panel; la contraseña no está aquí
+      allow list: if isOwner();
+      allow create, update: if isOwner() && isArea(id) && isAccess(request.resource.data);
+      allow delete: if isOwner() && isArea(id);
+    }
+    function isAccess(d) {
+      return d.keys().hasOnly(['account', 'uid', 'changedAt'])
+        && d.changedAt == request.time
+        && d.account is string && d.account.size() <= 120
+        && d.uid is string && d.uid.size() >= 10 && d.uid.size() <= 128;
+    }
+    match /private/registration {
+      allow get: if isOwner();
+      allow create, update: if isOwner() && isRegistration(request.resource.data);
+    }
+    function isRegistration(d) {
+      return d.keys().hasOnly(['code', 'rosterOn', 'roster'])
+        && d.code.matches('^[A-Z0-9]{4,12}$')
+        && d.rosterOn is bool
+        && d.roster is list && d.roster.size() <= 20000;
     }
   }
 }

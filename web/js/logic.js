@@ -1,0 +1,336 @@
+// Lógica pura: sin pantalla ni red. Repite las mismas reglas que exige el servidor (firestore.rules).
+// Pruebas: tests/web/logic.test.js
+
+export const OWNER = "owner";
+
+// ---------------------------------------------------------------- Áreas de servicio
+const MENU = ["menu", "Menú"];
+const ROUTE = ["route", "Ruta"];
+const NOTICE = ["notice", "Aviso"];
+const DOCUMENT = ["doc", "Documento"];
+const OTHER = ["otro", "Otro"];
+
+/** Los identificadores (comedor, sabor...) se guardan en la base de datos: no cambiarlos. */
+export const AREAS = {
+  comedor: {
+    name: "Comedor", hint: "Menú, sabor y servicio", color: "#C2410C", icon: "food", kinds: [MENU, NOTICE],
+    question: "¿Cómo estuvo tu comida hoy?", place: "Comedor o barra",
+    services: [["desayuno", "Desayuno"], ["comida", "Comida"], ["cena", "Cena"]],
+    aspects: [["sabor", "Sabor"], ["temperatura", "Temperatura"], ["variedad", "Variedad"], ["cantidad", "Cantidad"], ["limpieza", "Limpieza"], ["atencion", "Atención"], ["espera", "Tiempo de espera"]],
+    topics: [["sabor", "Sabor o cocción"], ["higiene", "Higiene"], ["atencion", "Atención"], ["cantidad", "Cantidad"], ["menu", "Sugerencia de menú"], ["instalaciones", "Instalaciones"], OTHER],
+  },
+  transporte: {
+    name: "Transporte", hint: "Rutas, paradas y horarios", color: "#0F766E", icon: "bus", kinds: [ROUTE, NOTICE],
+    question: "¿Cómo estuvo tu viaje hoy?", place: "Ruta o parada",
+    services: [["entrada", "Ida al trabajo"], ["salida", "Regreso a casa"]],
+    aspects: [["puntualidad", "Puntualidad"], ["operador", "Trato del operador"], ["manejo", "Forma de manejar"], ["comodidad", "Asientos y clima"], ["limpieza", "Limpieza"], ["cupo", "Cupo"]],
+    topics: [["retraso", "Retraso"], ["ruta", "Ruta u horario"], ["manejo", "Forma de manejar"], ["unidad", "Estado del camión"], ["perdido", "Objeto perdido"], OTHER],
+  },
+  limpieza: {
+    name: "Limpieza y baños", hint: "Baños, pasillos y áreas comunes", color: "#2F7D32", icon: "clean", kinds: [NOTICE, DOCUMENT],
+    question: "¿Qué tan limpio estuvo hoy?", place: "Baño o zona",
+    services: [["banos", "Baños"], ["comunes", "Áreas comunes"]],
+    aspects: [["limpieza", "Limpieza"], ["insumos", "Papel y jabón"], ["olor", "Olor"], ["frecuencia", "Frecuencia"]],
+    topics: [["bano", "Baño sucio"], ["insumos", "Falta papel o jabón"], ["basura", "Basura"], ["olor", "Mal olor"], ["plagas", "Plagas"], OTHER],
+  },
+  mantenimiento: {
+    name: "Mantenimiento", hint: "Luz, agua, clima y reparaciones", color: "#92580C", icon: "tools", kinds: [NOTICE, DOCUMENT],
+    question: "¿Cómo te atendió mantenimiento?", place: "Lugar exacto",
+    services: [],
+    aspects: [["rapidez", "Rapidez"], ["calidad", "Calidad del trabajo"], ["trato", "Trato"]],
+    topics: [["luz", "Luz o electricidad"], ["agua", "Agua o fugas"], ["clima", "Clima"], ["mobiliario", "Puertas y muebles"], ["riesgo", "Riesgo de accidente"], OTHER],
+  },
+  dormitorio: {
+    name: "Dormitorio", hint: "Habitaciones y convivencia", color: "#4F46E5", icon: "bed", kinds: [NOTICE, DOCUMENT],
+    question: "¿Cómo estuvo tu estancia hoy?", place: "Edificio y habitación",
+    services: [],
+    aspects: [["limpieza", "Limpieza"], ["ruido", "Ruido"], ["agua", "Agua y clima"], ["seguridad", "Seguridad"], ["muebles", "Muebles"]],
+    topics: [["mantenimiento", "Mantenimiento"], ["limpieza", "Limpieza"], ["agua", "Agua o clima"], ["convivencia", "Ruido o convivencia"], ["seguridad", "Seguridad"], OTHER],
+  },
+  vigilancia: {
+    name: "Vigilancia y accesos", hint: "Entradas, gafetes y estacionamiento", color: "#334155", icon: "shield", kinds: [NOTICE, DOCUMENT],
+    question: "¿Cómo te atendió vigilancia hoy?", place: "Acceso o caseta",
+    services: [],
+    aspects: [["trato", "Trato"], ["rapidez", "Rapidez"], ["orden", "Orden"]],
+    topics: [["gafete", "Gafete o acceso"], ["trato", "Trato"], ["estacionamiento", "Estacionamiento"], ["perdido", "Objeto perdido"], ["seguridad", "Seguridad"], OTHER],
+  },
+  uniformes: {
+    name: "Uniformes y lockers", hint: "Tallas, cambios y lavandería", color: "#BE185D", icon: "uniform", kinds: [NOTICE, DOCUMENT],
+    question: "¿Cómo estuvo el servicio de uniformes?", place: "Talla o número de locker",
+    services: [],
+    aspects: [["talla", "Talla"], ["calidad", "Calidad"], ["entrega", "Entrega"], ["locker", "Locker"]],
+    topics: [["talla", "Talla o cambio"], ["danado", "Uniforme dañado"], ["locker", "Locker"], ["lavanderia", "Lavandería"], OTHER],
+  },
+  nomina: {
+    name: "Nómina y relaciones laborales", hint: "Pagos, prestaciones y permisos", color: "#7E22CE", icon: "payroll", kinds: [NOTICE, DOCUMENT], off: true,
+    question: "¿Cómo te atendieron hoy?", place: "Área o turno",
+    services: [],
+    aspects: [["claridad", "Claridad"], ["rapidez", "Rapidez"], ["trato", "Trato"]],
+    topics: [["pagos", "Nómina o pagos"], ["extra", "Tiempo extra"], ["permisos", "Vacaciones o permisos"], ["prestaciones", "Prestaciones"], ["ambiente", "Ambiente laboral"], OTHER],
+  },
+  general: {
+    name: "Otros servicios", hint: "Lo que no encuentres arriba", color: "#1428A0", icon: "help", kinds: [NOTICE, DOCUMENT],
+    question: "¿Cómo te atendió Servicios Generales?", place: "Lugar",
+    services: [],
+    aspects: [["rapidez", "Rapidez"], ["trato", "Trato"], ["calidad", "Calidad"]],
+    topics: [["sugerencia", "Sugerencia"], ["queja", "Queja"], ["solicitud", "Solicitud"], OTHER],
+  },
+};
+export const AREA_IDS = Object.keys(AREAS);
+
+export const STAR_WORDS = ["", "Muy malo", "Malo", "Regular", "Bueno", "Excelente"];
+export const STATUS = { new: "Recibido", progress: "En proceso", done: "Resuelto" };
+export const CHEERS = ["¡Gracias por su trabajo!", "¡La atención de hoy fue excelente!", "Se nota el esfuerzo del equipo.", "¡Sigan así!"];
+export const REPLIES = [
+  ["En revisión", "Gracias por avisarnos. Ya lo estamos revisando.", "progress"],
+  ["Más datos", "Para resolverlo necesitamos un poco más de información: ¿en qué lugar y a qué hora ocurrió?", "progress"],
+  ["Atendido", "Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC.", "done"],
+  ["Sugerencia", "Gracias por tu sugerencia. La tomaremos en cuenta en la planeación de este mes.", "done"],
+];
+export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, roster: 20000 };
+export const LATE_HOURS = 72;
+
+// ---------------------------------------------------------------- Fechas (Querétaro: UTC-6 todo el año)
+const HOUR = 3600e3;
+const DAY = 24 * HOUR;
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const WEEKDAYS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+const utc = (day) => new Date(`${day}T00:00:00Z`);
+const plant = (ms) => new Date(ms - 6 * HOUR);
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
+export const dayOf = (ms) => plant(ms).toISOString().slice(0, 10);
+export const addDays = (day, days) => new Date(utc(day).getTime() + days * DAY).toISOString().slice(0, 10);
+export const mondayOf = (day) => addDays(day, -((utc(day).getUTCDay() + 6) % 7));
+export const monthOf = (day) => day.slice(0, 7);
+export const clockOf = (ms) => plant(ms).toISOString().slice(11, 16);
+/** "24 dic" */
+export const shortDay = (day) => `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)}`;
+
+export function dayTitle(day, today) {
+  if (day === today) return "Hoy";
+  if (day === addDays(today, -1)) return "Ayer";
+  if (day === addDays(today, 1)) return "Mañana";
+  return `${WEEKDAYS[utc(day).getUTCDay()]} ${shortDay(day)}`;
+}
+export const momentTitle = (ms, today) => `${dayTitle(dayOf(ms), today)}, ${clockOf(ms)}`;
+export const rangeTitle = (from, to) => (from === to ? shortDay(from) : `${shortDay(from)} al ${shortDay(to)}`);
+
+/** Servicio que se propone según la hora: la gente califica poco después de usarlo. */
+export function likelyService(areaId, ms) {
+  const hour = Number(clockOf(ms).slice(0, 2));
+  if (areaId === "comedor") return hour >= 4 && hour < 11 ? "desayuno" : hour >= 11 && hour < 18 ? "comida" : "cena";
+  if (areaId === "transporte") return hour >= 4 && hour < 13 ? "entrada" : "salida";
+  return AREAS[areaId].services[0]?.[0] ?? "";
+}
+
+// ---------------------------------------------------------------- Periodos del tablero
+export const PERIODS = { week: "Semana", month: "Mes", year: "Año" };
+export const periodOf = (kind, day) => ({ kind, start: kind === "week" ? mondayOf(day) : day.slice(0, kind === "month" ? 7 : 4) });
+
+export function movePeriod({ kind, start }, step) {
+  if (kind === "week") return { kind, start: addDays(start, 7 * step) };
+  if (kind === "year") return { kind, start: String(Number(start) + step) };
+  const [year, month] = start.split("-").map(Number);
+  return { kind, start: new Date(Date.UTC(year, month - 1 + step, 1)).toISOString().slice(0, 7) };
+}
+export const isPast = (period, today) => periodOf(period.kind, today).start > period.start;
+export const isCurrentPeriod = (period, today) => periodOf(period.kind, today).start === period.start;
+
+export function periodTitle({ kind, start }) {
+  if (kind === "year") return start;
+  if (kind === "month") return `${capital(MONTHS[Number(start.slice(5)) - 1])} ${start.slice(0, 4)}`;
+  return `${rangeTitle(start, addDays(start, 6))} ${addDays(start, 6).slice(0, 4)}`;
+}
+/** Etiqueta con la que el servidor cuenta el periodo completo; el año se suma por meses. */
+export const periodTag = ({ kind, start }) => (kind === "week" ? `s${start}` : kind === "month" ? `m${start}` : null);
+
+export function bucketsOf({ kind, start }) {
+  if (kind === "year") return MONTHS.map((name, i) => ({ tag: `m${start}-${String(i + 1).padStart(2, "0")}`, short: capital(name.slice(0, 3)), title: `${capital(name)} ${start}` }));
+  const first = kind === "week" ? start : `${start}-01`;
+  const total = kind === "week" ? 7 : new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5)), 0)).getUTCDate();
+  return Array.from({ length: total }, (_, i) => {
+    const day = addDays(first, i);
+    const weekday = WEEKDAYS[utc(day).getUTCDay()];
+    return { tag: `d${day}`, short: kind === "week" ? weekday : String(i + 1), title: `${weekday} ${shortDay(day)}` };
+  });
+}
+/** ¿Todavía no empieza? Compara d2026-12-24 o m2026-12 con el día de hoy. */
+export const isFutureTag = (tag, today) => tag.slice(1) > today.slice(0, tag.length - 1);
+/** ¿Ya terminó? Sus cuentas no cambian y se pueden guardar en el equipo. */
+export const isClosedTag = (tag, today) => {
+  const start = tag.slice(1).split("|")[0];
+  if (tag[0] === "s") return addDays(start, 6) < today;
+  return start < today.slice(0, start.length);
+};
+
+// ---------------------------------------------------------------- Envíos de los empleados
+/** Espacio que ocupa un envío: solo cabe uno por persona. VOC: uno al día en total; estrellas y ánimos: uno al día por área. */
+export const slotOf = (day, kind, areaId) => (kind === "voc" ? `${day}_voc` : `${day}_${kind}_${areaId}`);
+
+/** Identificador imposible de adivinar que ordena lo más nuevo primero. */
+export function newId(ms, random) {
+  const order = (9999999999999 - ms).toString(36).padStart(9, "0");
+  return order + Array.from(random, (byte) => (byte % 36).toString(36)).join("");
+}
+
+/** Etiquetas con las que el tablero cuenta. El servidor calcula las mismas y rechaza las que no coincidan. */
+export function ratingTags({ day, stars, service, aspect, comment }) {
+  const sign = stars >= 4 ? "good" : "bad";
+  return [`d${day}`, `s${mondayOf(day)}`, `m${monthOf(day)}`].flatMap((period) => [
+    `${period}|${stars}`,
+    `${period}|${service}|${stars}`,
+    `${period}|${sign}|${aspect}`,
+    `${period}|${comment === "" ? "silent" : "comment"}|${sign}`,
+  ]);
+}
+
+export function ratingProblem(areaId, { stars, service, aspect, comment }) {
+  const { services } = AREAS[areaId];
+  if (!(stars >= 1 && stars <= 5)) return "Toca las estrellas para calificar.";
+  if (services.length && !services.some(([id]) => id === service)) return "Elige qué servicio calificas.";
+  if (stars <= 2 && !aspect) return "Elige qué falló. Así el proveedor sabe qué corregir.";
+  if (comment.trim().length > LIMITS.comment) return `El comentario no puede pasar de ${LIMITS.comment} caracteres.`;
+  return null;
+}
+export function vocProblem({ topic, text }) {
+  if (!topic) return "Elige de qué se trata.";
+  if (text.trim().length < 5) return "Cuéntanos un poco más: al menos 5 caracteres.";
+  return null;
+}
+
+// ---------------------------------------------------------------- Número de empleado, NIP y contraseñas
+/** 00123, 123 y " 0123 " son la misma persona: una sola forma, un solo voto. */
+export const cleanNumber = (raw) => raw.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^0+(?=.)/, "");
+export const isNumber = (number) => /^[A-Z1-9][A-Z0-9]{1,11}$/.test(number);
+export const isNip = (nip) => /^\d{6}$/.test(nip);
+export const isEasyNip = (nip) => /^(\d)\1+$/.test(nip) || "01234567890".includes(nip) || "09876543210".includes(nip);
+export const cleanCode = (raw) => (raw ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+export const isCode = (code) => /^[A-Z0-9]{4,12}$/.test(code);
+export const readRoster = (text) => [...new Set(text.split(/[\s,;]+/).map(cleanNumber).filter(isNumber))];
+
+const SAFE_LETTERS = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // sin 0, O, 1, I ni L, que se confunden al dictarlas
+export const randomText = (random) => Array.from(random, (byte) => SAFE_LETTERS[byte % SAFE_LETTERS.length]).join("");
+export const MIN_PASSWORD = 8;
+export function passwordProblem(password) {
+  if (password.length < MIN_PASSWORD) return `Usa al menos ${MIN_PASSWORD} caracteres.`;
+  if (password !== password.trim() || /\s/.test(password)) return "No uses espacios.";
+  if (/^(.)\1+$/.test(password) || /^(12345678|password|contraseña|contrasena)/i.test(password)) return "Es demasiado fácil de adivinar. Prueba con otra.";
+  return null;
+}
+
+// ---------------------------------------------------------------- Publicaciones
+const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : "");
+const list = (value) => (Array.isArray(value) ? value : []);
+const isDay = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/** Lo publicado lo escriben los proveedores: aquí se descarta lo que no tenga la forma esperada. */
+export function cleanPost(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.id !== "string") return null;
+  const kind = ["menu", "route", "notice", "doc"].includes(raw.kind) ? raw.kind : "notice";
+  if (!isDay(raw.from) || !isDay(raw.to)) return null;
+  return {
+    id: raw.id, kind, title: text(raw.title, LIMITS.title), text: text(raw.text, LIMITS.post), from: raw.from, to: raw.to,
+    urgent: raw.urgent === true, shift: text(raw.shift, 40), at: Number(raw.at) || 0,
+    stops: list(raw.stops).filter((stop) => typeof stop?.time === "string" && typeof stop?.name === "string").slice(0, 80),
+    pages: list(raw.pages).filter((page) => typeof page?.id === "string").map(({ id, w, h }) => ({ id, w: Number(w) || 1, h: Number(h) || 1 })),
+    pdf: raw.pdf && list(raw.pdf.ids).length ? { name: text(raw.pdf.name, 120) || "documento.pdf", ids: raw.pdf.ids.filter((id) => typeof id === "string") } : null,
+  };
+}
+export function cleanPortal(raw) {
+  const settings = raw?.settings?.areas ?? {};
+  const areas = {};
+  for (const id of AREA_IDS) {
+    areas[id] = {
+      on: typeof settings[id]?.on === "boolean" ? settings[id].on : !AREAS[id].off,
+      name: text(settings[id]?.name, 40) || AREAS[id].name,
+      posts: list(raw?.[id]?.posts).map(cleanPost).filter(Boolean).sort((a, b) => b.at - a.at),
+      wall: list(raw?.[id]?.wall).filter((cheer) => typeof cheer?.text === "string" && typeof cheer?.id === "string").slice(0, LIMITS.wall),
+    };
+  }
+  return areas;
+}
+export const isLive = (post, today) => post.from <= today && today <= post.to;
+export const isExpired = (post, today) => post.to < today;
+
+/** "06:10 Plaza Boulevares", "Plaza Boulevares 6:10" o dos columnas pegadas de Excel. */
+export function readStops(raw) {
+  const stops = [];
+  const problems = [];
+  for (const line of raw.split("\n").map((part) => part.trim()).filter(Boolean)) {
+    const found = line.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?\s*(?:h(?:rs?)?\.?)?[\s\-–—|,;:]*(.+)$/i) ?? line.match(/^(?<name>.+?)[\s\-–—|,;:]+(?<h>\d{1,2})[:.](?<m>\d{2})(?::\d{2})?\s*(?:h(?:rs?)?\.?)?$/i);
+    const [hour, minute, name] = found?.groups?.name ? [found.groups.h, found.groups.m, found.groups.name] : found ? found.slice(1) : [];
+    if (!found || Number(hour) > 23 || Number(minute) > 59) problems.push(line);
+    else stops.push({ time: `${hour.padStart(2, "0")}:${minute}`, name: name.trim().slice(0, 80) });
+  }
+  return { stops: stops.slice(0, 80), problems };
+}
+export const writeStops = (stops) => stops.map(({ time, name }) => `${time} ${name}`).join("\n");
+
+const plain = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export function findRoutes(posts, search) {
+  const words = plain(search).split(/\s+/).filter(Boolean);
+  return posts.filter((post) => {
+    const content = plain([post.title, post.shift, post.text, ...post.stops.map((stop) => stop.name)].join(" "));
+    return words.every((word) => content.includes(word));
+  });
+}
+
+// ---------------------------------------------------------------- Cuentas del tablero
+/** [counts]: cuántas calificaciones hay de 1 a 5 estrellas. */
+export function summarize(counts) {
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  return { total, average: total ? counts.reduce((sum, count, i) => sum + count * (i + 1), 0) / total : null };
+}
+export const addCounts = (rows) => [0, 1, 2, 3, 4].map((i) => rows.reduce((sum, row) => sum + row[i], 0));
+export const oneDecimal = (value) => (value == null ? "–" : value.toFixed(1));
+
+export function vocStats(vocs, now) {
+  const open = vocs.filter((voc) => voc.status !== "done");
+  const answered = vocs.filter((voc) => voc.repliedAt);
+  return {
+    total: vocs.length,
+    open: open.length,
+    done: vocs.length - open.length,
+    late: open.filter((voc) => isLate(voc, now)).length,
+    hours: answered.length ? answered.reduce((sum, voc) => sum + (voc.repliedAt - voc.createdAt), 0) / answered.length / HOUR : null,
+  };
+}
+export const isLate = (voc, now) => voc.status !== "done" && now - voc.createdAt > LATE_HOURS * HOUR;
+export const hoursTitle = (hours) => (hours == null ? "–" : hours < 1 ? "< 1 h" : hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} días`);
+
+/** Archivo para Excel. El apóstrofo evita que un texto que empieza con = se ejecute como fórmula. */
+export function toCsv(rows) {
+  const cell = (value) => {
+    const raw = String(value ?? "");
+    return `"${(/^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw).replaceAll('"', '""')}"`;
+  };
+  return `\ufeff${rows.map((row) => row.map(cell).join(",")).join("\r\n")}\r\n`;
+}
+
+export const labelOf = (pairs, id) => pairs.find(([key]) => key === id)?.[1] ?? "";
+export const folio = (id) => id.slice(-6).toUpperCase();
+
+// ---------------------------------------------------------------- Mensajes de error
+const MESSAGES = {
+  offline: "Sin conexión. Revisa tu señal e inténtalo de nuevo.",
+  used: "Ya participaste hoy. Podrás hacerlo de nuevo mañana.",
+  nip: "El NIP no coincide con ese número.",
+  code: "No se pudo registrar ese número. Escanea de nuevo el código QR de la planta o pide ayuda en Servicios Generales.",
+  taken: "Ese número ya está registrado. Escribe el NIP que elegiste.",
+  stale: "Tu registro cambió. Vuelve a escribir tu número y tu NIP.",
+  password: "Contraseña incorrecta.",
+  closed: "Esta área todavía no tiene contraseña. Pídela a Servicios Generales.",
+  throttled: "Demasiados intentos. Espera unos minutos y vuelve a intentar.",
+  expired: "Tu acceso terminó o la contraseña cambió. Vuelve a entrar.",
+  quota: "El servicio llegó a su límite de hoy. Avisa a Servicios Generales.",
+  conflict: "Alguien más guardó cambios al mismo tiempo. Inténtalo de nuevo.",
+};
+export const messageOf = (error, fallback = "No se pudo completar. Inténtalo de nuevo.") => MESSAGES[error?.code] ?? (error?.friendly ? error.message : fallback);
+export class Problem extends Error {
+  constructor(code, message) {
+    super(message ?? MESSAGES[code] ?? code);
+    this.code = code;
+    this.friendly = Boolean(message);
+  }
+}

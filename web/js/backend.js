@@ -1,0 +1,342 @@
+// Único archivo que conoce Firebase. El resto de la página usa las funciones que devuelve createBackend().
+// La versión de demostración (demo/backend.js) ofrece las mismas funciones con datos de ejemplo.
+import { addDays, AREA_IDS, dayOf, isClosedTag, mondayOf, monthOf, newId, OWNER, Problem, ratingTags, slotOf } from "./logic.js";
+import { createRest, requestJson, SERVER_TIME } from "./rest.js";
+
+const FILE_BYTES = 900_000;
+const KEY_ROUNDS = 300_000;
+const LATE_MARGIN = 5 * 60e3;
+
+const hex = (buffer) => Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
+const utf8 = (text) => new TextEncoder().encode(text);
+
+/**
+ * [config]: apiKey, projectId, authDomain, databaseId y, solo en pruebas, emulators { firestore, auth }.
+ * [storage]: memoria del equipo { get, set, remove }. [files]: caché de archivos { get, set }.
+ */
+export function createBackend({ config, storage, files, fetch, now = Date.now, crypto = globalThis.crypto }) {
+  const { apiKey, projectId, authDomain, databaseId, emulators } = config;
+  const identity = emulators ? `${emulators.auth}/identitytoolkit.googleapis.com` : "https://identitytoolkit.googleapis.com";
+  const secureToken = emulators ? `${emulators.auth}/securetoken.googleapis.com` : "https://securetoken.googleapis.com";
+  const shared = { host: emulators?.firestore ?? "https://firestore.googleapis.com", root: `projects/${projectId}/databases/${databaseId}/documents`, apiKey, fetch };
+  const open = createRest(shared); // sin sesión: portal y empleados
+  const panel = createRest({ ...shared, getToken }); // con la sesión del panel
+
+  const random = (size) => crypto.getRandomValues(new Uint8Array(size));
+  const sha256 = async (text) => hex(await crypto.subtle.digest("SHA-256", utf8(text)));
+
+  // ------------------------------------------------------------ Hora del servidor
+  // El reloj de un teléfono puede estar mal; cada lectura trae la hora de Google y con ella se decide qué día es.
+  let clockGap = 0;
+  const serverNow = () => now() + clockGap;
+
+  // ------------------------------------------------------------ Portal
+  async function openPortal() {
+    const portal = await open.get("public/portal");
+    clockGap = portal.readAt - now();
+    return portal.data ?? {};
+  }
+  /** Archivo publicado. Se descarga una sola vez por teléfono. */
+  async function readFile(id) {
+    const saved = await files.get(id);
+    if (saved) return saved;
+    const { data } = await open.get(`files/${id}`);
+    if (!data) throw new Problem("missing", "Este archivo ya no está disponible.");
+    const blob = new Blob([data.data], { type: data.type });
+    await files.set(id, blob);
+    return blob;
+  }
+
+  // ------------------------------------------------------------ Empleados
+  const me = () => storage.get("me");
+
+  /** Llave secreta de 256 bits. Se calcula en el teléfono; el NIP nunca se envía. */
+  async function keyOf(number, nip) {
+    const secret = await crypto.subtle.importKey("raw", utf8(nip), "PBKDF2", false, ["deriveBits"]);
+    return hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: utf8(`semex|${number}`), iterations: KEY_ROUNDS }, secret, 256));
+  }
+  const isRegistered = async (number) => (await open.get(`registered/${number}`)).data !== null;
+
+  async function signIn(number, nip) {
+    const key = await keyOf(number, nip);
+    if (!(await open.get(`personal/${key}`)).data) throw new Problem("nip");
+    storage.set("me", { number, key });
+  }
+  async function register(number, nip, code) {
+    const key = await keyOf(number, nip);
+    try {
+      await open.commit([
+        open.create(`registered/${number}`, { createdAt: SERVER_TIME }),
+        open.create(`employees/${number}`, { print: await sha256(key), code, createdAt: SERVER_TIME }),
+        open.create(`personal/${key}`, { number, createdAt: SERVER_TIME }),
+      ]);
+    } catch (error) {
+      if (error.code === "quota") throw error;
+      // Si se cortó la red, el registro pudo quedar hecho: la llave lo confirma
+      if (!(await open.get(`personal/${key}`)).data) {
+        if (error.code === "offline") throw error;
+        throw new Problem((await isRegistered(number)) ? "taken" : "code");
+      }
+    }
+    storage.set("me", { number, key });
+  }
+  const signOut = () => storage.remove("me");
+
+  /** Lo que la persona ha enviado, de lo más nuevo a lo más antiguo. */
+  async function mySent() {
+    const session = me();
+    if (!session) return [];
+    const rows = await open.list(`personal/${session.key}/sent`, { orderBy: "createdAt", descending: true, limit: 60 });
+    return rows.map((row) => ({ slot: row.id, ...row.data }));
+  }
+
+  /** Guarda un envío y gasta el recibo de hoy. Si ya había uno: Problem("used"). */
+  async function send(kind, area, { stars = 0, text = "", build, more = () => [] }, isRetry = false) {
+    const session = me();
+    if (!session) throw new Problem("stale");
+    const day = dayOf(serverNow());
+    const slot = slotOf(day, kind, area);
+    const item = newId(serverNow(), random(16));
+    const receipt = await sha256(`${session.key}|${slot}`);
+    const collection = { rate: "ratings", voc: "voc", cheer: "cheers" }[kind];
+    const sentPath = `personal/${session.key}/sent/${slot}`;
+    try {
+      await open.commit([
+        open.create(`receipts/${receipt}`, { key: session.key, number: session.number, slot, item, createdAt: SERVER_TIME }),
+        open.create(`areas/${area}/${collection}/${item}`, { ...build(day), receipt, createdAt: SERVER_TIME }),
+        open.create(sentPath, { area, kind, item, stars, text: text.slice(0, 120), createdAt: SERVER_TIME }),
+        ...more(item),
+      ]);
+      return item;
+    } catch (error) {
+      // La respuesta pudo perderse después de guardar, o ya había un envío de hoy desde otro teléfono
+      const sent = (await open.get(sentPath).catch(() => null))?.data;
+      if (sent) {
+        if (sent.item === item) return item;
+        throw new Problem("used");
+      }
+      if (error.code !== "denied") throw error;
+      if (isRetry) throw new Problem("stale");
+      await openPortal(); // pudo cambiar el día a medianoche
+      return send(kind, area, { stars, text, build, more }, true);
+    }
+  }
+  const dated = (day) => ({ day, week: mondayOf(day), month: monthOf(day) });
+
+  const sendRating = (area, { stars, service, aspect, comment }) => {
+    const clean = { stars, service, aspect, comment: comment.trim() };
+    return send("rate", area, { stars, text: clean.comment, build: (day) => ({ day, ...clean, tags: ratingTags({ day, ...clean }) }) });
+  };
+  const sendVoc = (area, { topic, place, text, contact, photo }) => send("voc", area, {
+    text: text.trim(),
+    build: (day) => ({ ...dated(day), topic, place: place.trim(), text: text.trim(), contact: contact.trim(), photo: Boolean(photo), status: "new", reply: "" }),
+    more: (item) => (photo ? [open.create(`areas/${area}/voc/${item}/photo/1`, { data: photo })] : []),
+  });
+  const sendCheer = (area, text) => send("cheer", area, { text: text.trim(), build: (day) => ({ ...dated(day), text: text.trim() }) });
+
+  async function readVoc(area, id) {
+    const { data } = await open.get(`areas/${area}/voc/${id}`);
+    return data && { id, area, ...data };
+  }
+  async function readVocPhoto(area, id) {
+    const { data } = await open.get(`areas/${area}/voc/${id}/photo/1`);
+    if (!data) throw new Problem("missing", "La foto ya no está disponible.");
+    return new Blob([data.data], { type: "image/jpeg" });
+  }
+
+  // ------------------------------------------------------------ Sesión del panel
+  const admin = () => storage.get("admin");
+  const authCall = (url, body) => requestJson(fetch, url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const authError = ({ status, body }) => {
+    const reason = body?.error?.message ?? "";
+    if (reason.startsWith("TOO_MANY_ATTEMPTS")) return new Problem("throttled");
+    if (/^(INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND)/.test(reason)) return new Problem("password");
+    if (reason.startsWith("USER_DISABLED")) return new Problem("closed");
+    return new Problem(status >= 500 ? "offline" : "server");
+  };
+  async function passwordSignIn(account, password) {
+    const reply = await authCall(`${identity}/v1/accounts:signInWithPassword?key=${apiKey}`, { email: account, password, returnSecureToken: true });
+    if (!reply.ok) throw authError(reply);
+    return reply.body;
+  }
+  const saveAdmin = (id, { localId, idToken, refreshToken, expiresIn }) =>
+    storage.set("admin", { id, uid: localId, idToken, refreshToken, expiresAt: now() + Number(expiresIn) * 1000 });
+
+  let renewing = null;
+  async function getToken() {
+    const session = admin();
+    if (!session) throw new Problem("expired");
+    if (session.expiresAt - now() > LATE_MARGIN) return session.idToken;
+    renewing ??= renew(session).finally(() => { renewing = null; });
+    return renewing;
+  }
+  async function renew(session) {
+    const reply = await requestJson(fetch, `${secureToken}/v1/token?key=${apiKey}`, {
+      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: session.refreshToken }).toString(),
+    });
+    if (!reply.ok) {
+      if (reply.status >= 500 || reply.status === 429) throw new Problem("offline");
+      storage.remove("admin");
+      throw new Problem("expired");
+    }
+    const { id_token, refresh_token, expires_in } = reply.body;
+    storage.set("admin", { ...session, idToken: id_token, refreshToken: refresh_token, expiresAt: now() + Number(expires_in) * 1000 });
+    return id_token;
+  }
+
+  async function signInAdmin(id, password) {
+    const access = (await open.get(`access/${id}`)).data;
+    if (!access) throw new Problem("closed");
+    const account = await passwordSignIn(access.account, password);
+    if (account.localId !== access.uid) throw new Problem("password");
+    saveAdmin(id, account);
+  }
+  const signOutAdmin = () => storage.remove("admin");
+  /** ¿Sigue valiendo la contraseña con la que entró este equipo? */
+  async function isAdminValid() {
+    const session = admin();
+    if (!session) return false;
+    const valid = (await open.get(`access/${session.id}`)).data?.uid === session.uid;
+    if (!valid) signOutAdmin();
+    return valid;
+  }
+
+  // ------------------------------------------------------------ Tablero
+  /** Cuántas calificaciones llevan cada etiqueta. Los periodos terminados se cuentan una sola vez por equipo. */
+  async function countTags(area, tags) {
+    const today = dayOf(serverNow());
+    const saved = storage.get(`counts-${area}`) ?? {};
+    const result = tags.map((tag) => saved[tag]);
+    const missing = tags.map((tag, i) => [tag, i]).filter(([, i]) => result[i] === undefined);
+    await inParallel(missing, 30, async ([tag, i]) => {
+      result[i] = await panel.count(`areas/${area}/ratings`, ["tags", "ARRAY_CONTAINS", tag]);
+      if (isClosedTag(tag, today)) saved[tag] = result[i];
+    });
+    storage.set(`counts-${area}`, saved);
+    return result;
+  }
+  const forgetCounts = () => AREA_IDS.forEach((area) => storage.remove(`counts-${area}`));
+
+  const rowsOf = (area, rows) => rows.map((row) => ({ id: row.id, name: row.name, area, ...row.data }));
+  const listRatings = async (area, tags, { limit = 30, after } = {}) =>
+    rowsOf(area, await panel.list(`areas/${area}/ratings`, { where: ["tags", "ARRAY_CONTAINS_ANY", tags], limit, after }));
+  const listVoc = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/voc`, { where: [field, "EQUAL", value], limit: 1000 }));
+  const listCheers = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/cheers`, { where: [field, "EQUAL", value], limit: 1000 }));
+
+  const replyVoc = (voc, { status, reply }) => panel.commit([
+    panel.merge(`areas/${voc.area}/voc/${voc.id}`, { status, reply: reply.trim(), updatedAt: SERVER_TIME, ...(!voc.repliedAt && { repliedAt: SERVER_TIME }) }),
+  ]);
+  async function removeSent(area, collection, item) {
+    await panel.commit([panel.remove(`areas/${area}/${collection}/${item.id}`), ...(item.photo === true ? [panel.remove(`areas/${area}/voc/${item.id}/photo/1`)] : [])]);
+    forgetCounts();
+  }
+
+  // ------------------------------------------------------------ Publicaciones
+  /** Cambia la parte de un área en el portal. Si otro equipo guardó al mismo tiempo, lee de nuevo y repite. */
+  async function changePortal(key, change) {
+    for (let attempt = 0; ; attempt++) {
+      const portal = await panel.get("public/portal");
+      const data = { [key]: change(portal.data?.[key] ?? {}), ...(key !== "settings" && { last: key }) };
+      try {
+        await panel.commit([portal.data ? panel.merge("public/portal", data, portal.updateTime) : panel.create("public/portal", data)]);
+        return;
+      } catch (error) {
+        if (attempt === 5 || !["conflict", "busy", "exists"].includes(error.code)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100 + Math.random() * 400));
+      }
+    }
+  }
+  const filesOf = (post) => [...(post.pages ?? []).map((page) => page.id), ...(post.pdf?.ids ?? [])];
+  const removeFiles = async (ids) => { if (ids.length) await panel.commit(ids.map((id) => panel.remove(`files/${id}`))); };
+
+  /** [pages]: imágenes JPG { bytes, w, h }. [pdf]: { name, bytes } original, que se guarda en partes. */
+  async function publish(area, post, { pages = [], pdf = null } = {}) {
+    const uploaded = [];
+    const upload = async (type, bytes) => {
+      const id = newId(serverNow(), random(16));
+      await panel.commit([panel.create(`files/${id}`, { area, type, data: bytes, createdAt: SERVER_TIME })]);
+      uploaded.push(id);
+      return id;
+    };
+    try {
+      const saved = { ...post, id: newId(serverNow(), random(16)), at: Math.round(serverNow()), pages: [], pdf: null };
+      for (const { bytes, w, h } of pages) saved.pages.push({ id: await upload("image/jpeg", bytes), w, h });
+      if (pdf) {
+        const ids = [];
+        for (let i = 0; i < pdf.bytes.length; i += FILE_BYTES) ids.push(await upload("application/pdf", pdf.bytes.subarray(i, i + FILE_BYTES)));
+        saved.pdf = { name: pdf.name, ids };
+      }
+      // De paso se retira lo que venció hace más de un mes
+      const oldest = addDays(dayOf(serverNow()), -31);
+      let stale = [];
+      await changePortal(area, ({ posts = [], wall = [] }) => {
+        stale = posts.filter((old) => old.to < oldest);
+        return { posts: [saved, ...posts.filter((old) => old.to >= oldest)].slice(0, 40), wall };
+      });
+      await removeFiles(stale.flatMap(filesOf)).catch(() => {});
+    } catch (error) {
+      await removeFiles(uploaded).catch(() => {});
+      throw error;
+    }
+  }
+  async function removePost(area, post) {
+    await changePortal(area, ({ posts = [], wall = [] }) => ({ posts: posts.filter((other) => other.id !== post.id), wall }));
+    await removeFiles(filesOf(post)).catch(() => {});
+  }
+  /** Muestra u oculta un mensaje de ánimo en la página del área. */
+  const showCheer = (area, cheer, isShown) => changePortal(area, ({ posts = [], wall = [] }) => {
+    const others = wall.filter((other) => other.id !== cheer.id);
+    return { posts, wall: isShown ? [{ id: cheer.id, text: cheer.text, day: cheer.day }, ...others].slice(0, 12) : others };
+  });
+
+  // ------------------------------------------------------------ Avisos del propietario a los proveedores
+  const listNotices = async (area) => rowsOf(area, await panel.list(`areas/${area}/notices`, { orderBy: "createdAt", descending: true, limit: 20 }));
+  const sendNotice = (areas, { title, text }) => panel.commit(areas.map((area) =>
+    panel.create(`areas/${area}/notices/${newId(serverNow(), random(16))}`, { title: title.trim(), text: text.trim(), createdAt: SERVER_TIME })));
+  const markRead = (notice) => panel.commit([panel.merge(`areas/${notice.area}/notices/${notice.id}`, { readAt: SERVER_TIME })]);
+  const removeNotice = (notice) => panel.commit([panel.remove(`areas/${notice.area}/notices/${notice.id}`)]);
+
+  // ------------------------------------------------------------ Propietario
+  /** { comedor: { changedAt }, ... } de las áreas que ya tienen contraseña. */
+  const listAccess = async () => Object.fromEntries((await panel.list("access")).filter((row) => row.id !== OWNER).map((row) => [row.id, row.data]));
+
+  /** Crea una cuenta nueva con la contraseña y la pone en lugar de la anterior: quien usaba la anterior queda fuera. */
+  async function setPassword(area, password) {
+    const account = `${area}.${newId(serverNow(), random(16))}@${authDomain}`;
+    const reply = await authCall(`${identity}/v1/accounts:signUp?key=${apiKey}`, { email: account, password, returnSecureToken: true });
+    if (!reply.ok) throw reply.body?.error?.message?.startsWith("WEAK_PASSWORD") ? new Problem("weak", "Firebase considera débil esa contraseña. Prueba con otra.") : authError(reply);
+    await panel.commit([panel.set(`access/${area}`, { account, uid: reply.body.localId, changedAt: SERVER_TIME })]);
+  }
+  const removePassword = (area) => panel.commit([panel.remove(`access/${area}`)]);
+
+  async function changeOwnerPassword(current, next) {
+    const { account } = (await open.get(`access/${OWNER}`)).data;
+    const { idToken } = await passwordSignIn(account, current);
+    const reply = await authCall(`${identity}/v1/accounts:update?key=${apiKey}`, { idToken, password: next, returnSecureToken: true });
+    if (!reply.ok) throw authError(reply);
+    saveAdmin(OWNER, reply.body);
+  }
+
+  const readRegistration = async () => (await panel.get("private/registration")).data ?? { code: "", rosterOn: false, roster: [] };
+  const saveRegistration = ({ code, rosterOn, roster }) => panel.commit([panel.set("private/registration", { code, rosterOn, roster })]);
+  const countRegistered = () => panel.count("registered");
+  /** Libera el número para que la persona elija otro NIP. */
+  const resetNumber = (number) => panel.commit([panel.remove(`registered/${number}`), panel.remove(`employees/${number}`)]);
+  const saveAreas = (areas) => changePortal("settings", (settings) => ({ ...settings, areas }));
+
+  return {
+    serverNow, openPortal, readFile,
+    me, isRegistered, signIn, register, signOut, mySent, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto,
+    admin, signInAdmin, signOutAdmin, isAdminValid,
+    countTags, forgetCounts, listRatings, listVoc, listCheers, replyVoc, removeSent,
+    publish, removePost, showCheer, listNotices, sendNotice, markRead, removeNotice,
+    listAccess, setPassword, removePassword, changeOwnerPassword, readRegistration, saveRegistration, countRegistered, resetNumber, saveAreas,
+  };
+}
+
+async function inParallel(items, size, work) {
+  const queue = [...items];
+  await Promise.all(Array.from({ length: Math.min(size, queue.length) }, async () => {
+    while (queue.length) await work(queue.shift());
+  }));
+}

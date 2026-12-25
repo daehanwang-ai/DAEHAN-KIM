@@ -1,7 +1,7 @@
 name: Build SEMEX APK
 
+# La versión que se usa es la web. La app Android ya no se compila en cada cambio, solo a mano.
 on:
-  push:
   workflow_dispatch:
 
 jobs:

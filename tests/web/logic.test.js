@@ -1,0 +1,137 @@
+// Pruebas de la lógica pura. Ejecutar: npm run logica
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as logic from "../../web/js/logic.js";
+import { decode, encode } from "../../web/js/rest.js";
+
+const at = (iso) => Date.parse(iso);
+
+test("el día cambia a medianoche de Querétaro, no a la de Londres", () => {
+  assert.equal(logic.dayOf(at("2026-12-25T05:59:59Z")), "2026-12-24");
+  assert.equal(logic.dayOf(at("2026-12-25T06:00:00Z")), "2026-12-25");
+  assert.equal(logic.clockOf(at("2026-07-01T18:05:00Z")), "12:05"); // sin horario de verano
+});
+
+test("semanas de lunes a domingo, también entre años", () => {
+  assert.equal(logic.mondayOf("2026-12-24"), "2026-12-21");
+  assert.equal(logic.mondayOf("2026-12-27"), "2026-12-21");
+  assert.equal(logic.mondayOf("2026-12-28"), "2026-12-28");
+  assert.equal(logic.mondayOf("2027-01-01"), "2026-12-28");
+});
+
+test("periodos: avanzar, retroceder, título y días", () => {
+  assert.deepEqual(logic.movePeriod({ kind: "month", start: "2026-12" }, 1), { kind: "month", start: "2027-01" });
+  assert.deepEqual(logic.movePeriod({ kind: "month", start: "2026-01" }, -1), { kind: "month", start: "2025-12" });
+  assert.deepEqual(logic.movePeriod({ kind: "week", start: "2026-12-28" }, 1), { kind: "week", start: "2027-01-04" });
+  assert.deepEqual(logic.movePeriod({ kind: "year", start: "2026" }, -1), { kind: "year", start: "2025" });
+  assert.equal(logic.periodTitle({ kind: "week", start: "2026-12-28" }), "28 dic al 3 ene 2027");
+  assert.equal(logic.periodTitle({ kind: "month", start: "2026-12" }), "Diciembre 2026");
+  assert.equal(logic.bucketsOf({ kind: "month", start: "2028-02" }).length, 29);
+  assert.equal(logic.bucketsOf({ kind: "month", start: "2026-12" }).at(-1).tag, "d2026-12-31");
+  assert.equal(logic.bucketsOf({ kind: "year", start: "2026" })[11].tag, "m2026-12");
+  assert.deepEqual(logic.bucketsOf({ kind: "week", start: "2026-12-21" }).map(({ short }) => short), ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]);
+});
+
+test("solo se guardan en el equipo las cuentas de periodos terminados", () => {
+  const today = "2026-12-24";
+  assert.deepEqual(["d2026-12-23|5", "d2026-12-24|5", "s2026-12-14|5", "s2026-12-21|5", "m2026-11|5", "m2026-12|5"].map((tag) => logic.isClosedTag(tag, today)), [true, false, true, false, true, false]);
+  assert.deepEqual(["d2026-12-24", "d2026-12-25", "m2026-12", "m2027-01"].map((tag) => logic.isFutureTag(tag, today)), [false, true, false, true]);
+});
+
+test("un envío por persona: VOC uno en total, estrellas y ánimos uno por área", () => {
+  assert.equal(logic.slotOf("2026-12-24", "voc", "comedor"), logic.slotOf("2026-12-24", "voc", "limpieza"));
+  assert.notEqual(logic.slotOf("2026-12-24", "rate", "comedor"), logic.slotOf("2026-12-24", "rate", "limpieza"));
+});
+
+test("identificadores: 25 caracteres, lo nuevo sale primero", () => {
+  const ids = [1, 2, 3].map((n) => logic.newId(at("2026-12-24T00:00:00Z") + n * 1000, new Uint8Array(16).fill(n)));
+  assert.ok(ids.every((id) => /^[0-9a-z]{25}$/.test(id)));
+  assert.deepEqual([...ids].sort(), [...ids].reverse());
+});
+
+test("etiquetas de una calificación", () => {
+  const tags = logic.ratingTags({ day: "2027-01-01", stars: 2, service: "cena", aspect: "sabor", comment: "Frío" });
+  assert.equal(tags.length, 12);
+  assert.deepEqual(tags.slice(0, 4), ["d2027-01-01|2", "d2027-01-01|cena|2", "d2027-01-01|bad|sabor", "d2027-01-01|comment|bad"]);
+  assert.ok(tags.includes("s2026-12-28|2") && tags.includes("m2027-01|2"));
+});
+
+test("una mala calificación necesita motivo", () => {
+  const rating = { stars: 2, service: "comida", aspect: "", comment: "" };
+  assert.match(logic.ratingProblem("comedor", rating), /qué falló/);
+  assert.equal(logic.ratingProblem("comedor", { ...rating, aspect: "sabor" }), null);
+  assert.equal(logic.ratingProblem("comedor", { ...rating, stars: 3 }), null);
+  assert.match(logic.ratingProblem("comedor", { ...rating, stars: 4, service: "" }), /servicio/);
+  assert.equal(logic.ratingProblem("general", { ...rating, stars: 4, service: "" }), null);
+  assert.ok(logic.ratingProblem("comedor", { ...rating, stars: 0 }));
+});
+
+test("número de empleado: distintas formas de escribirlo son la misma persona", () => {
+  assert.deepEqual(["00123", " 0123 ", "123", "1-23"].map(logic.cleanNumber), ["123", "123", "123", "123"]);
+  assert.equal(logic.cleanNumber("ab-0012"), "AB0012");
+  assert.deepEqual(["123", "AB0012", "0", "1", "1234567890123"].map(logic.isNumber), [true, true, false, false, false]);
+  assert.deepEqual(logic.readRoster("00123, 123\n456;789 456\tx"), ["123", "456", "789"]);
+});
+
+test("NIP y contraseñas fáciles se rechazan", () => {
+  assert.deepEqual(["000000", "123456", "654321", "567890", "482913", "112233"].map(logic.isEasyNip), [true, true, true, true, false, false]);
+  assert.deepEqual(["corta", "con espacio 1", "11111111", "password1", "K7P4-29XM"].map((password) => logic.passwordProblem(password) === null), [false, false, false, false, true]);
+  assert.match(logic.randomText(new Uint8Array(200).map((_, i) => i)), /^[2-9A-HJKMNP-Z]{200}$/);
+});
+
+test("paradas: escritas o pegadas de Excel, y avisa de las líneas que no entiende", () => {
+  const { stops, problems } = logic.readStops("6:10 Plaza Boulevares\nCentro 06:20\n06:30\tJurica 2ª sección\n\n07:05:00\tAv. 5 de Febrero\n19:30 hrs - Planta\nsin hora\n25:10 Error");
+  assert.deepEqual(stops.map(({ time, name }) => `${time}/${name}`), ["06:10/Plaza Boulevares", "06:20/Centro", "06:30/Jurica 2ª sección", "07:05/Av. 5 de Febrero", "19:30/Planta"]);
+  assert.deepEqual(problems, ["sin hora", "25:10 Error"]);
+  assert.deepEqual(logic.readStops(logic.writeStops(stops)).stops, stops);
+});
+
+test("buscar ruta por parada, sin importar acentos", () => {
+  const posts = [{ title: "Ruta 1", shift: "Turno 1", text: "", stops: [{ name: "Juriquilla" }] }, { title: "Ruta 2", shift: "", text: "", stops: [{ name: "Estación Centro" }] }];
+  assert.deepEqual(logic.findRoutes(posts, "estacion").map(({ title }) => title), ["Ruta 2"]);
+  assert.equal(logic.findRoutes(posts, "").length, 2);
+});
+
+test("portal: un dato mal formado no rompe la página", () => {
+  const post = { id: "a", kind: "menu", title: "Menú", from: "2026-12-21", to: "2026-12-27", at: 5, pages: [{ id: "f", w: 10, h: 20 }, null, { id: 3 }], pdf: { ids: [] }, stops: "x" };
+  const portal = logic.cleanPortal({ settings: { areas: { comedor: { name: "Cafetería" }, nomina: { on: true }, limpieza: { on: false } } }, comedor: { posts: [null, 3, {}, { id: "b", from: "ayer", to: "hoy" }, post], wall: [{ text: 5 }, { id: "c", text: "¡Gracias!" }] }, transporte: "roto" });
+  assert.equal(portal.comedor.posts.length, 1);
+  assert.deepEqual(portal.comedor.posts[0].pages, [{ id: "f", w: 10, h: 20 }]);
+  assert.equal(portal.comedor.posts[0].pdf, null);
+  assert.deepEqual([portal.comedor.name, portal.nomina.on, portal.limpieza.on, portal.transporte.on, portal.comedor.wall.length], ["Cafetería", true, false, true, 1]);
+  for (const broken of [null, undefined, {}, { settings: 3 }]) assert.equal(logic.cleanPortal(broken).nomina.on, false);
+});
+
+test("vigencia de una publicación, incluidos el primer y el último día", () => {
+  const post = { from: "2026-12-21", to: "2026-12-24" };
+  assert.deepEqual(["2026-12-20", "2026-12-21", "2026-12-24", "2026-12-25"].map((day) => logic.isLive(post, day)), [false, true, true, false]);
+});
+
+test("promedio y resumen de VOC", () => {
+  assert.deepEqual(logic.summarize([1, 0, 0, 1, 2]), { total: 4, average: 3.75 });
+  assert.deepEqual(logic.summarize([0, 0, 0, 0, 0]), { total: 0, average: null });
+  assert.deepEqual(logic.addCounts([[1, 0, 0, 0, 2], [0, 3, 0, 0, 1]]), [1, 3, 0, 0, 3]);
+  const now = at("2026-12-24T18:00:00Z");
+  const hour = 3600e3;
+  const stats = logic.vocStats([{ status: "new", createdAt: now - 80 * hour }, { status: "progress", createdAt: now - 5 * hour, repliedAt: now - 3 * hour }, { status: "done", createdAt: now - 10 * hour, repliedAt: now - 6 * hour }], now);
+  assert.deepEqual(stats, { total: 3, open: 2, done: 1, late: 1, hours: 3 });
+});
+
+test("archivo para Excel: acentos, comillas y textos que parecen fórmulas", () => {
+  const csv = logic.toCsv([["Texto"], ['Dijo "hola", y =1+1'], ["=HYPERLINK(1)"], [null], ["línea 1\nlínea 2"]]);
+  assert.ok(csv.startsWith("\ufeff"));
+  assert.ok(csv.includes('"Dijo ""hola"", y =1+1"') && csv.includes(`"'=HYPERLINK(1)"`));
+});
+
+test("servicio propuesto según la hora", () => {
+  const hour = (h) => at(`2026-12-24T${String(h).padStart(2, "0")}:30:00-06:00`);
+  assert.deepEqual([6, 13, 21, 2].map((h) => logic.likelyService("comedor", hour(h))), ["desayuno", "comida", "cena", "cena"]);
+  assert.deepEqual([7, 18].map((h) => logic.likelyService("transporte", hour(h))), ["entrada", "salida"]);
+  assert.equal(logic.likelyService("general", hour(7)), "");
+});
+
+test("lo guardado en la base de datos vuelve igual", () => {
+  const value = { text: "ñ 한국어", n: 5, decimal: 4.5, yes: true, nothing: null, list: ["a", { b: 1 }, []], bytes: new Uint8Array(100_000).map((_, i) => i % 256) };
+  assert.deepEqual(decode(encode(value)), value);
+  assert.equal(decode({ timestampValue: "2026-12-24T18:00:00.123456Z" }), at("2026-12-24T18:00:00.123Z"));
+});

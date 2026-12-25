@@ -1,0 +1,16 @@
+{
+  "name": "semex-pruebas",
+  "private": true,
+  "description": "Pruebas automáticas de la web de SEMEX contra los emuladores oficiales de Firebase.",
+  "type": "module",
+  "scripts": {
+    "logica": "node --test \"web/*.test.js\" \"deploy/*.test.js\"",
+    "reglas": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-semex \"node --test --test-concurrency=1 tests/reglas/reglas.test.js\"",
+    "carga": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-semex \"node --test --test-concurrency=1 tests/reglas/carga.test.js\"",
+    "navegador": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore,hosting --project demo-semex \"node --test --test-concurrency=1 tests/web/navegador.e2e.js\""
+  },
+  "devDependencies": {
+    "firebase-tools": "^16.0.1",
+    "playwright": "^1.66.1"
+  }
+}
