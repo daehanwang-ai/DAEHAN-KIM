@@ -74,12 +74,12 @@ if [ "$(json r.owner <<<"$state")" = true ]; then
 fi
 OWNER_PASSWORD=
 if [ "${answer,,}" = y ]; then
+  # Se ve lo que se escribe: a ciegas y dos veces, la gente se equivoca. La línea se borra al presionar Enter
   while true; do
-    read -r -s -p "  사용할 비밀번호(8자 이상, 화면에 표시되지 않음): " OWNER_PASSWORD || stop "비밀번호를 입력받지 못했습니다."
-    printf '\n'
-    read -r -s -p "  한 번 더 입력: " again || stop "비밀번호를 입력받지 못했습니다."
-    printf '\n'
-    if [ "$OWNER_PASSWORD" != "$again" ]; then warn "두 입력이 다릅니다. 다시 입력해 주십시오."; continue; fi
+    printf '  사용할 비밀번호를 입력하고 Enter를 누르십시오. 8자 이상이며, 입력한 글자는 저장할 때 화면에서 지워집니다.\n'
+    read -r -p "  비밀번호: " OWNER_PASSWORD || stop "비밀번호를 입력받지 못했습니다."
+    printf '\033[1A\033[2K\r'
+    renew # el permiso de Google pudo vencer mientras se escribía
     if printf '%s' "$OWNER_PASSWORD" | node deploy/propietario.mjs crear; then break; else [ $? = 2 ] || stop "비밀번호를 저장하지 못했습니다."; fi
   done
   ok "1차 관리자 비밀번호 저장"

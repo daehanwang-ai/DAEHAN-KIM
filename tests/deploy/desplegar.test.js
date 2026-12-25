@@ -69,10 +69,9 @@ function run(world, input) {
   const log = fs.readFileSync(path.join(dir, "bitacora"), "utf8");
   return { ...result, text: result.stdout + result.stderr, log, count: (part) => log.split("\n").filter((line) => line.includes(part)).length };
 }
-const twice = (password) => `${password}\n${password}\n`;
 
 test("primera vez: reglas, contraseña, sitio, página, propietario y prueba real, en ese orden", () => {
-  const { status, text, log } = run({}, twice(PASSWORD));
+  const { status, text, log } = run({}, `${PASSWORD}\n`);
   assert.equal(status, 0, text);
   const order = ["deploy --only firestore", "curl -fsS -X PATCH", "hosting:sites:create", "apps:create WEB", "deploy --only hosting", "propietario crear token", `comprobar https://${PROJECT}.web.app ${PASSWORD}`].map((part) => log.indexOf(part));
   assert.ok(order.every((place, i) => place >= 0 && (i === 0 || place > order[i - 1])), log);
@@ -84,7 +83,7 @@ test("primera vez: reglas, contraseña, sitio, página, propietario y prueba rea
 });
 
 test("solo usa servicios del plan gratuito", () => {
-  const { log } = run({}, twice(PASSWORD));
+  const { log } = run({}, `${PASSWORD}\n`);
   assert.doesNotMatch(log, /cloudfunctions|cloudbuild|billing|storage|fcm/);
 });
 
@@ -96,20 +95,20 @@ test("repetir: no crea nada dos veces y conserva la contraseña con Enter", () =
 });
 
 test("repetir y responder y: cambia la contraseña olvidada", () => {
-  const { status, count } = run({ web: true, sitio: true, owner: true }, `y\n${twice(PASSWORD)}`);
+  const { status, count } = run({ web: true, sitio: true, owner: true }, `y\n${PASSWORD}\n`);
   assert.equal(status, 0);
   assert.equal(count("propietario crear"), 1);
 });
 
-test("contraseñas distintas o cortas: vuelve a preguntar", () => {
-  const { status, text, count } = run({}, `${PASSWORD}\notra-cosa-9\n${twice("corta")}${twice(PASSWORD)}`);
+test("contraseña corta: explica y vuelve a preguntar; la buena se escribe una sola vez", () => {
+  const { status, text, count } = run({}, `corta\n${PASSWORD}\n`);
   assert.equal(status, 0, text);
-  assert.match(text, /두 입력이 다릅니다/);
+  assert.match(text, /8자 이상이어야/);
   assert.equal(count("propietario crear"), 2);
 });
 
 test("si las reglas fallan, no publica nada", () => {
-  const { status, text, count } = run({ falla: ["deploy --only firestore"] }, twice(PASSWORD));
+  const { status, text, count } = run({ falla: ["deploy --only firestore"] }, `${PASSWORD}\n`);
   assert.equal(status, 1);
   assert.match(text, /보안 규칙을 배포하지 못했습니다/);
   assert.equal(count("deploy --only hosting") + count("propietario"), 0);
@@ -117,7 +116,7 @@ test("si las reglas fallan, no publica nada", () => {
 
 test("cada falla se explica: cuenta, Authentication, página y prueba final", () => {
   for (const [world, message] of [[{ falla: ["services enable"] }, /소유자 계정인지 확인/], [{ falla: ["-X PATCH"] }, /Authentication을 한 번 열어/], [{ falla: ["deploy --only hosting"] }, /웹 페이지를 게시하지 못했습니다/], [{ problema: true }, /✖ 줄을 그대로 복사해/]]) {
-    const { status, text } = run(world, twice(PASSWORD));
+    const { status, text } = run(world, `${PASSWORD}\n`);
     assert.equal(status, 1);
     assert.match(text, message);
     assert.doesNotMatch(text, /배포가 끝났습니다/);
