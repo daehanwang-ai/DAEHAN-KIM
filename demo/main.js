@@ -5,13 +5,14 @@ import { startApp } from "../web/js/app.js";
 import { createBackend } from "../web/js/backend.js";
 import { AREA_IDS, OWNER } from "../web/js/logic.js";
 import { toast } from "../web/js/ui.js";
-import menu from "./archivos/menu.jpg";
+import coreano from "./archivos/menu-coreano.jpg";
+import mexicano from "./archivos/menu-mexicano.jpg";
 import routePage from "./archivos/ruta-1-centro.jpg";
 import { DEMO_CODE, DEMO_PASSWORDS, fillDemo } from "./datos.js";
 import { createFakeFirebase } from "./firebase-falso.js";
 
 globalThis.semexPdfjs = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
-const PREFIX = "semex-demo-";
+const PREFIX = "semex-demo2-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
 const temporary = new Map();
 const storage = {
   get: (key) => { try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? temporary.get(key) ?? null; } catch { return temporary.get(key) ?? null; } },
@@ -30,7 +31,7 @@ const journal = storage.get("diario") ?? [];
 let isReady = false;
 const firebase = createFakeFirebase({ now, journal: (entry) => { if (isReady) { journal.push(entry); storage.set("diario", journal); } } });
 const config = { apiKey: "demo", projectId: "demo", authDomain: "demo", databaseId: "demo" };
-fillDemo(firebase, { config, now: start, menu, menuSize: { w: 1400, h: 1036 }, routePage, routeSize: { w: 1287, h: 909 } });
+fillDemo(firebase, { config, now: start, menus: { coreano, mexicano }, menuSize: { w: 1400, h: 1036 }, routePage, routeSize: { w: 1287, h: 909 } });
 journal.forEach(firebase.replay);
 isReady = true;
 

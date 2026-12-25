@@ -4,7 +4,7 @@ import { api } from "./api.js";
 import { compressImage } from "./files.js";
 import { Identity } from "./identity.js";
 import {
-  AREAS, CHEERS, findRoutes, folio, isLive, likelyOption, LIMITS, rangeTitle, ratingProblem, STAR_WORDS, vocProblem,
+  AREAS, CHEERS, findRoutes, folio, isLive, likelyOption, LIMITS, rangeTitle, ratingProblem, routeName, routeTimes, STAR_WORDS, vocProblem,
 } from "./logic.js";
 import { areaOf, loadMine, sentToday, useStore, watchVoc } from "./store.js";
 import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, toast, useAction, useBlobUrl, Viewer } from "./ui.js";
@@ -88,27 +88,25 @@ const readPinned = () => { try { return localStorage.getItem(PINNED); } catch { 
 function Routes({ posts }) {
   const [search, setSearch] = useState("");
   const [pinned, setPinned] = useState(readPinned);
-  const pin = (title) => {
-    const next = title === pinned ? null : title;
+  const pin = (name) => {
+    const next = name === pinned ? null : name;
     try { if (next) localStorage.setItem(PINNED, next); else localStorage.removeItem(PINNED); } catch { /* solo dura mientras la página está abierta */ }
     setPinned(next);
   };
-  const found = findRoutes(posts, search).sort((a, b) => (b.title === pinned) - (a.title === pinned) || a.title.localeCompare(b.title, "es", { numeric: true }));
+  const found = findRoutes(posts, search).sort((a, b) => (routeName(b) === pinned) - (routeName(a) === pinned) || routeName(a).localeCompare(routeName(b), "es", { numeric: true }));
   return html`<section class="posts"><h2>Rutas y horarios</h2>
     ${posts.length > 3 && html`<label class="search"><${Icon} name="search" /><input type="search" placeholder="Busca tu parada o colonia" aria-label="Busca tu parada o colonia" value=${search} onInput=${(event) => setSearch(event.target.value)} /></label>`}
     ${!posts.length && html`<${Empty} title="Todavía no hay rutas publicadas">Aparecerán aquí en cuanto transporte las suba.<//>`}
     ${posts.length > 0 && !found.length && html`<${Empty} title="Ninguna ruta pasa por ahí">Prueba con otra colonia o avenida.<//>`}
-    ${found.map((post) => html`<${Route} key=${post.id} post=${post} isPinned=${post.title === pinned} isOpen=${post.title === pinned || (search !== "" && found.length === 1)} onPin=${() => pin(post.title)} />`)}
+    ${found.map((post) => html`<${Route} key=${post.id} post=${post} isPinned=${routeName(post) === pinned} isOpen=${routeName(post) === pinned || (search !== "" && found.length === 1)} onPin=${() => pin(routeName(post))} />`)}
   </section>`;
 }
 function Route({ post, isPinned, isOpen, onPin }) {
   const [open, setOpen] = useState(isOpen);
   useEffect(() => { if (isOpen) setOpen(true); }, [isOpen]);
-  const first = post.stops[0];
-  const last = post.stops.at(-1);
   return html`<article class="post route">
     <h3><button type="button" class="route-head" aria-expanded=${open ? "true" : "false"} onClick=${() => setOpen(!open)}>
-      <span><strong>${post.title}</strong><small>${[post.shift, first && `${first.time} a ${last.time}`].filter(Boolean).join(", ") || "Ver detalles"}</small></span>${isPinned && html`<span class="badge">Mi ruta</span>`}<${Icon} name="next" /></button></h3>
+      <span><strong>${post.title}</strong><small>${routeTimes(post) || "Ver detalles"}</small></span>${isPinned && html`<span class="badge">Mi ruta</span>`}<${Icon} name="next" /></button></h3>
     ${open && html`<div class="route-body">
       ${post.text && html`<p class="text">${post.text}</p>`}
       ${post.stops.length > 0 && html`<ol class="line">${post.stops.map((stop, i) => html`<li key=${i}><time>${stop.time}</time><span>${stop.name}</span></li>`)}</ol>`}

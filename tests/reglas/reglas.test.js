@@ -223,6 +223,66 @@ test("publicar: cada proveedor cambia solo su parte del portal y sus archivos", 
   assert.deepEqual((await device().openPortal()).comedor.posts, []);
 });
 
+test("corregir una ruta: cambia horas y paradas sin perder el archivo, y no pisa lo que otra persona acaba de guardar", async () => {
+  const bus = await site.vendor("transporte");
+  const route = { ...post, kind: "route", title: "Ruta 1", shift: "Turno 1", stops: [{ time: "05:50", name: "Alameda" }, { time: "06:05", name: "Centro" }] };
+  const page = { bytes: bytes(1000), w: 100, h: 100 };
+  await bus.publish("transporte", route, { pages: [page], pdf: { name: "ruta.pdf", bytes: bytes(1000) } });
+  const read = async () => (await device().openPortal()).transporte.posts.find(({ title }) => title.startsWith("Ruta 1"));
+  const first = await read();
+  const stops = [{ time: "05:55", name: "Alameda Hidalgo" }, { time: "06:05", name: "Centro" }, { time: "06:20", name: "Jurica" }];
+  await bus.changePost("transporte", first, { title: "Ruta 1 Centro", stops });
+  const second = await read();
+  assert.deepEqual([second.id, second.title, second.shift, second.stops, second.pages, second.pdf], [first.id, "Ruta 1 Centro", "Turno 1", stops, first.pages, first.pdf]);
+  assert.equal((await device().readFile(first.pages[0].id)).size, 1000);
+
+  await assert.rejects(site.owner.changePost("transporte", first, { title: "Encima" }), problem("changed"), "el propietario tenía abierta la versión anterior");
+  assert.equal((await read()).title, "Ruta 1 Centro");
+  await denied((await site.vendor("comedor")).changePost("transporte", second, { title: "Ajena" }), "otra área");
+  await assert.rejects(device().changePost("transporte", second, { title: "Pública" }), problem("expired"), "sin contraseña");
+
+  await site.owner.changePost("transporte", second, {}, { pages: [page] });
+  const third = await read();
+  assert.equal(third.pdf, null);
+  assert.notEqual(third.pages[0].id, first.pages[0].id);
+  assert.deepEqual(await Promise.all([first.pages[0].id, first.pdf.ids[0]].map(async (name) => (await server.get(`files/${name}`)).data)), [null, null], "los archivos cambiados se borran");
+  await bus.changePost("transporte", third, {}, {});
+  assert.deepEqual((await read()).pages, []);
+  const last = await read();
+  await bus.removePost("transporte", last);
+  await assert.rejects(bus.changePost("transporte", last, { title: "Revivir" }), problem("missing"));
+});
+
+test("red cortada justo al publicar o corregir: ni duplica ni deja una ruta sin su archivo", async () => {
+  let cut = false;
+  let down = 0; // peticiones que tampoco llegan después del corte
+  const bus = await site.vendor("transporte", { fetch: async (url, options) => {
+    if (!cut && down > 0) { down--; throw new TypeError("network"); }
+    const response = await fetch(url, options);
+    if (cut && String(url).includes(":commit") && options.body.includes("public/portal")) { cut = false; throw new TypeError("network"); } // se guardó, pero la respuesta no llegó
+    return response;
+  } });
+  const page = { bytes: bytes(1000), w: 100, h: 100 };
+  cut = true;
+  await bus.publish("transporte", { ...post, kind: "route", title: "Ruta 9" }, { pages: [page] });
+  const read = async () => (await device().openPortal()).transporte.posts.filter(({ title }) => title.startsWith("Ruta 9"));
+  const [saved, ...others] = await read();
+  assert.deepEqual(others, []);
+  assert.equal((await device().readFile(saved.pages[0].id)).size, 1000);
+  cut = true;
+  await bus.changePost("transporte", saved, { title: "Ruta 9 Norte" }, { pages: [page] });
+  const [changed] = await read();
+  assert.equal(changed.title, "Ruta 9 Norte");
+  assert.equal((await device().readFile(changed.pages[0].id)).size, 1000);
+  cut = true;
+  down = 3; // la comprobación y sus dos reintentos
+  await assert.rejects(bus.changePost("transporte", changed, { title: "Ruta 9 Sur" }, { pages: [page] }), problem("offline"));
+  const [unsure] = await read();
+  assert.equal(unsure.title, "Ruta 9 Sur");
+  assert.equal((await device().readFile(unsure.pages[0].id)).size, 1000, "si no se pudo comprobar, no borra un archivo que quizá ya está en uso");
+  await bus.removePost("transporte", unsure);
+});
+
 test("avisos del propietario: los lee solo el área elegida, que nada más puede marcarlos como leídos", async () => {
   await site.owner.sendNotice(["comedor"], { title: "Auditoría", text: "El lunes a las 10:00" });
   const vendor = await site.vendor("comedor");

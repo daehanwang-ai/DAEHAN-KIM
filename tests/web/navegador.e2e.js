@@ -58,6 +58,14 @@ async function identify(page, number, nip, { isNew = true, code } = {}) {
   if (code) await dialog(page).getByLabel("Código de la planta").fill(code);
   await press(dialog(page), isNew ? "Guardar y continuar" : "Entrar");
 }
+const hasFocus = (locator) => locator.evaluate((element) => element === document.activeElement);
+const stopValues = (scope) => scope.locator(".line.editable input").evaluateAll((inputs) => inputs.map(({ value }) => value));
+/** Lo que recibe un campo al pegar celdas copiadas de Excel. */
+const pasteCells = (locator, text) => locator.evaluate((input, value) => {
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  event.clipboardData = { getData: () => value };
+  input.dispatchEvent(event);
+}, text);
 async function rate(page, stars, aspect) {
   await page.locator(`.rate-box .stars button:nth-child(${stars})`).click();
   if (aspect) await press(dialog(page), aspect);
@@ -153,7 +161,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       employee = await open(qr);
       await see(employee.getByRole("heading", { name: "¿Cómo te fue hoy?" }));
       assert.equal(new URL(employee.url()).hash, "#/");
-      assert.equal(await employee.locator(".tile").count(), 8);
+      assert.deepEqual(await employee.locator(".tile strong").allInnerTexts(), ["Comedor", "Transporte", "Limpieza y baños", "Mantenimiento", "Dormitorio", "Vigilancia y accesos", "MRO", "Otros servicios"]);
       assert.equal(await employee.getByText("Nómina").count(), 0);
     });
 
@@ -187,16 +195,22 @@ for (let round = 1; round <= ROUNDS; round++) {
     await t.test("el comedor sube la imagen del menú y el empleado la ve", async () => {
       await go(vendor, "#/admin/comedor/publicar");
       await press(vendor, "Nueva publicación");
-      await dialog(vendor).getByLabel("Título").fill("Menú de la semana");
+      await press(dialog(vendor), "Coreano");
+      assert.equal(await dialog(vendor).getByLabel("Título").inputValue(), "Menú coreano");
       await press(dialog(vendor), "Publicar menú");
       await see(dialog(vendor).getByText("Agrega la imagen o el PDF del menú."));
-      await dialog(vendor).locator("input[type=file]").setInputFiles(sample("menu.jpg"));
+      await dialog(vendor).locator("input[type=file]").setInputFiles(sample("menu-coreano.jpg"));
       await hasPixels(dialog(vendor).getByAltText("Primera página de lo que vas a publicar"));
       await press(dialog(vendor), "Publicar menú");
-      await see(vendor.locator(".publications", { hasText: "Menú de la semana" }));
+      await see(vendor.locator(".publications", { hasText: "Menú coreano" }));
+      await press(vendor, "Editar Menú coreano");
+      await vendor.getByLabel("Texto (opcional)").fill("Hay opción sin picante.");
+      await press(vendor, "Guardar");
+      await see(vendor.getByText("Cambios guardados. Los empleados ya lo pueden ver."));
       await reload(employee);
       await employee.getByRole("link", { name: /Comedor/ }).click();
-      await hasPixels(employee.getByAltText("Menú de la semana, página 1"));
+      await see(employee.getByText("Hay opción sin picante."));
+      await hasPixels(employee.getByAltText("Menú coreano, página 1"));
     });
 
     await t.test("transporte sube una ruta en PDF con sus paradas; el empleado la ve en pantalla y descarga el PDF", async () => {
@@ -204,12 +218,14 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(bus, "Nueva publicación");
       await dialog(bus).getByLabel("Nombre de la ruta").fill("Ruta 1 Centro");
       await dialog(bus).getByLabel("Turno (opcional)").fill("Turno 1");
-      await dialog(bus).getByLabel(/Paradas/).fill("05:50 Alameda Hidalgo\n06:05\tAv. 5 de Febrero\nPlanta 07:15\nsin hora");
+      await pasteCells(dialog(bus).getByLabel("Hora de la parada 1"), "Hora\tParada\n5:50 a. m.\tAlameda Hidalgo\n06:05\tAv. 5 de Febrero\nsin hora\nPlanta 07:15");
+      assert.deepEqual(await stopValues(dialog(bus)), ["05:50", "Alameda Hidalgo", "06:05", "Av. 5 de Febrero", "", "sin hora", "07:15", "Planta"]);
       await dialog(bus).locator("input[type=file]").setInputFiles(sample("ruta-1-centro.pdf"));
       await hasPixels(dialog(bus).getByAltText("Primera página de lo que vas a publicar"));
       await press(dialog(bus), "Publicar ruta");
-      await see(dialog(bus).getByText(/No se entiende esta parada: "sin hora"/));
-      await dialog(bus).getByLabel(/Paradas/).fill("05:50 Alameda Hidalgo\n06:05\tAv. 5 de Febrero\nPlanta 07:15");
+      await see(dialog(bus).getByText("Falta la hora. Escríbela así: 06:10."));
+      await press(dialog(bus), "Quitar la parada 3");
+      assert.ok(await hasFocus(dialog(bus).getByRole("button", { name: "Quitar la parada 3" })), "el teclado sigue en la lista, en la parada que ocupó ese lugar");
       await press(dialog(bus), "Publicar ruta");
       await see(bus.locator(".publications", { hasText: "3 paradas, 1 imagen, PDF" }));
       await go(employee, "#/");
@@ -225,6 +241,76 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.ok(bytes.equals(fs.readFileSync(sample("ruta-1-centro.pdf"))), "el PDF llega idéntico");
     });
 
+    await t.test("corrige horas y nombres y agrega una parada en la misma ventana; el empleado ve la ruta en orden y con su archivo", async () => {
+      await press(employee, /Mostrar siempre primero/);
+      const form = bus.getByRole("form", { name: "Editar Ruta 1 Centro, Turno 1" });
+      await press(bus, "Editar Ruta 1 Centro, Turno 1");
+      const before = ["05:50", "Alameda Hidalgo", "06:05", "Av. 5 de Febrero", "07:15", "Planta"];
+      assert.deepEqual(await stopValues(form), before);
+      await press(form, "Quitar la parada 1");
+      await press(form, "Cancelar");
+      await press(bus, "Editar Ruta 1 Centro, Turno 1");
+      assert.deepEqual(await stopValues(form), before, "Cancelar no cambia nada");
+
+      await form.getByLabel("Hora de la parada 2").fill("610");
+      await form.getByLabel("Nombre de la parada 2").fill("Av. 5 de Febrero y Zaragoza");
+      await form.getByLabel("Nombre de la parada 3").press("Enter"); // en el último renglón agrega otro, con el cursor en la hora
+      await bus.keyboard.type("2510");
+      await bus.keyboard.press("Tab");
+      await bus.keyboard.type("Plaza del Parque");
+      await press(form, "Guardar");
+      await see(form.getByText("2510 no es una hora. Escríbela así: 06:10."));
+      await bus.waitForFunction(() => document.activeElement.getAttribute("aria-label") === "Hora de la parada 4");
+      await bus.keyboard.press("Control+A");
+      await bus.keyboard.type("0620");
+      await see(form.getByText(/El archivo no cambia solo/));
+      await press(form, "Guardar");
+      await see(bus.getByText("Cambios guardados. Los empleados ya lo pueden ver."));
+      await see(bus.locator(".publications", { hasText: "4 paradas, 1 imagen, PDF" }));
+      await reload(employee);
+      await see(employee.locator(".line")); // es su ruta fijada: se abre sola
+      assert.deepEqual((await employee.locator(".line li").allInnerTexts()).map((line) => line.replace(/\s+/g, " ").trim()), ["05:50 Alameda Hidalgo", "06:10 Av. 5 de Febrero y Zaragoza", "06:20 Plaza del Parque", "07:15 Planta"]);
+      await hasPixels(employee.getByAltText("Ruta 1 Centro, página 1"));
+    });
+
+    await t.test("copia la ruta para otro turno: cambia solo las horas, y al empleado se le abre nada más la suya", async () => {
+      await press(bus, "Copiar Ruta 1 Centro, Turno 1 a otro turno");
+      await press(dialog(bus), "Publicar ruta");
+      await see(dialog(bus).getByText("Escribe el turno para distinguirla de la original."));
+      const shift = dialog(bus).getByLabel("Turno", { exact: true });
+      assert.ok(await hasFocus(shift), "lleva el cursor al dato que falta");
+      await shift.fill("Turno 2");
+      for (const [i, time] of ["1750", "18:10", "6:20 p. m.", "19.15"].entries()) await dialog(bus).getByLabel(`Hora de la parada ${i + 1}`).fill(time);
+      await press(dialog(bus), "Publicar ruta");
+      await see(bus.locator(".publications", { hasText: "Turno 2, 17:50 a 19:15" }));
+      await reload(employee);
+      await see(employee.locator(".line"));
+      assert.deepEqual((await employee.locator(".route-head").allInnerTexts()).map((head) => head.replace(/\s+/g, " ").trim()), ["Ruta 1 Centro Turno 1, 05:50 a 07:15 Mi ruta", "Ruta 1 Centro Turno 2, 17:50 a 19:15"]);
+      assert.equal(await employee.locator(".line").count(), 1);
+    });
+
+    await t.test("dos personas corrigen la misma ruta: avisa, no pisa lo del otro y al volver a abrirla está la versión nueva", async () => {
+      const [mine, theirs] = [bus, owner].map((page) => page.getByRole("form", { name: "Editar Ruta 1 Centro, Turno 1" }));
+      await go(owner, "#/admin/transporte/publicar");
+      for (const page of [bus, owner]) await press(page, "Editar Ruta 1 Centro, Turno 1");
+      await mine.getByLabel("Hora de la parada 1").fill("05:45");
+      await press(mine, "Guardar");
+      await see(bus.getByText("Turno 1, 05:45 a 07:15"));
+      await theirs.getByLabel("Nombre de la parada 4").fill("Planta, acceso 1");
+      await press(theirs, "Guardar");
+      await see(theirs.getByText(/cambió mientras la editabas/));
+      assert.equal(await theirs.getByLabel("Nombre de la parada 4").inputValue(), "Planta, acceso 1", "lo escrito sigue ahí");
+      await press(theirs, "Cancelar");
+      await see(owner.getByText("Turno 1, 05:45 a 07:15"));
+      await press(owner, "Editar Ruta 1 Centro, Turno 1");
+      await theirs.getByLabel("Nombre de la parada 4").fill("Planta, acceso 1");
+      await press(theirs, "Guardar");
+      await see(owner.getByText("Cambios guardados. Los empleados ya lo pueden ver."));
+      await reload(employee);
+      await see(employee.locator(".line li", { hasText: "Planta, acceso 1" }));
+      await see(employee.locator(".line li", { hasText: "05:45" }));
+    });
+
     await t.test("calificar: pide el motivo si es mala, se identifica una vez y queda guardada", async () => {
       await go(employee, "#/a/comedor");
       await rate(employee, 2);
@@ -232,7 +318,9 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(dialog(employee).getByText(/Elige qué falló/));
       await press(dialog(employee), "Temperatura");
       await press(dialog(employee), "Comida");
-      await dialog(employee).getByRole("group", { name: /Qué menú/ }).getByRole("button", { name: "B", exact: true }).click();
+      const menus = dialog(employee).getByRole("group", { name: /Qué menú/ }).getByRole("button");
+      assert.deepEqual(await menus.allInnerTexts(), ["Coreano", "Mexicano"]);
+      await menus.nth(1).click();
       await dialog(employee).getByLabel("Comentario (opcional)").fill("La sopa llegó fría");
       await press(dialog(employee), "Enviar calificación");
       await dialog(employee).getByLabel("Número de empleado").fill("00451");
@@ -287,7 +375,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(await dialog(employee).getByLabel(/Comedor o barra/).inputValue(), "Barra 2");
       await press(dialog(employee), "Higiene");
       await dialog(employee).getByLabel(/Cuéntanos/).fill("Hay charolas mojadas <b>desde ayer</b>");
-      await dialog(employee).locator("input[type=file]").setInputFiles(sample("menu.jpg"));
+      await dialog(employee).locator("input[type=file]").setInputFiles(sample("menu-coreano.jpg"));
       await hasPixels(dialog(employee).getByAltText("Foto que vas a enviar"));
       await press(dialog(employee), "Enviar VOC");
       await see(dialog(employee).getByText("Tu VOC quedó registrado"));
@@ -342,7 +430,7 @@ for (let round = 1; round <= ROUNDS; round++) {
 
     await t.test("tablero: promedio, total y archivo de Excel coinciden con lo enviado", async () => {
       const code = new URL(qr.replace("#/?", "?")).searchParams.get("c");
-      for (const [number, stars, menu] of [["7001", 5, "b"], ["7002", 4, "coreano"]]) {
+      for (const [number, stars, menu] of [["7001", 5, "mexicano"], ["7002", 4, "coreano"]]) {
         const phone = device();
         await phone.openPortal();
         await phone.register(number, "739164", code);
@@ -361,11 +449,11 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(vendor.locator(".bars", { hasText: "Comida" }).getByText("3.7 (3)"));
       const menus = vendor.locator(".chart", { hasText: "Por menú" });
       await see(menus.locator(".bars > div", { hasText: "Coreano" }).getByText("4.0 (1)"));
-      await see(menus.locator(".bars > div", { has: vendor.locator("dt", { hasText: /^B$/ }) }).getByText("3.5 (2)"));
+      await see(menus.locator(".bars > div", { hasText: "Mexicano" }).getByText("3.5 (2)"));
       const [download] = await Promise.all([vendor.waitForEvent("download"), press(vendor, "Descargar para Excel")]);
       const csv = fs.readFileSync(await download.path(), "utf8");
       assert.match(csv, /"Resumen del día","3","3\.67"/);
-      assert.match(csv, /"Comentario","1","2","Comida","Menú B","Temperatura","La sopa llegó fría"/);
+      assert.match(csv, /"Comentario","1","2","Comida","Menú mexicano","Temperatura","La sopa llegó fría"/);
       assert.ok(csv.includes(`"'=Muy rico, ""de verdad"""`) && csv.includes('"VOC"') && csv.includes('"Ánimo"'), csv);
     });
 
@@ -495,6 +583,11 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(employee, "#/a/transporte");
       await press(employee, /Mandar ánimo/);
       await checkAccessibility(employee, "ventana de ánimo");
+      await go(bus, "#/admin/transporte/publicar");
+      await press(bus, "Editar Ruta 1 Centro, Turno 1");
+      for (const width of [320, 360, 390, 768, 1280]) { await bus.setViewportSize({ width, height: 800 }); await checkLayout(bus, `editar ruta a ${width}px`); }
+      await checkAccessibility(bus, "editar ruta");
+      if (process.env.CAPTURAS && round === 1) await capture(bus, "editar ruta");
     });
 
     // Al tomar una captura, Playwright agrega un estilo propio y Safari avisa que la página lo bloqueó

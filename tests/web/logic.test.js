@@ -83,11 +83,41 @@ test("NIP y contraseñas fáciles se rechazan", () => {
   assert.match(logic.randomText(new Uint8Array(200).map((_, i) => i)), /^[2-9A-HJKMNP-Z]{200}$/);
 });
 
-test("paradas: escritas o pegadas de Excel, y avisa de las líneas que no entiende", () => {
-  const { stops, problems } = logic.readStops("6:10 Plaza Boulevares\nCentro 06:20\n06:30\tJurica 2ª sección\n\n07:05:00\tAv. 5 de Febrero\n19:30 hrs - Planta\nsin hora\n25:10 Error");
-  assert.deepEqual(stops.map(({ time, name }) => `${time}/${name}`), ["06:10/Plaza Boulevares", "06:20/Centro", "06:30/Jurica 2ª sección", "07:05/Av. 5 de Febrero", "19:30/Planta"]);
-  assert.deepEqual(problems, ["sin hora", "25:10 Error"]);
-  assert.deepEqual(logic.readStops(logic.writeStops(stops)).stops, stops);
+test("horas: escritas a mano, en Excel o con a. m. y p. m.", () => {
+  const cases = {
+    615: "06:15", "0615": "06:15", "6:15": "06:15", "06.15": "06:15", " 06:15:00 ": "06:15", "6:15 a. m.": "06:15", "6:15 p. m.": "18:15", "6:15 PM": "18:15",
+    "12:10 a.m.": "00:10", "12:10 p.m.": "12:10", "18:15 hrs": "18:15", "23:59": "23:59", "24:00": "", "6:60": "", 6: "", "": "", seis: "",
+  };
+  for (const [typed, expected] of Object.entries(cases)) assert.equal(logic.cleanTime(typed), expected, typed);
+});
+
+test("paradas pegadas de Excel o escritas: separa hora y nombre, y lo que no entiende queda a la vista para corregirlo", () => {
+  const read = (text) => logic.readStops(text).map(({ time, name }) => `${time}/${name}`);
+  assert.deepEqual(read("Hora\tParada\n6:10 Plaza Boulevares\nCentro 06:20\n06:30\tJurica 2ª sección\r\n\n07:05:00\tAv. 5 de Febrero\n19:30 hrs - Planta\n05:40 p. m.\tPlanta\nsin hora\n25:10 Error"),
+    ["06:10/Plaza Boulevares", "06:20/Centro", "06:30/Jurica 2ª sección", "07:05/Av. 5 de Febrero", "19:30/Planta", "17:40/Planta", "/sin hora", "25:10/Error"]);
+  // Nombres que empiezan igual que una unidad de tiempo: no se recortan
+  assert.deepEqual(read("06:10 Hércules\n06:20 Hotel Real\n06:30 Amazcala\n06:40 A Mano\nParque Alameda 06:50"), ["06:10/Hércules", "06:20/Hotel Real", "06:30/Amazcala", "06:40/A Mano", "06:50/Parque Alameda"]);
+  assert.deepEqual(read("Alameda Hidalgo\n06:05 Jurica"), ["/Alameda Hidalgo", "06:05/Jurica"], "una parada sin hora no se confunde con un encabezado");
+});
+
+test("editor de paradas: ordena por hora, ignora renglones vacíos y señala el campo que falta", () => {
+  const row = (key, time, name) => ({ key, time, name });
+  assert.deepEqual(logic.checkStops([row(1, "0615", " Centro "), row(2, "", " "), row(3, "5:50", "Alameda")]).stops, [{ time: "05:50", name: "Alameda" }, { time: "06:15", name: "Centro" }]);
+  assert.deepEqual(logic.checkStops([]).stops, []);
+  const wrong = (rows) => { const { stops, key, field, text } = logic.checkStops(rows); assert.equal(stops, undefined); return [key, field, text]; };
+  assert.deepEqual(wrong([row(1, "06:10", "Centro"), row(2, "", "Jurica")]), [2, "time", "Falta la hora. Escríbela así: 06:10."]);
+  assert.deepEqual(wrong([row(1, "25:10", "Centro")]), [1, "time", "25:10 no es una hora. Escríbela así: 06:10."]);
+  assert.deepEqual(wrong([row(1, "06:10", "")]), [1, "name", "Falta el nombre de la parada."]);
+  assert.match(logic.checkStops(Array.from({ length: 81 }, (_, i) => row(i, "06:10", "Centro"))).text, /hasta 80 paradas/);
+});
+
+test("orden de viaje: una ruta de noche que pasa de medianoche no se parte", () => {
+  const order = (...times) => logic.inTravelOrder(times.map((time, i) => ({ time, name: String(i) }))).map(({ time, name }) => `${time}${name}`);
+  assert.deepEqual(order("06:20", "05:50", "07:15"), ["05:501", "06:200", "07:152"]);
+  assert.deepEqual(order("00:10", "23:30", "00:30", "23:50"), ["23:301", "23:503", "00:100", "00:302"]);
+  assert.deepEqual(order("06:10", "06:10", "06:00"), ["06:002", "06:100", "06:101"], "a la misma hora se respeta el orden escrito");
+  assert.deepEqual(order("06:10"), ["06:100"]);
+  assert.deepEqual(order(), []);
 });
 
 test("buscar ruta por parada, sin importar acentos", () => {

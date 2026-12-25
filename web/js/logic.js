@@ -16,7 +16,7 @@ export const AREAS = {
     name: "Comedor", hint: "Menú, sabor y servicio", color: "#C2410C", icon: "food", kinds: [MENU, NOTICE],
     question: "¿Cómo estuvo tu comida hoy?", place: "Comedor o barra",
     options: [["desayuno", "Desayuno"], ["comida", "Comida"], ["cena", "Cena"]],
-    menus: [["coreano", "Coreano"], ["a", "A"], ["b", "B"], ["c", "C"]],
+    menus: [["coreano", "Coreano"], ["mexicano", "Mexicano"]],
     aspects: [["sabor", "Sabor"], ["temperatura", "Temperatura"], ["variedad", "Variedad"], ["cantidad", "Cantidad"], ["limpieza", "Limpieza"], ["atencion", "Atención"], ["espera", "Tiempo de espera"]],
     topics: [["sabor", "Sabor o cocción"], ["higiene", "Higiene"], ["atencion", "Atención"], ["cantidad", "Cantidad"], ["menu", "Sugerencia de menú"], ["instalaciones", "Instalaciones"], OTHER],
   },
@@ -55,12 +55,12 @@ export const AREAS = {
     aspects: [["trato", "Trato"], ["rapidez", "Rapidez"], ["orden", "Orden"]],
     topics: [["gafete", "Gafete o acceso"], ["trato", "Trato"], ["estacionamiento", "Estacionamiento"], ["perdido", "Objeto perdido"], ["seguridad", "Seguridad"], OTHER],
   },
-  uniformes: {
-    name: "Uniformes y lockers", hint: "Tallas, cambios y lavandería", color: "#BE185D", icon: "uniform", kinds: [NOTICE, DOCUMENT],
-    question: "¿Cómo estuvo el servicio de uniformes?", place: "Talla o número de locker",
+  mro: {
+    name: "MRO", hint: "Materiales, herramientas y consumibles", color: "#BE185D", icon: "box", kinds: [NOTICE, DOCUMENT],
+    question: "¿Cómo te atendió MRO?", place: "Planta o código de material",
     options: [],
-    aspects: [["talla", "Talla"], ["calidad", "Calidad"], ["entrega", "Entrega"], ["locker", "Locker"]],
-    topics: [["talla", "Talla o cambio"], ["danado", "Uniforme dañado"], ["locker", "Locker"], ["lavanderia", "Lavandería"], OTHER],
+    aspects: [["entrega", "Tiempo de entrega"], ["existencia", "Existencia"], ["calidad", "Calidad"], ["atencion", "Atención"]],
+    topics: [["solicitud", "Solicitud de material"], ["retraso", "Entrega atrasada"], ["agotado", "Material agotado"], ["equivocado", "Material equivocado"], ["calidad", "Calidad"], OTHER],
   },
   nomina: {
     name: "Nómina y relaciones laborales", hint: "Pagos, prestaciones y permisos", color: "#7E22CE", icon: "payroll", kinds: [NOTICE, DOCUMENT], off: true,
@@ -88,7 +88,7 @@ export const REPLIES = [
   ["Atendido", "Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC.", "done"],
   ["Sugerencia", "Gracias por tu sugerencia. La tomaremos en cuenta en la planeación de este mes.", "done"],
 ];
-export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, roster: 20000 };
+export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, roster: 20000, stops: 80, stop: 80 };
 export const LATE_HOURS = 72;
 
 // ---------------------------------------------------------------- Fechas (Querétaro: UTC-6 todo el año)
@@ -238,7 +238,7 @@ export function cleanPost(raw) {
   return {
     id: raw.id, kind, title: text(raw.title, LIMITS.title), text: text(raw.text, LIMITS.post), from: raw.from, to: raw.to,
     urgent: raw.urgent === true, shift: text(raw.shift, 40), at: Number(raw.at) || 0,
-    stops: list(raw.stops).filter((stop) => typeof stop?.time === "string" && typeof stop?.name === "string").slice(0, 80),
+    stops: list(raw.stops).filter((stop) => typeof stop?.time === "string" && typeof stop?.name === "string").slice(0, LIMITS.stops),
     pages: list(raw.pages).filter((page) => typeof page?.id === "string").map(({ id, w, h }) => ({ id, w: Number(w) || 1, h: Number(h) || 1 })),
     pdf: raw.pdf && list(raw.pdf.ids).length ? { name: text(raw.pdf.name, 120) || "documento.pdf", ids: raw.pdf.ids.filter((id) => typeof id === "string") } : null,
   };
@@ -258,20 +258,58 @@ export function cleanPortal(raw) {
 }
 export const isLive = (post, today) => post.from <= today && today <= post.to;
 export const isExpired = (post, today) => post.to < today;
+/** "Ruta 1 Centro, Turno 2": dos turnos de la misma ruta llevan el mismo título. */
+export const routeName = ({ title, shift }) => [title, shift].filter(Boolean).join(", ");
+/** "Turno 1, 05:50 a 07:15" */
+export const routeTimes = ({ shift, stops }) => [shift, stops.length > 0 && `${stops[0].time} a ${stops.at(-1).time}`].filter(Boolean).join(", ");
 
-/** "06:10 Plaza Boulevares", "Plaza Boulevares 6:10" o dos columnas pegadas de Excel. */
-export function readStops(raw) {
-  const stops = [];
-  const problems = [];
-  for (const line of raw.split("\n").map((part) => part.trim()).filter(Boolean)) {
-    const found = line.match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?\s*(?:h(?:rs?)?\.?)?[\s\-–—|,;:]*(.+)$/i) ?? line.match(/^(?<name>.+?)[\s\-–—|,;:]+(?<h>\d{1,2})[:.](?<m>\d{2})(?::\d{2})?\s*(?:h(?:rs?)?\.?)?$/i);
-    const [hour, minute, name] = found?.groups?.name ? [found.groups.h, found.groups.m, found.groups.name] : found ? found.slice(1) : [];
-    if (!found || Number(hour) > 23 || Number(minute) > 59) problems.push(line);
-    else stops.push({ time: `${hour.padStart(2, "0")}:${minute}`, name: name.trim().slice(0, 80) });
-  }
-  return { stops: stops.slice(0, 80), problems };
+// Paradas de una ruta: se escriben una por una o se pegan de Excel
+/** "615", "6.15", "06:15:00" o "6:15 p. m." quedan como "06:15" y "18:15". Vacío si no es una hora. */
+export function cleanTime(raw) {
+  const [, digits, minute, half] = raw.trim().match(/^(\d{1,2})[:.\s]?(\d{2})(?::\d{2})?\s*(?:h(?:rs?)?\.?|([ap])\.?\s?m\.?)?$/i) ?? [];
+  const hour = half && Number(digits) <= 12 ? (Number(digits) % 12) + (half.toLowerCase() === "p" ? 12 : 0) : Number(digits);
+  return hour <= 23 && Number(minute) <= 59 ? `${String(hour).padStart(2, "0")}:${minute}` : "";
 }
-export const writeStops = (stops) => stops.map(({ time, name }) => `${time} ${name}`).join("\n");
+// La unidad (hrs, a. m.) solo cuenta si no sigue otra letra: "06:10 Hércules" y "06:30 Amazcala" son nombres completos
+const TIME = "\\d{1,2}[:.]\\d{2}(?::\\d{2})?(?:\\s*(?:h(?:rs?)?|[ap]\\.?\\s?m)(?!\\p{L})\\.?)?";
+const TIME_FIRST = new RegExp(`^(${TIME})[\\s\\-–—|,;:]*(.*)$`, "iu");
+const TIME_LAST = new RegExp(`^(.*?)[\\s\\-–—|,;:]+(${TIME})$`, "iu");
+const HEADING = /^\W*(hora|parada|llegada|salida|horario|punto)\D*$/i;
+
+/** Una parada por línea: "06:10 Plaza Boulevares", "Plaza Boulevares 6:10" o dos columnas de Excel. Lo que no se entiende se conserva para corregirlo. */
+export function readStops(raw) {
+  const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length > 1 && HEADING.test(lines[0])) lines.shift();
+  return lines.map((line) => {
+    const first = line.match(TIME_FIRST);
+    const last = first ? null : line.match(TIME_LAST);
+    const [time, name] = first ? [first[1], first[2]] : last ? [last[2], last[1]] : ["", line];
+    return { time: cleanTime(time) || time, name: name.replace(/\s+/g, " ").trim().slice(0, LIMITS.stop) };
+  });
+}
+
+/** Orden de viaje. Una ruta de noche puede pasar de 23:50 a 00:10: empieza después del hueco más largo sin paradas. */
+export function inTravelOrder(stops) {
+  const minutes = ({ time }) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const sorted = [...stops].sort((a, b) => minutes(a) - minutes(b));
+  const gaps = sorted.map((stop, i) => (minutes(stop) - minutes(sorted.at(i - 1)) + 1440) % 1440);
+  const start = Math.max(0, gaps.indexOf(Math.max(...gaps)));
+  return [...sorted.slice(start), ...sorted.slice(0, start)];
+}
+
+/** Revisa los renglones del editor: { stops } en orden de viaje, o { text, key, field } de lo primero que falta corregir. */
+export function checkStops(rows) {
+  const stops = [];
+  for (const { key, ...row } of rows) {
+    const [time, name] = [row.time.trim(), row.name.trim()];
+    if (!time && !name) continue; // un renglón vacío no estorba
+    if (!cleanTime(time)) return { key, field: "time", text: `${time ? `${time} no es una hora` : "Falta la hora"}. Escríbela así: 06:10.` };
+    if (!name) return { key, field: "name", text: "Falta el nombre de la parada." };
+    stops.push({ time: cleanTime(time), name });
+  }
+  if (stops.length > LIMITS.stops) return { text: `Una ruta admite hasta ${LIMITS.stops} paradas.` };
+  return { stops: inTravelOrder(stops) };
+}
 
 const plain = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 export function findRoutes(posts, search) {
@@ -315,8 +353,8 @@ export function toCsv(rows) {
 }
 
 export const labelOf = (pairs, id) => pairs.find(([key]) => key === id)?.[1] ?? "";
-/** "Menú B"; vacío si la persona no lo eligió. */
-export const menuTitle = (area, id) => (labelOf(area.menus, id) ? `Menú ${labelOf(area.menus, id)}` : "");
+/** "Menú coreano"; vacío si la persona no lo eligió. */
+export const menuTitle = (area, id) => (labelOf(area.menus, id) ? `Menú ${labelOf(area.menus, id).toLowerCase()}` : "");
 export const folio = (id) => id.slice(-6).toUpperCase();
 
 // ---------------------------------------------------------------- Mensajes de error

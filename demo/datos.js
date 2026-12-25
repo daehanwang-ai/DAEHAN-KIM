@@ -20,7 +20,7 @@ const COMMENTS = {
   transporte: [["Pasó 10 minutos tarde por Juriquilla.", 2, "puntualidad"], ["El operador maneja con mucho cuidado.", 5, "manejo"], ["No sirve el clima de la unidad 14.", 2, "comodidad"], ["Llegamos a tiempo toda la semana.", 5, "puntualidad"], ["Viene muy lleno en el turno 1.", 3, "cupo"]],
   limpieza: [["No había jabón en el baño de planta 2.", 2, "insumos"], ["Los baños de planta 1 siempre están limpios.", 5, "limpieza"]],
   mantenimiento: [["Arreglaron la fuga el mismo día.", 5, "rapidez"]], dormitorio: [["El agua caliente se termina a las 6.", 2, "agua"]], vigilancia: [["Muy amables en la caseta 1.", 5, "trato"]],
-  uniformes: [["Tardaron dos semanas con el cambio de talla.", 2, "entrega"]], general: [], nomina: [],
+  mro: [["Los guantes llegaron dos semanas después de pedirlos.", 2, "entrega"], ["Me surtieron la herramienta el mismo día.", 5, "entrega"]], general: [], nomina: [],
 };
 const VOCS = [
   ["comedor", "menu", "Barra 2", "Propongo un día a la semana con opción vegetariana para las personas que no comen carne.", 1, "new", "", ""],
@@ -40,7 +40,7 @@ const ROUTES = [
   ["Ruta 4 Corregidora", [["05:35", "El Pueblito"], ["05:50", "Candiles"], ["06:10", "Constituyentes"], ["07:10", "Planta, acceso 2"]]],
 ];
 
-export function fillDemo(firebase, { config, now, menu, menuSize, routePage, routeSize }) {
+export function fillDemo(firebase, { config, now, menus, menuSize, routePage, routeSize }) {
   const db = createRest({ host: "https://firestore.googleapis.com", root: `projects/${config.projectId}/databases/${config.databaseId}/documents`, apiKey: "demo", fetch: null });
   const random = dice(20261224);
   const bytes = (size) => Uint8Array.from({ length: size }, () => Math.floor(random() * 256));
@@ -57,19 +57,19 @@ export function fillDemo(firebase, { config, now, menu, menuSize, routePage, rou
   put("private/registration", { code: DEMO_CODE, rosterOn: false, roster: [] });
   for (let n = 0; n < 342; n++) put(`registered/${70000 + n}`, { createdAt: SERVER_TIME });
 
-  const mood = { comedor: 4.05, transporte: 3.85, limpieza: 4.1, mantenimiento: 4.2, dormitorio: 3.7, vigilancia: 4.4, uniformes: 3.6, general: 4.3 };
-  const people = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, uniformes: 3, general: 2 };
+  const mood = { comedor: 4.05, transporte: 3.85, limpieza: 4.1, mantenimiento: 4.2, dormitorio: 3.7, vigilancia: 4.4, mro: 3.6, general: 4.3 };
+  const people = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, mro: 3, general: 2 };
   for (const [area, daily] of Object.entries(people)) {
-    const { options, aspects, menus = [] } = AREAS[area];
+    const { options, aspects, menus: kinds = [] } = AREAS[area];
     for (let back = 84; back >= 0; back--) {
       const day = addDays(today, -back);
       const isSunday = new Date(`${day}T00:00:00Z`).getUTCDay() === 0;
       const drift = mood[area] + 0.35 * Math.sin(back / 9) + (area === "comedor" ? (84 - back) * 0.004 : 0);
       const total = Math.round(daily * (isSunday ? 0.25 : 0.75 + random() * 0.5));
       for (let n = 0; n < total; n++) {
-        const which = random() < 0.85 ? Math.floor(random() * menus.length) : -1; // algunas personas no eligen menú
-        const menu = menus[which]?.[0] ?? "";
-        const stars = Math.max(1, Math.min(5, Math.round(drift + ([0.35, 0.1, -0.5, 0][which] ?? 0) + (random() + random() + random() - 1.5) * 1.9)));
+        const which = random() < 0.85 ? Math.floor(random() ** 0.7 * kinds.length) : -1; // algunas personas no eligen menú
+        const menu = kinds[which]?.[0] ?? "";
+        const stars = Math.max(1, Math.min(5, Math.round(drift + ([0.2, -0.2][which] ?? 0) + (random() + random() + random() - 1.5) * 1.9)));
         const option = options.length ? options[Math.floor(random() ** 0.8 * options.length)][0] : "";
         const note = random() < 0.12 ? COMMENTS[area].filter(([, s]) => (s >= 4) === (stars >= 4))[Math.floor(random() * 4)] : null;
         const aspect = note?.[2] ?? (stars <= 2 || random() < 0.6 ? aspects[Math.floor(random() ** 1.6 * aspects.length)][0] : "");
@@ -97,17 +97,17 @@ export function fillDemo(firebase, { config, now, menu, menuSize, routePage, rou
   }
   put(`areas/comedor/notices/${newId(now, bytes(16))}`, { title: "Auditoría de higiene", text: "El lunes a las 10:00 visitaremos la cocina y el almacén. Tengan a la mano las bitácoras de temperatura.", createdAt: SERVER_TIME }, now - 5 * 3600e3);
 
-  put("files/menu", { area: "comedor", type: "image/jpeg", data: menu, createdAt: SERVER_TIME });
+  for (const [id, data] of Object.entries(menus)) put(`files/menu-${id}`, { area: "comedor", type: "image/jpeg", data, createdAt: SERVER_TIME });
   put("files/ruta", { area: "transporte", type: "image/jpeg", data: routePage, createdAt: SERVER_TIME });
   const monday = mondayOf(today);
   const post = { text: "", urgent: false, shift: "", stops: [], pages: [], pdf: null, from: today, to: addDays(today, 7) };
   put("public/portal", {
     settings: { areas: {} }, last: "comedor",
-    comedor: { wall, posts: [{ ...post, id: "menu", kind: "menu", title: "Menú de la semana", from: monday, to: addDays(monday, 6), pages: [{ id: "menu", ...menuSize }], at: now }] },
+    comedor: { wall, posts: AREAS.comedor.menus.map(([id, name], i) => ({ ...post, id: `menu-${id}`, kind: "menu", title: `Menú ${name.toLowerCase()}`, from: monday, to: addDays(monday, 6), pages: [{ id: `menu-${id}`, ...menuSize }], at: now - i })) },
     transporte: { wall: [], posts: [
       { ...post, id: "retraso", kind: "notice", title: "Ruta 3: hoy sale 15 minutos más tarde", text: "Hay obras en Boulevard Universitario. Mañana vuelve a su horario normal.", urgent: true, to: today, at: now },
       ...ROUTES.map(([title, stops], i) => ({ ...post, id: `ruta${i}`, kind: "route", title, shift: "Turno 1", stops: stops.map(([time, name]) => ({ time, name })), to: addDays(today, 300), at: now - i, ...(i === 0 && { pages: [{ id: "ruta", ...routeSize }] }) })),
     ] },
-    uniformes: { wall: [], posts: [{ ...post, id: "entrega", kind: "notice", title: "Entrega de uniformes de invierno", text: "Del lunes al viernes de 12:00 a 15:00 en el almacén de uniformes. Lleva tu gafete.", to: addDays(today, 14), at: now - 5 }] },
+    mro: { wall: [], posts: [{ ...post, id: "entrega", kind: "notice", title: "Horario de entrega de materiales", text: "Del lunes al viernes de 12:00 a 15:00 en la ventanilla de MRO. Lleva tu gafete y el código del material.", to: addDays(today, 14), at: now - 5 }] },
   });
 }

@@ -59,8 +59,8 @@ export async function start(areas = []) {
     passwords[area] = `${area}-${randomText(crypto.getRandomValues(new Uint8Array(6)))}`;
     await owner.setPassword(area, passwords[area]);
   }
-  const vendor = async (area) => {
-    const panel = device();
+  const vendor = async (area, env) => {
+    const panel = device(env);
     await panel.signInAdmin(area, passwords[area]);
     return panel;
   };

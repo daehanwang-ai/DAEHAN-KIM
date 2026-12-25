@@ -11,16 +11,16 @@ for (let round = 1; round <= ROUNDS; round++) {
   test(`vuelta ${round}: ${PEOPLE} personas se registran y califican a la vez`, async () => {
     const site = await start(["comedor"]);
     const expected = [0, 0, 0, 0, 0];
-    const menuB = [0, 0, 0, 0, 0];
+    const mexican = [0, 0, 0, 0, 0];
     let begin = Date.now();
     const phones = await Promise.all(Array.from({ length: PEOPLE }, (_, i) => site.employee(String(5000 + i))));
     const registering = Date.now() - begin;
     begin = Date.now();
     await Promise.all(phones.map((phone, i) => {
       const stars = 1 + ((i * 7 + round) % 5);
-      const menu = ["coreano", "a", "b", "c", ""][(i + round) % 7] ?? "b";
+      const menu = ["coreano", "mexicano", ""][(i + round) % 3];
       expected[stars - 1]++;
-      if (menu === "b") menuB[stars - 1]++;
+      if (menu === "mexicano") mexican[stars - 1]++;
       return phone.sendRating("comedor", { stars, option: "comida", menu, aspect: "sabor", comment: i % 3 ? "" : `Comentario ${i}` });
     }));
     const vendor = await site.vendor("comedor");
@@ -31,7 +31,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       const days = await Promise.all(bucketsOf(period).filter(({ tag }) => !isFutureTag(tag, today)).map(({ tag }) => count(tag)));
       assert.deepEqual(addCounts(days), expected, `${kind}: suma por día`);
       assert.deepEqual(await count(periodTag(period)), expected, `${kind}: total`);
-      assert.deepEqual(await count(`${periodTag(period)}|menu-b`), menuB, `${kind}: menú B`);
+      assert.deepEqual(await count(`${periodTag(period)}|menu-mexicano`), mexican, `${kind}: menú mexicano`);
     }
     const average = expected.reduce((sum, n, i) => sum + n * (i + 1), 0) / PEOPLE;
     assert.deepEqual(summarize(expected), { total: PEOPLE, average });

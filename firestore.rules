@@ -27,7 +27,7 @@ service cloud.firestore {
 
     // ---------------------------------------------------------- Paneles
     function isArea(area) {
-      return area in ['comedor', 'transporte', 'limpieza', 'mantenimiento', 'dormitorio', 'vigilancia', 'uniformes', 'nomina', 'general'];
+      return area in ['comedor', 'transporte', 'limpieza', 'mantenimiento', 'dormitorio', 'vigilancia', 'mro', 'nomina', 'general'];
     }
     function holds(id) {
       return request.auth != null

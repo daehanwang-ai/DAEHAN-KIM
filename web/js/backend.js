@@ -258,35 +258,58 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   const filesOf = (post) => [...(post.pages ?? []).map((page) => page.id), ...(post.pdf?.ids ?? [])];
   const removeFiles = async (ids) => { if (ids.length) await panel.commit(ids.map((id) => panel.remove(`files/${id}`))); };
 
-  /** [pages]: imágenes JPG { bytes, w, h }. [pdf]: { name, bytes } original, que se guarda en partes. */
-  async function publish(area, post, { pages = [], pdf = null } = {}) {
+  /** Sube los archivos y guarda la publicación con [save]. Si no se pudo guardar, borra lo que subió. [pages]: JPG { bytes, w, h }. [pdf]: { name, bytes }. */
+  async function withFiles(area, { pages = [], pdf = null }, id, save) {
+    const at = Math.round(serverNow());
     const uploaded = [];
     const upload = async (type, bytes) => {
-      const id = newId(serverNow(), random(16));
-      await panel.commit([panel.create(`files/${id}`, { area, type, data: bytes, createdAt: SERVER_TIME })]);
-      uploaded.push(id);
-      return id;
+      const file = newId(serverNow(), random(16));
+      await panel.commit([panel.create(`files/${file}`, { area, type, data: bytes, createdAt: SERVER_TIME })]);
+      uploaded.push(file);
+      return file;
     };
     try {
-      const saved = { ...post, id: newId(serverNow(), random(16)), at: Math.round(serverNow()), pages: [], pdf: null };
-      for (const { bytes, w, h } of pages) saved.pages.push({ id: await upload("image/jpeg", bytes), w, h });
+      const stored = { pages: [], pdf: null };
+      for (const { bytes, w, h } of pages) stored.pages.push({ id: await upload("image/jpeg", bytes), w, h });
       if (pdf) {
         const ids = [];
         for (let i = 0; i < pdf.bytes.length; i += FILE_BYTES) ids.push(await upload("application/pdf", pdf.bytes.subarray(i, i + FILE_BYTES)));
-        saved.pdf = { name: pdf.name, ids };
+        stored.pdf = { name: pdf.name, ids };
       }
+      await save(stored, at);
+    } catch (error) {
+      if (error.code === "offline") {
+        // La respuesta pudo perderse después de guardar. Sin poder comprobarlo no se borra nada: esos archivos quizá ya están en uso
+        const portal = await panel.get("public/portal").catch(() => { throw error; });
+        if (portal.data?.[area]?.posts?.some((post) => post.id === id && post.at === at)) return;
+      }
+      await removeFiles(uploaded).catch(() => {});
+      throw error;
+    }
+  }
+
+  function publish(area, post, files = {}) {
+    const id = newId(serverNow(), random(16));
+    return withFiles(area, files, id, async (stored, at) => {
       // De paso se retira lo que venció hace más de un mes
       const oldest = addDays(dayOf(serverNow()), -31);
       let stale = [];
       await changePortal(area, ({ posts = [], wall = [] }) => {
         stale = posts.filter((old) => old.to < oldest);
-        return { posts: [saved, ...posts.filter((old) => old.to >= oldest)].slice(0, 40), wall };
+        return { posts: [{ ...post, ...stored, id, at }, ...posts.filter((old) => old.to >= oldest)].slice(0, 40), wall };
       });
       await removeFiles(stale.flatMap(filesOf)).catch(() => {});
-    } catch (error) {
-      await removeFiles(uploaded).catch(() => {});
-      throw error;
-    }
+    });
+  }
+  /** Corrige [post] con [changes]. Sin [files] conserva los archivos que tiene; con {} los quita. No pisa lo que otra persona guardó mientras tanto. */
+  async function changePost(area, post, changes, files) {
+    await withFiles(area, files ?? {}, post.id, (stored, at) => changePortal(area, ({ posts = [], wall = [] }) => {
+      const current = posts.find((other) => other.id === post.id);
+      if (!current) throw new Problem("missing", "Esta publicación ya fue retirada.");
+      if (current.at !== post.at) throw new Problem("changed", "Esta publicación cambió mientras la editabas. Cancela y vuelve a abrirla para ver la versión nueva.");
+      return { posts: posts.map((other) => (other === current ? { ...current, ...changes, ...(files && stored), at } : other)), wall };
+    }));
+    if (files) await removeFiles(filesOf(post)).catch(() => {});
   }
   async function removePost(area, post) {
     await changePortal(area, ({ posts = [], wall = [] }) => ({ posts: posts.filter((other) => other.id !== post.id), wall }));
@@ -338,7 +361,7 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     me, savedCode, saveCode, isRegistered, signIn, register, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto,
     admin, signInAdmin, signOutAdmin, isAdminValid,
     countTags, forgetCounts, listRatings, listVoc, listCheers, replyVoc, removeSent,
-    publish, removePost, showCheer, listNotices, sendNotice, markRead, removeNotice,
+    publish, changePost, removePost, showCheer, listNotices, sendNotice, markRead, removeNotice,
     listAccess, setPassword, removePassword, changeOwnerPassword, readRegistration, saveRegistration, countRegistered, resetNumber, saveAreas,
   };
 }
