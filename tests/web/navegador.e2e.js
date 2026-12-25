@@ -91,6 +91,27 @@ async function checkColumns(page, name) {
   }
   await page.setViewportSize(size);
 }
+/** Al recorrer el formulario con Tab, la barra fija de Guardar no tapa el campo en el que se escribe. */
+async function checkSaveBar(page, form) {
+  await page.setViewportSize({ width: 390, height: 640 });
+  await form.getByLabel("Nombre de la ruta").focus();
+  const covered = [];
+  let visited = 0;
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Tab");
+    const field = await form.evaluate((element) => {
+      const current = document.activeElement;
+      const bar = element.querySelector(".save-bar");
+      if (!element.contains(current) || bar.contains(current)) return null;
+      return { name: current.getAttribute("aria-label") || current.labels?.[0]?.textContent || current.innerHTML.slice(0, 80), hidden: Math.round(current.getBoundingClientRect().bottom - bar.getBoundingClientRect().top) };
+    });
+    if (!field) break;
+    visited++;
+    if (field.hidden > 0) covered.push(`${field.name}: ${field.hidden}px`);
+  }
+  assert.ok(visited > 8, `solo recorrió ${visited} campos`);
+  assert.deepEqual(covered, [], "campos tapados por la barra");
+}
 async function checkAccessibility(page, name) {
   await page.evaluate(axe);
   const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21aa"] }));
@@ -588,6 +609,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       for (const width of [320, 360, 390, 768, 1280]) { await bus.setViewportSize({ width, height: 800 }); await checkLayout(bus, `editar ruta a ${width}px`); }
       await checkAccessibility(bus, "editar ruta");
       if (process.env.CAPTURAS && round === 1) await capture(bus, "editar ruta");
+      await checkSaveBar(bus, bus.getByRole("form", { name: "Editar Ruta 1 Centro, Turno 1" }));
     });
 
     // Al tomar una captura, Playwright agrega un estilo propio y Safari avisa que la página lo bloqueó

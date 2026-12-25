@@ -314,6 +314,8 @@ thead th { font-size: .875rem; color: var(--ink-2); }
 .publications .card { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .publications .editing { grid-template-columns: minmax(0, 1fr); border: 2px solid var(--blue); }
 .editing form { scroll-margin-top: 16px; outline: 0; }
+/* Con Tab, el campo queda arriba de la barra fija de Guardar, también cuando la barra muestra un aviso */
+.editing form > :not(.save-bar) :is(input, textarea, button) { scroll-margin-bottom: 160px; }
 .save-bar { position: sticky; bottom: 0; z-index: 1; display: grid; gap: 10px; margin: 0 -16px -16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--white); border-top: 1px solid var(--line); border-radius: 0 0 18px 18px; }
 .publications .card > div:first-child { display: grid; gap: 4px; }
 .settings-list .card { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
