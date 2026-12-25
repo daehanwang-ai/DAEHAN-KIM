@@ -553,6 +553,11 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(employee, "Cambiar mi voto");
       await press(employee, "Arroz con leche");
       await see(employee.locator(".tally > div", { hasText: "Arroz con leche" }).getByText("1 (100 %)"));
+      await reload(employee);
+      await see(employee.getByText("Ya votaste"));
+      assert.equal(await employee.locator(".tally").count(), 0, "en otra visita no vuelve a contar si no lo piden");
+      await press(employee, "Ver resultado");
+      await see(employee.locator(".tally > div", { hasText: "Arroz con leche" }).getByText("1 (100 %)"));
       await go(employee, "#/");
       assert.equal(await employee.getByRole("link", { name: /¿Qué postre quieres/ }).count(), 0, "contestada, ya no ocupa el inicio");
       await employee.getByRole("link", { name: /Simulacro a las 11:00/ }).click();

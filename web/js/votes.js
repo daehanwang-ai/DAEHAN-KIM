@@ -47,8 +47,11 @@ export function Poll({ area, post }) {
   const options = pollOptions(post);
   const { choice, vote, busy, extra } = useVote(area.id, ballotOf(post));
   const [isChanging, setChanging] = useState(false);
-  const choose = async (id) => { await vote(id); setChanging(false); };
-  if (choice && !isChanging) return html`<${Results} key=${choice} area=${area} ballot=${ballotOf(post)} options=${options} mine=${choice} /><button type="button" class="link" onClick=${() => setChanging(true)}>Cambiar mi voto</button>`;
+  const [showsCount, setShowsCount] = useState(false); // sale al votar; en otra visita, solo si lo pide: contar gasta una lectura por opción
+  const choose = async (id) => { await vote(id); setShowsCount(true); setChanging(false); };
+  if (choice && !isChanging) return html`${showsCount ? html`<${Results} key=${choice} area=${area} ballot=${ballotOf(post)} options=${options} mine=${choice} />`
+    : html`<p class="meta"><span class="badge done">Ya votaste</span><span class="text">${options.find(([id]) => id === choice)?.[1]}</span></p>`}
+    <div class="buttons">${!showsCount && html`<button type="button" class="link" onClick=${() => setShowsCount(true)}>Ver resultado</button>`}<button type="button" class="link" onClick=${() => setChanging(true)}>Cambiar mi voto</button></div>`;
   return html`<div class="options" role="group" aria-label=${post.title}>${options.map(([id, label]) => html`<button type="button" key=${id} class="option" disabled=${busy} aria-pressed=${id === choice ? "true" : "false"} onClick=${() => choose(id)}>${label}</button>`)}</div>
     <p class="hint">Un voto por persona. Al votar ves el resultado.</p>${extra}`;
 }
