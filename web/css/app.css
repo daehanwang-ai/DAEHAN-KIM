@@ -252,15 +252,17 @@ dialog .stack > .button, .dialog-body > .button { justify-self: stretch; }
 .readout { min-height: 1.5em; font-size: .9375rem; color: var(--ink-2); }
 .columns { position: relative; display: flex; gap: 6px; padding-left: 20px; }
 .columns.dense { gap: 2px; }
-.grid { position: absolute; inset: 0 0 auto 0; height: 200px; margin-top: 18px; }
-.grid span { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #E8ECF4; font-size: .75rem; line-height: 0; color: var(--ink-2); padding-left: 0; }
-.column { position: relative; flex: 1; min-width: 0; display: grid; gap: 4px; text-align: center; border-radius: 8px; }
+.grid { position: absolute; inset: 0 0 auto 20px; height: 200px; margin-top: 18px; }
+.grid span { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid #E8ECF4; font-size: .75rem; line-height: 0; color: var(--ink-2); text-indent: -20px; }
+/* minmax(0, 1fr): sin esto, un número de dos cifras ensanchaba su columna y la barra tapaba a la siguiente */
+.column { position: relative; flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; text-align: center; border-radius: 8px; }
 .column .plot { display: flex; align-items: flex-end; justify-content: center; height: 200px; margin-top: 18px; }
 .column .bar { position: relative; width: min(100%, 26px); border-radius: 4px 4px 0 0; background: var(--bar); }
 .columns.dense .bar { border-radius: 2px 2px 0 0; }
 .column.chosen .bar { background: #0F4A96; }
 .column b { position: absolute; inset: auto -12px 100%; font-size: .8125rem; font-weight: 600; }
-.column small { min-height: 1.4em; font-size: .75rem; white-space: nowrap; overflow: visible; }
+.column small { display: flex; justify-content: center; min-height: 1.4em; font-size: .75rem; white-space: nowrap; }
+@media (max-width: 380px) { .months .column:nth-child(odd) small { visibility: hidden; } .months b { display: none; } } /* doce nombres no caben: Ene, Mar, May... */
 .table-view summary { cursor: pointer; min-height: 32px; color: var(--blue); font-size: .9375rem; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 8px; text-align: right; border-bottom: 1px solid var(--line); font-weight: 400; }

@@ -66,6 +66,23 @@ async function checkLayout(page, name) {
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(wide <= 0, `${name}: se sale ${wide}px de la pantalla`);
 }
+/** Las barras de una gráfica no se tocan ni sus textos se enciman, tampoco con 31 días en un teléfono angosto. */
+async function checkColumns(page, name) {
+  const size = page.viewportSize();
+  for (const width of [320, 360, 390, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const gaps = await page.locator(".columns").evaluate((chart) => {
+      const boxOf = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
+      const between = (boxes) => boxes.slice(1).map((box, i) => Number((box.left - boxes[i].right).toFixed(1)));
+      const texts = (selector) => [...chart.querySelectorAll(selector)].filter((node) => node.textContent && getComputedStyle(node).visibility === "visible" && node.getClientRects().length).map(boxOf);
+      return { bars: between([...chart.querySelectorAll(".bar")].map((bar) => bar.getBoundingClientRect())), names: between(texts("small")), values: between(texts(".bar b")) };
+    });
+    assert.ok(gaps.bars.length >= 6 && gaps.bars.every((gap) => gap >= 1), `${name} a ${width}px, espacio entre barras: ${gaps.bars}`);
+    assert.ok(gaps.names.every((gap) => gap >= 1), `${name} a ${width}px, espacio entre nombres: ${gaps.names}`);
+    assert.ok(gaps.values.every((gap) => gap >= 1), `${name} a ${width}px, espacio entre valores: ${gaps.values}`);
+  }
+  await page.setViewportSize(size);
+}
 async function checkAccessibility(page, name) {
   await page.evaluate(axe);
   const { violations } = await page.evaluate(() => globalThis.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21aa"] }));
@@ -160,7 +177,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       bus = await open("/");
       await enterPanel(bus, "transporte", passwords.transporte);
       await see(bus.locator(".panel-title h1", { hasText: "Transporte" }));
-      const stranger = await open("/");
+      const stranger = await open("/#/admin"); // con la entrada ya abierta, el enlace del mensaje también lleva a su área
+      await see(stranger.getByRole("heading", { name: "Panel de administración" }));
       await enterPanel(stranger, "limpieza", "cualquiera-1");
       await see(dialog(stranger).getByText(/todavía no tiene contraseña/));
       await stranger.context().close();
@@ -336,6 +354,7 @@ for (let round = 1; round <= ROUNDS; round++) {
         await vendor.getByRole("button", { name: "Actualizar" }).click();
         await see(stat("Promedio").getByText("3.7")); // (2 + 5 + 4) / 3
         assert.equal((await stat("Calificaciones").textContent()).trim(), "3");
+        await checkColumns(vendor, `tablero, ${kind}`);
       }
       await press(vendor, "Semana");
       await see(vendor.locator(".bars", { hasText: "Comida" }).getByText("3.7 (3)"));

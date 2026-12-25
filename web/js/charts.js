@@ -12,7 +12,7 @@ export function AverageChart({ rows, title }) {
   const isDense = rows.length > 12;
   const point = chosen === null ? null : points[chosen];
   return html`<figure class="chart"><figcaption><h3>${title}</h3><p class="readout" aria-live="polite">${point ? `${point.title}: ${point.average === null ? "sin calificaciones" : `${oneDecimal(point.average)} de 5, ${people(point.total)}`}` : "Toca una columna para ver su detalle."}</p></figcaption>
-    <div class=${`columns ${isDense ? "dense" : ""}`}>
+    <div class=${`columns ${isDense ? "dense" : rows.length === 12 ? "months" : ""}`}>
       <div class="grid" aria-hidden="true">${[5, 4, 3, 2, 1].map((n) => html`<span key=${n} style=${{ bottom: `${n * 20}%` }}>${n}</span>`)}</div>
       ${points.map((row, i) => html`<button type="button" key=${row.title} class=${`column ${i === chosen ? "chosen" : ""}`} aria-label=${`${row.title}: ${row.average === null ? "sin calificaciones" : `${oneDecimal(row.average)} de 5, ${people(row.total)}`}`}
         onClick=${() => setChosen(i)} onPointerEnter=${() => setChosen(i)} onFocus=${() => setChosen(i)}>

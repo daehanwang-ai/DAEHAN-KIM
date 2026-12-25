@@ -26,7 +26,7 @@ export function Admin({ path }) {
   }, [session?.uid]);
   const leave = (message = null) => { api.signOutAdmin(); setNotice(message); redraw((n) => n + 1); if (!message) go("#/"); };
 
-  if (!session) return html`<${Gate} first=${id} notice=${notice} onEnter=${(entered) => { setNotice(null); go(`#/admin/${entered}`); redraw((n) => n + 1); }} />`;
+  if (!session) return html`<${Gate} key=${id} first=${id} notice=${notice} onEnter=${(entered) => { setNotice(null); go(`#/admin/${entered}`); redraw((n) => n + 1); }} />`;
   const isOwner = session.id === OWNER;
   const place = id === OWNER || (AREAS[id] && (isOwner || id === session.id)) ? id : session.id;
   if (place !== id) { queueMicrotask(() => location.replace(`#/admin/${place}`)); return null; }
