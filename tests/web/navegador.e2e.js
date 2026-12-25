@@ -186,6 +186,26 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.deepEqual(await owner.locator(".tabs a").allInnerTexts(), ["Resumen", "VOC", "Opiniones", "En vivo", "Publicar"]);
     });
 
+    await t.test("el propietario entra desde el QR sin número de empleado y ve todo; para enviar sí se pide", async () => {
+      const boss = await open("/#/");
+      await boss.getByRole("link", { name: "Entrar como administrador" }).click();
+      await boss.locator(".owner-door").click();
+      await dialog(boss).getByLabel("Contraseña", { exact: true }).fill(OWNER_PASSWORD);
+      await press(dialog(boss), "Entrar");
+      await see(boss.locator(".panel-title h1", { hasText: "Propietario" }));
+      await boss.goto(`${SITE}/?otra-visita#/`); // vuelve a escanear el QR otro día
+      await see(boss.locator(".panel-title h1", { hasText: "Propietario" }));
+      await boss.getByRole("link", { name: "Ver como empleado" }).click();
+      await see(boss.locator(".tile"));
+      await go(boss, "#/a/comedor");
+      await boss.locator(".rate-box .stars button:nth-child(5)").click();
+      await see(dialog(boss).getByLabel("Número de empleado"));
+      await press(dialog(boss), "Cerrar");
+      await go(boss, "#/admin");
+      await see(boss.locator(".panel-title h1", { hasText: "Propietario" }));
+      await boss.context().close();
+    });
+
     await t.test("cuentas: el propietario pega la lista de Excel, agrega a una persona y ve las contraseñas vigentes", async () => {
       await go(owner, "#/admin/owner/empleados");
       await see(owner.getByText("Todavía no hay cuentas"));

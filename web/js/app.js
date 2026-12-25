@@ -38,10 +38,11 @@ function App() {
   const { areas, error } = useStore();
   if (!areas) return html`<div class="center">${error ? html`<${LoadProblem} error=${error} onRetry=${loadPortal} />` : html`<${Loading}>Abriendo SEMEX<//>`}</div>`;
   if (path[0] === "admin") return html`<${AdminLoader} path=${path.slice(1)} /><${Toasts} />`;
-  if (!api.me()) return html`<${Header} /><main><${Login} /></main><${Toasts} />`;
+  const isMine = path[0] === "mis"; // lo enviado es de una cuenta de empleado
+  if (!api.me() && (isMine || !api.admin())) return html`<${Header} /><main><${Login} /></main><${Toasts} />`;
   const id = path[0] === "a" && AREAS[path[1]] && areas[path[1]].on ? path[1] : null;
   return html`<${Header} /><main>
-    ${path[0] === "mis" ? html`<${MinePage} />` : id ? html`<${AreaPage} key=${id} id=${id} place=${params.get("l") ?? ""} />` : html`<${Home} />`}
+    ${isMine ? html`<${MinePage} />` : id ? html`<${AreaPage} key=${id} id=${id} place=${params.get("l") ?? ""} />` : html`<${Home} />`}
   </main><${Toasts} />`;
 }
 
@@ -86,6 +87,8 @@ function Tile({ area, today }) {
 }
 
 export async function startApp(root) {
+  // Quien administra no tiene número de empleado: el QR lo lleva directo a su panel
+  if (!api.me() && api.admin() && ["", "#", "#/"].includes(location.hash)) location.replace(`#/admin/${api.admin().id}`);
   render(html`<${App} />`, root);
   await loadPortal();
   loadMine();

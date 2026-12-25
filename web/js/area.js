@@ -6,6 +6,7 @@ import {
   AREAS, CHEERS, findRoutes, folio, isLive, likelyOption, LIMITS, rangeTitle, ratingProblem, routeName, routeTimes, STAR_WORDS, vocProblem,
 } from "./logic.js";
 import { Arrival, Dishes, LiveBoard, Materials, readStop, routeState, StateBadge, useNow, writeStop } from "./live.js";
+import { LoginSheet } from "./identity.js";
 import { areaOf, leave, loadMine, sentToday, useStore, watchVoc } from "./store.js";
 import { Choices, Dialog, Empty, Field, Icon, ProblemText, saveFile, Stars, StarRow, useAction, useBlobUrl, Viewer } from "./ui.js";
 
@@ -41,11 +42,13 @@ export function AreaPage({ id, place = "" }) {
     <${Posts} area=${area} posts=${live} />
     ${area.wall.length > 0 && html`<section class="wall"><h2>Mensajes para el equipo</h2><ul>${area.wall.map((cheer) => html`<li key=${cheer.id}>${cheer.text}</li>`)}</ul></section>`}
 
-    ${sheet?.kind === "rate" && html`<${RateSheet} area=${area} stars=${sheet.stars} onVoc=${() => setSheet({ kind: "voc" })} onClose=${close} />`}
-    ${sheet?.kind === "voc" && html`<${VocSheet} area=${area} place=${place} first=${sheet} onClose=${close} />`}
-    ${sheet?.kind === "cheer" && html`<${CheerSheet} area=${area} onClose=${close} />`}
+    ${sheet && !api.me() ? html`<${LoginSheet} onClose=${close} />` : html`<${Sheet} area=${area} place=${place} sheet=${sheet} setSheet=${setSheet} onClose=${close} />`}
   </div>`;
 }
+const Sheet = ({ area, place, sheet, setSheet, onClose: close }) => html`
+    ${sheet?.kind === "rate" && html`<${RateSheet} area=${area} stars=${sheet.stars} onVoc=${() => setSheet({ kind: "voc" })} onClose=${close} />`}
+    ${sheet?.kind === "voc" && html`<${VocSheet} area=${area} place=${place} first=${sheet} onClose=${close} />`}
+    ${sheet?.kind === "cheer" && html`<${CheerSheet} area=${area} onClose=${close} />`}`;
 
 // ---------------------------------------------------------------- Lo que publica el proveedor
 const PostList = ({ title, posts }) => (posts.length ? html`<section class="posts"><h2>${title}</h2>${posts.map((post) => html`<${Post} key=${post.id} post=${post} />`)}</section>` : null);
