@@ -87,6 +87,11 @@ export function Shell({ title, tabs, tab, base, back, onLeave, children }) {
 }
 
 const WATCH = 60e3;
+/** Una sola notificación con todo lo que llegó desde la última vez. */
+export function announce(lines) {
+  const news = lines.filter(Boolean);
+  if (news.length) toast(news.map((line) => translate(line)).join(". "));
+}
 /** Avisa sin que haya que recargar: llegó un VOC, la persona reabrió uno o Servicios Generales mandó un aviso. */
 function useNews(area, { onVoc, onNotice }) {
   const known = useRef(null);
@@ -95,9 +100,11 @@ function useNews(area, { onVoc, onNotice }) {
     if (!now || isGone()) return;
     const old = known.current ?? now;
     known.current = now;
-    if (now.fresh > old.fresh) toast(`Llegó un VOC nuevo de ${translate(area.name)}`);
-    if (now.reopened > old.reopened) toast(`Reabrieron un VOC de ${translate(area.name)}`);
-    if (now.notice > old.notice) toast("Nuevo aviso de Servicios Generales");
+    announce([
+      now.fresh > old.fresh && `Llegó un VOC nuevo de ${translate(area.name)}`,
+      now.reopened > old.reopened && `Reabrieron un VOC de ${translate(area.name)}`,
+      now.notice > old.notice && "Nuevo aviso de Servicios Generales",
+    ]);
     if (now.fresh !== old.fresh || now.reopened !== old.reopened) onVoc();
     if (now.notice !== old.notice) onNotice();
   }, WATCH);

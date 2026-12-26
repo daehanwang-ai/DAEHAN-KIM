@@ -99,6 +99,7 @@ main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 button.day:not(:disabled):hover { background: var(--blue-soft); }
 .mark { overflow: hidden; padding: 1px 0; border-radius: var(--round-s); font-size: var(--text-xxs); line-height: 1.5; white-space: nowrap; background: var(--fill); color: var(--ink); }
 .mark.extra { background: var(--blue); color: var(--white); }
+.mark.void { background: var(--fill); color: var(--ink-2); text-decoration: line-through; }
 .mark:is(.off, .holiday) { background: var(--danger-paper); color: var(--danger-ink); }
 .mark.event { background: var(--ok-paper); color: var(--ok); }
 .mark.closed { background: var(--ink-2); color: var(--white); }

@@ -1,7 +1,7 @@
 // Panel principal (1차 관리자): comparativo, contraseñas de cada área, código QR y ajustes. Lo demás está en su archivo:
 // anuncios.js (avisos), horas.js (tiempo extra), empleados.js y reglas.js (reglamento).
 import { html, useEffect, useRef, useState } from "./html.js";
-import { countStars, PeriodBar, Shell } from "./admin.js";
+import { announce, countStars, PeriodBar, Shell } from "./admin.js";
 import { Announcements } from "./anuncios.js";
 import { api } from "./api.js";
 import { hours } from "./charts.js";
@@ -32,7 +32,7 @@ function useWaiting() {
     const areas = activeAreas();
     const [questions, ...counts] = await Promise.all([api.countQuestions(), ...areas.map(({ id }) => api.countNewVoc(id))]).catch(() => []);
     if (!counts.length || isGone()) return;
-    areas.forEach(({ id, name }, i) => { if (known.current && counts[i] > (known.current[id] ?? 0)) toast(`Llegó un VOC nuevo de ${translate(name)}`); });
+    if (known.current) announce(areas.map(({ id, name }, i) => counts[i] > (known.current[id] ?? 0) && `Llegó un VOC nuevo de ${translate(name)}`));
     known.current = Object.fromEntries(areas.map(({ id }, i) => [id, counts[i]]));
     setWaiting({ voc: counts.reduce((sum, count) => sum + count, 0), questions });
   }, 3 * 60e3);
