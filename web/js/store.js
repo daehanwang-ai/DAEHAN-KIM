@@ -53,7 +53,7 @@ export async function loadPortal() {
 }
 const openedAt = Date.now();
 const isWriting = () => document.querySelector("dialog[open]") || [...document.querySelectorAll("input, textarea")].some(({ type, value }) => !["checkbox", "radio"].includes(type) && value);
-const isOnline = () => fetch(location.pathname, { cache: "no-cache" }).then(({ ok }) => ok, () => false);
+const isOnline = () => fetch(location.pathname, { cache: "no-store" }).then(({ ok }) => ok, () => false); // con "no-cache", Firefox sin red contesta con lo guardado
 /** Al volver a la página después de un rato, trae lo nuevo. Si lleva más de una hora abierta la recarga entera: así también llega la versión nueva del sitio. */
 export function refreshOnReturn() {
   document.addEventListener("visibilitychange", async () => {
