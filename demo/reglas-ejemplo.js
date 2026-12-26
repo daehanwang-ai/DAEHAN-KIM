@@ -1,5 +1,5 @@
 // Reglas inventadas para probar el asistente. No son de ninguna empresa: las verdaderas las carga Recursos Humanos en su panel.
-const article = (n, title, titleKo, text, textKo, ask) => ({ id: `ejemplo-${n}`, title, titleKo, text, textKo, source: `Reglamento de ejemplo, artículo ${n}`, ...(ask && { ask }) });
+const article = (n, title, titleKo, text, textKo, ask) => ({ id: `ejemplo-${n}`, title, titleKo, text, textKo, source: "Reglamento de ejemplo", ...(ask && { ask }) });
 
 export const DEMO_RULES = [
   article(4, "Días de vacaciones", "연차 일수", "Al cumplir un año de trabajo tienes 12 días de vacaciones con goce de sueldo. Aumentan 2 días por cada año siguiente, hasta llegar a 20.", "입사 1년이 되면 유급 연차 12일이 생깁니다. 이후 매년 2일씩 늘어나 최대 20일이 됩니다.", ["¿Cuántos días de vacaciones tengo?", "연차는 며칠인가요?"]),

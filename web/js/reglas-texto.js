@@ -50,9 +50,12 @@ export async function readPdfText(bytes) {
 }
 
 // ---------------------------------------------------------------- Artículos
-const ARTICLE = /^\s*(?:(art[ií]culo|art\.)\s*(\d+)(?:\s*(?:bis|º|°|o\.))?|제\s*\d+\s*조(?:의\s*\d+)?\s*(?:[(（][^)）]*[)）])?)/i;
+const ORDINAL = "(?:(?:primer|segund|tercer|cuart|quint|sext|s[eé]ptim|octav|noven|d[eé]cim|und[eé]cim|duod[eé]cim|vig[eé]sim|trig[eé]sim|cuadrag[eé]sim|quincuag[eé]sim|[uú]nic)[oa]?\\s*)+";
+const ARTICLE = new RegExp(`^\\s*(?:(?:art[ií]culo|art\\.|cl[aá]usula)\\s*(?:\\d+(?:\\s*(?:bis|º|°|o\\.))?|${ORDINAL}(?=[\\s.\\-–:]|$))|제\\s*\\d+\\s*조(?:의\\s*\\d+)?\\s*(?:[(（][^)）]*[)）])?)`, "i");
+/** "1. Horario de trabajo": apartado numerado con un nombre corto. "1.1 ..." y "1. Se permite el uso de..." son incisos. */
+const SECTION = /^\s*\d{1,2}[.)]\s+(?=\S)(?!\d)[^.;:]{3,70}$/;
 const CHAPTER = /^\s*(cap[ií]tulo|t[ií]tulo|secci[oó]n|제\s*\d+\s*[장절편])/i;
-const ITEM = /^\s*([a-zñ]\)|\d+[.)]|[IVX]+[.)]|[-•·*]|[①-⑳]|[가-하]\.)\s*/;
+const ITEM = /^\s*([a-zñ]\)|\d+(?:\.\d+)*[.)]?\s|[IVX]+[.)]|[-•·*]|[①-⑳]|[가-하]\.)\s*/;
 const clean = (line) => line.replace(/\s+/g, " ").trim();
 /** Un renglón cortado a la mitad se une con el siguiente; un inciso empieza en su propio renglón. */
 function joinLines(lines) {
@@ -67,7 +70,8 @@ const idOf = (source, n) => `${[...source].reduce((sum, letter) => (sum * 31 + l
 
 /** [{ id, title, text, source }]. Con artículos se parte por artículo; sin ellos, por apartados separados con un renglón vacío. */
 export function splitRules(raw, source) {
-  const lines = raw.replace(/\r/g, "").split("\n");
+  // Al pegar, a veces todo queda en un renglón: un artículo nuevo empieza después de un punto. "Conforme al artículo 5" y "제5조에 따라" son menciones
+  const lines = raw.replace(/\r/g, "").replace(/(?<=[.;。]\s+)(?=(?:art[ií]culo|art\.|cl[aá]usula)\s+[^\s.]+[\s.º°-]*[.\-–:])/gi, "\n").replace(/(?<=[.;。다]\s+)(?=제\s*\d+\s*조(?:의\s*\d+)?\s*[(（])/g, "\n").split("\n");
   const parts = [];
   if (lines.some((line) => ARTICLE.test(line))) {
     let current = null;
@@ -79,10 +83,16 @@ export function splitRules(raw, source) {
         const rest = line.slice(head.length).replace(/^[\s.\-–:]+/, "");
         // "Artículo 1. Objeto. Este reglamento..." o "Art. 3 Horarios": una frase corta es el nombre del artículo
         const [, name, body = ""] = /^([^.:]{2,70}?)(?:[.:]\s+(.*))?$/.exec(rest) ?? [];
-        const isName = name && (body || (!/[,;]/.test(name) && name.split(" ").length <= 8 && !/^(el|la|los|las|se|es|todo|toda|todos|queda|son)\b/i.test(name)));
-        if (isName) current.title = `${current.title}${/\d$/.test(current.title) && /^\s*[.\-–]/.test(line.slice(head.length)) ? ". " : " "}${clean(name)}`;
+        const isName = name && !/[)）]\s*$/.test(head) && !/다$/.test(name) && (body || (!/[,;]/.test(name) && name.split(" ").length <= 8 && !/^(el|la|los|las|se|es|todo|toda|todos|queda|son)\b/i.test(name)));
+        if (isName) current.title = `${current.title}${/^\s*[.\-–]/.test(line.slice(head.length)) ? ". " : " "}${clean(name)}`;
         current.lines.push(isName ? body : rest);
       } else if (CHAPTER.test(line)) current = null; else current?.lines.push(line);
+    }
+  } else if (lines.filter((line) => SECTION.test(line)).length > 1) {
+    let current = null;
+    for (const line of lines) {
+      if (SECTION.test(line)) parts.push(current = { title: clean(line), lines: [] });
+      else current?.lines.push(line);
     }
   } else {
     for (const block of raw.replace(/\r/g, "").split(/\n\s*\n/)) {

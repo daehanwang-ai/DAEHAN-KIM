@@ -104,7 +104,7 @@ function NoticeForm({ kind, post, onDone }) {
     ${kind === "event" && html`<div class="pair"><${Field} label="Hora (opcional)" type="time" value=${data.time} onInput=${(time) => edit({ time })} /><${Field} label="Lugar (opcional)" value=${data.place} max=${LIMITS.place} onInput=${(place) => edit({ place })} /></div>`}
     ${kind === "off" && html`<label class="check"><input type="checkbox" checked=${data.nobus} onChange=${() => edit({ nobus: !data.nobus })} />Ese día tampoco hay camiones</label>`}
     <${BothLanguages} value=${data} onChange=${edit} isOptional=${kind === "off"} />
-    ${!data.day && html`<${Field} label="Se muestra hasta" type="date" min=${today} value=${data.to || addDays(today, 14)} onInput=${(to) => edit({ to })} />`}
+    ${!needsDay && !data.day && html`<${Field} label="Se muestra hasta" type="date" min=${today} value=${data.to || addDays(today, 14)} onInput=${(to) => edit({ to })} />`}
     <div class="field"><span class="label">Imagen o PDF (opcional)</span>
       ${file ? html`<div class="photo-preview"><img src=${file.url} alt="Primera página de lo que vas a publicar" /><button type="button" class="link" onClick=${() => setFile(null)}>Quitar archivo</button></div>`
         : keepsFile ? html`<${SavedFile} post=${post} onRemove=${() => setKeepsFile(false)} />`

@@ -1190,7 +1190,7 @@ Día anterior => 전날
 Día siguiente => 다음 날
 Ese día no pasa => 이날은 운행하지 않습니다
 Lista de {} => {} 명단
-Cerrar lista => 명단 확정
+Cerrar lista => 명단 닫기
 Descargar los que no subieron este mes => 이달 미탑승자 내려받기
 Lista guardada => 명단을 저장했습니다
 Nadie inscrito para ese día => 이날 신청자가 없습니다
@@ -1275,4 +1275,8 @@ Editar el {} => {} 수정
 Cancelar el {} => {} 취소
 Reactivar el {} => {} 다시 열기
 Ver rutas => 노선 보기
+Contraseña de cada proveedor => 업체별 비밀번호
+Hora => 시각
+Personas que se necesitan => 필요 인원
+Guardar quién subió => 탑승 명단 저장
 `;

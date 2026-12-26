@@ -3,7 +3,7 @@ import { agendaOf, extraState, holidayOf, monthWeeks, onDay, undated, weekDays }
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { JoinExtra } from "./extra.js";
-import { said, translate } from "./idioma.js";
+import { language, said, translate } from "./idioma.js";
 import { addDays, dayTitle, mondayOf, momentTitle, movePeriod, periodTitle, rangeTitle, routeName, weekdayOf } from "./logic.js";
 import { useNow } from "./live.js";
 import { areaOf, countExtra, useStore } from "./store.js";
@@ -39,6 +39,8 @@ function Day({ day, items, today, isChosen, onChoose }) {
 }
 const Names = () => NAMES.map((name) => html`<span key=${name} class=${`week-names ${name === "Dom" ? "red" : ""}`} aria-hidden="true">${name}</span>`);
 
+/** "3", o "1 feb" y "2.1" si es de otro mes. */
+const dateOf = (day, today) => { const date = Number(day.slice(8)); return day.slice(0, 7) === today.slice(0, 7) ? date : language() === "ko" ? `${Number(day.slice(5, 7))}.${date}` : dayTitle(day, today).split(" ").slice(1, 3).join(" "); };
 /** Un renglón: fecha, qué es y, si es tiempo extra, el botón para inscribirse. */
 function Item({ item, today }) {
   const { type, day, until, area, post, extra } = item;
@@ -55,7 +57,7 @@ function Item({ item, today }) {
     ${extra && html`<small>${[people !== null && people !== undefined && `${people} ${people === 1 ? "inscrito" : "inscritos"}`, extra.need > 0 && `se necesitan ${extra.need}`].filter(Boolean).join(", ")}</small>`}
     ${only && html`<small>${only}</small>`}${isOpen && html`<small>Inscríbete antes del ${momentTitle(extra.closes, today).toLowerCase()}</small>`}`;
   const href = type === "extra" ? "#/extra" : post && (area ? `#/a/${area}` : `#/aviso/${post.id}`);
-  const date = !day ? html`<span class="when"><${Icon} name="notice" /></span>` : html`<span class=${`when ${isRed ? "red" : ""}`}><b>${until > day ? `${Number(day.slice(8))}-${Number(until.slice(8))}` : Number(day.slice(8))}</b><small>${NAMES[(weekdayOf(day) + 6) % 7]}</small><span class="hidden">${rangeTitle(day, until)}</span></span>`;
+  const date = !day ? html`<span class="when"><${Icon} name="notice" /></span>` : html`<span class=${`when ${isRed ? "red" : ""}`}><b aria-hidden="true">${until > day ? `${Number(day.slice(8))}-${Number(until.slice(8))}` : dateOf(day, today)}</b><small aria-hidden="true">${NAMES[(weekdayOf(day) + 6) % 7]}</small><span class="hidden">${rangeTitle(day, until)}</span></span>`;
   return html`<li class=${day && until < today ? "past" : ""}>${date}
     ${href ? html`<a class="what" href=${href}>${text}</a>` : html`<div class="what">${text}</div>`}${extra && html`<${JoinExtra} extra=${extra} />`}</li>`;
 }

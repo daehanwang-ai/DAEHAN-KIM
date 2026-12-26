@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import zlib from "node:zlib";
-import { createGuide } from "../../web/js/guia.js";
+import { DEMO_RULES } from "../../demo/reglas-ejemplo.js";
+import { createGuide, topicsOf } from "../../web/js/guia.js";
 import { readDocx, splitRules } from "../../web/js/reglas-texto.js";
 
 const RULES = [
@@ -57,6 +58,27 @@ test("documento: se parte por artículos, en español o en coreano, y une los re
   const plain = splitRules("Vacaciones\nDoce días el primer año.\n\nUniforme\nEs obligatorio en planta.", "Guía");
   assert.deepEqual(plain.map(({ title, text }) => [title, text]), [["Vacaciones", "Doce días el primer año."], ["Uniforme", "Es obligatorio en planta."]], "sin artículos: por apartados");
   assert.deepEqual(splitRules("  \n ", "x"), []);
+});
+
+test("preguntas como se escriben de verdad, sobre reglas en los dos idiomas", () => {
+  const both = createGuide(DEMO_RULES);
+  const got = (question) => { const reply = both.answer(question); return reply.kind === "answer" ? Number(reply.entry.id.split("-")[1]) : reply.kind; };
+  for (const [question, id] of [["cuantas vacaciones me tocan", 4], ["cuándo puedo pedir vacaciones", 5], ["me pagan prima vacacional?", 6], ["a que hora entra el turno 2", 9], ["que pasa si falto", 10], ["me dieron incapacidad en el seguro que hago", 11], ["cuanto pagan el tiempo extra", 14], ["pagan mas el domingo?", 15], ["cuando pagan aguinaldo", 17],
+    ["que dia depositan la nomina", 18], ["me voy a casar, me dan dias?", 22], ["se murio mi papá cuantos dias me dan", 22], ["se rompieron mis zapatos", 27], ["cuanto cuesta reponer el gafete", 33], ["como renuncio", 36], ["puedo traer a mi perro", "none"], ["quien es el presidente", "none"],
+    ["연차 며칠이야?", 4], ["연차 어떻게 신청해?", 5], ["휴가비 나와?", 6], ["2조 출근 시간 몇시야", 9], ["결근하면 월급 깎여?", 10], ["아파서 병원 갔는데 진단서 어디에 내", 11], ["연장근무 하면 얼마 더 줘?", 14], ["일요일에 일하면 수당 더 나와?", 15], ["월급날 언제야", 18], ["결혼하면 며칠 쉬어?", 22], ["아기 낳으면 휴가 있어?", 22],
+    ["작업복 몇 벌 줘", 27], ["안전화 찢어졌는데 교환돼?", 27], ["핸드폰 써도 돼?", 30], ["사원증 잃어버렸어", 33], ["퇴사하려면 어떻게 해", 36], ["기숙사에 강아지 키워도 돼?", "none"], ["비트코인 얼마야", "none"]]) assert.equal(got(question), id, question);
+});
+test("lo que ya está publicado: menú, tiempo extra, camión y calendario", () => {
+  const topics = (question) => Object.entries(topicsOf(question)).filter(([, is]) => is).map(([name]) => name).sort().join();
+  for (const [question, expected] of [["내일 점심 뭐야", "isTomorrow,menu"], ["오늘 메뉴", "menu"], ["que hay de comer mañana", "isTomorrow,menu"], ["포사다 언제야", "agenda"], ["1월 5일 쉬어?", "agenda"], ["이번주 일요일 연장근무 있어?", "extra"], ["cuando hay tiempo extra", "extra"], ["버스 몇시에 와", "bus"], ["a que hora pasa el camion", "bus"], ["hola", "isGreeting"], ["감사합니다", "isThanks"], ["hay un incendio", "isEmergency"], ["연차 며칠이야", ""], ["como pido vacaciones", ""]]) assert.equal(topics(question), expected, question);
+});
+
+test("documento pegado en un solo renglón, por cláusulas o con apartados numerados", () => {
+  const titles = (text) => splitRules(text, "x").map(({ title, text: body }) => [title, body]);
+  assert.deepEqual(titles("제1조 (연차) 1년 근속 시 12일을 준다. 제2조 (지각) 10분까지 허용한다. 제5조에 따라 처리한다."), [["제1조 (연차)", "1년 근속 시 12일을 준다."], ["제2조 (지각)", "10분까지 허용한다. 제5조에 따라 처리한다."]]);
+  assert.deepEqual(titles("Artículo 1. Horario. Se entra a las 07:00. Artículo 2. Faltas. Se avisa conforme al Artículo 1. Siempre."), [["Artículo 1. Horario", "Se entra a las 07:00."], ["Artículo 2. Faltas", "Se avisa conforme al Artículo 1. Siempre."]]);
+  assert.deepEqual(titles("CLÁUSULA PRIMERA.- Jornada. Son 48 horas a la semana.\nCLÁUSULA DÉCIMA SEGUNDA.- El pago es quincenal."), [["CLÁUSULA PRIMERA. Jornada", "Son 48 horas a la semana."], ["CLÁUSULA DÉCIMA SEGUNDA", "El pago es quincenal."]]);
+  assert.deepEqual(titles("REGLAS GENERALES\n1. Horario de trabajo\nLa entrada es a las 07:00.\n1.1 Hay 10 minutos de tolerancia.\n2. Vacaciones\nSon 12 días.\n3. 휴대폰 사용\n작업 중에는 사물함에 보관한다."), [["1. Horario de trabajo", "La entrada es a las 07:00.\n1.1 Hay 10 minutos de tolerancia."], ["2. Vacaciones", "Son 12 días."], ["3. 휴대폰 사용", "작업 중에는 사물함에 보관한다."]]);
 });
 
 /** Un .docx mínimo: un zip con word/document.xml comprimido. */
