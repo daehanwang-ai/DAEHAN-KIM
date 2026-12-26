@@ -136,7 +136,7 @@ export function NoticesToAreas() {
   const remove = async () => { if (!(await run(() => Promise.all(removing.map(api.removeNotice))))) { setRemoving(null); toast("Aviso retirado"); sent.reload(); } };
   return html`<section class="box"><div class="section-head"><h2>Avisos a proveedores</h2><button type="button" class="button" onClick=${() => setNew(true)}><${Icon} name="add" />Nuevo aviso</button></div>
     <p class="hint">Solo los ve el proveedor en su panel.</p>
-    <${Await} of=${sent}>${(groups) => (groups.length ? html`<ul class="rows publications">${groups.map((group) => html`<li key=${group[0].id} class="record"><div><h3>${group[0].title}</h3><p class="text">${group[0].text}</p><p class="hint">${momentTitle(group[0].createdAt, today)}</p>
+    <${Await} of=${sent}>${(groups) => (groups.length ? html`<ul class="rows publications">${groups.map((group) => html`<li key=${group[0].id} class="record"><div><h3 class="text">${group[0].title}</h3><p class="text">${group[0].text}</p><p class="hint">${momentTitle(group[0].createdAt, today)}</p>
       <p class="meta">${group.map((notice) => html`<span key=${notice.area} class=${`badge ${notice.readAt ? "done" : ""}`}>${areaOf(notice.area).name}: ${notice.readAt ? "leído" : "sin leer"}</span>`)}</p></div>
       <button type="button" class="link danger" onClick=${() => setRemoving(group)}><${Icon} name="remove" />Retirar</button></li>`)}</ul>` : html`<${Empty} title="Todavía no envías avisos" />`)}<//>
     ${isNew && html`<${NoticeDialog} onSent=${sent.reload} onClose=${() => setNew(false)} />`}

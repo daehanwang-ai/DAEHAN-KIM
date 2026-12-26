@@ -42,7 +42,7 @@ export function holidayOf(day) {
 const covers = ({ day, until }, date) => day <= date && date <= until;
 /** Publicaciones con fecha, del propietario ("") y de las áreas. Las que se programaron para después de [today] todavía no se ven. */
 const dated = ({ master, areas }, today) => [
-  ...master.map((post) => ({ post, area: "" })), ...AREA_IDS.flatMap((area) => (areas[area]?.on || area === "general" ? areas[area].posts : []).map((post) => ({ post, area }))),
+  ...master.map((post) => ({ post, area: "" })), ...AREA_IDS.flatMap((area) => (areas[area]?.on || area === "general" ? areas[area]?.posts ?? [] : []).map((post) => ({ post, area }))),
 ].filter(({ post }) => post.day && post.from <= today);
 
 /** Entre [from] y [to]: [{ id, type, day, until, area, post o extra }]. type: off, holiday, extra, event, closed o notice. */

@@ -1,7 +1,9 @@
 // Datos de ejemplo: tres meses de calificaciones, VOC, ánimos, menú y rutas. Nada de esto es real.
 import { closingOf } from "../web/js/agenda.js";
+import { loginOf } from "../web/js/backend.js";
 import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, packCatalog, packDishes, ratingTags, slotOf } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
+import { DEMO_QUESTIONS } from "./reglas-ejemplo.js";
 
 export const DEMO_PASSWORDS = { [OWNER]: "demo-dueno", ...Object.fromEntries(AREA_IDS.map((id) => [id, `demo-${id}`])) };
 export const DEMO_EMPLOYEE = { number: "70001", password: "semex-70" };
@@ -69,8 +71,6 @@ const ROUTES = [
 const NAMES = ["Ana López Rangel", "José Luis Mendoza", "María Fernanda Ortiz", "Carlos Hernández Vega", "Daniela Ruiz Soto", "Miguel Ángel Torres", "Laura Jiménez Peña", "Roberto Cruz Díaz", "Karla Morales León", "Jorge Ramírez Luna", "Sofía Castillo Mora", "Luis Enrique Flores", "Paola Guerrero Ríos", "Fernando Aguilar Paz", "Claudia Navarro Gil", "Iván Salazar Cano",
   "Patricia Domínguez", "Óscar Medina Rojas", "Verónica Campos Lara", "Raúl Espinoza Neri", "Gabriela Fuentes Mata", "Héctor Vargas Olvera", "Diana Lozano Trejo", "Arturo Ibarra Solís"];
 const DEPTS = ["manufactura", "manufactura", "manufactura", "logistica", "manufactura", "hr", "logistica", "otro"];
-/** Reglas de ejemplo para probar el asistente. No son las de ninguna empresa. */
-export const DEMO_RULES = [];
 export async function fillDemo(firebase, { config, now, menus, menuSize, routePage, routeSize }) {
   const db = createRest({ host: "https://firestore.googleapis.com", root: `projects/${config.projectId}/databases/${config.databaseId}/documents`, apiKey: "demo", fetch: null });
   const random = dice(20261224);
@@ -80,11 +80,9 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   const put = (path, data, ms = now) => firebase.commit([db.set(path, data)], new Date(ms).toISOString());
 
   for (const id of [OWNER, ...AREA_IDS]) {
-    if (id !== "nomina") {
-      firebase.addAccount(`${id}@demo`, DEMO_PASSWORDS[id], `uid-${id}`);
-      put(`access/${id}`, { account: `${id}@demo`, uid: `uid-${id}`, changedAt: SERVER_TIME }, at(addDays(today, -20), 10));
-      if (id !== OWNER) put(`vault/${id}`, { password: DEMO_PASSWORDS[id] });
-    }
+    firebase.addAccount(`${id}@demo`, DEMO_PASSWORDS[id], `uid-${id}`);
+    put(`access/${id}`, { account: `${id}@demo`, uid: `uid-${id}`, changedAt: SERVER_TIME }, at(addDays(today, -20), 10));
+    if (id !== OWNER) put(`vault/${id}`, { password: DEMO_PASSWORDS[id] });
   }
   const hex = () => Array.from(bytes(32), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const people = await Promise.all(Array.from({ length: 48 }, async (_, n) => {
@@ -99,6 +97,8 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
     put(`login/${login}`, { number, key, ...profile });
   }
   for (const [n, name] of ["Ricardo Montes Vela", "Silvia Arroyo Paz", "Tomás Quintero Ley"].entries()) put(`roster/${70101 + n}`, { name, phone: "", dept: DEPTS[n] }); // en la lista, todavía sin registrarse
+
+  for (const [text, back] of DEMO_QUESTIONS) put(`asked/${hex()}`, { text, at: SERVER_TIME }, at(addDays(today, -back), 13));
 
   const mood = { comedor: 4.05, transporte: 3.85, limpieza: 4.1, mantenimiento: 4.2, dormitorio: 3.7, vigilancia: 4.4, mro: 3.6, general: 4.3 };
   const visitors = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, mro: 3, general: 2 };

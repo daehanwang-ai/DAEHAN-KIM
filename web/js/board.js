@@ -32,32 +32,31 @@ export function LivePanel({ area }) {
     return undefined;
   };
   const remove = async () => { if (!(await run(async () => { await api.removeRow(area.id, removing.id); await loadPortal(); }))) { setRemoving(null); toast("Renglón quitado"); } };
-  return html`<section class="stack"><div class="section-head"><h2>${title}</h2>${!isBus && html`<button type="button" class="button" disabled=${rows.length >= LIMITS.board} onClick=${() => setEditing({})}><${Icon} name="add" />Agregar</button>`}</div>
-    <p>Toca el estado y los empleados lo ven al abrir o actualizar la página.${daily ? " A medianoche se borra solo." : ""}</p>
+  return html`<section class="box"><div class="section-head"><h2>${title}</h2>${!isBus && html`<button type="button" class="button small" disabled=${rows.length >= LIMITS.board} onClick=${() => setEditing({})}><${Icon} name="add" />Agregar</button>`}</div>
+    <p class="hint">${daily ? "Toca el estado y los empleados lo ven en su página. A medianoche se borra solo." : "Toca el estado y los empleados lo ven en su página."}</p>
     <${ProblemText}>${problem}<//>
     ${!rows.length && html`<${Empty} title=${isBus ? "Primero publica las rutas" : "Todavía no agregas nada"}>${isBus ? "Aquí aparecerá cada ruta vigente para indicar si va a tiempo." : `Por ejemplo: ${AREAS[area.id].board.example}.`}<//>`}
-    <ul class="publications">${rows.map((row) => {
+    <ul class="rows publications">${rows.map((row) => {
       const state = rowState(area.id, row, now);
-      return html`<li key=${row.id} class="card live-row"><div class="stack"><div class="section-head"><h3>${row.name}</h3>${state ? html`<${StateBadge} state=${state} />` : html`<span class="badge">Sin reporte hoy</span>`}</div>
+      return html`<li key=${row.id} class="record live-row"><div><div class="section-head"><h3>${row.name}</h3>${state ? html`<${StateBadge} state=${state} />` : html`<span class="badge">Sin reporte hoy</span>`}</div>
         <div class="chips" role="group" aria-label=${`Estado de ${row.name}`}>${states.map(([id, name]) => html`<button type="button" key=${id} class="chip" disabled=${busy} aria-pressed=${state && row.state === id ? "true" : "false"} onClick=${() => choose(row, id)}>${name}</button>`)}</div>
         ${row.note && html`<p class="text">${row.note}</p>`}
         <div class="buttons">${state && html`<small>Reportado ${sinceTitle(row.at, now)}</small>`}
-          ${!isBus && html`<button type="button" class="link" aria-label=${`Editar ${row.name}`} onClick=${() => setEditing(row)}><${Icon} name="edit" />Editar</button><button type="button" class="link danger" aria-label=${`Quitar ${row.name}`} onClick=${() => setRemoving(row)}><${Icon} name="remove" />Quitar</button>`}</div></div></li>`;
-    })}</ul>
+          ${!isBus && html`<button type="button" class="link" aria-label=${`Editar ${row.name}`} onClick=${() => setEditing(row)}>Editar</button><button type="button" class="link danger" aria-label=${`Quitar ${row.name}`} onClick=${() => setRemoving(row)}>Quitar</button>`}</div></div></li>`;
+    })}</ul></section>
     ${isBus && rows.length > 0 && html`<${RideReports} routes=${rows} />`}
     ${editing && html`<${RowDialog} area=${area} row=${editing} onSave=${save} busy=${busy} onClose=${() => setEditing(null)} />`}
     ${late && html`<${Dialog} title=${`Retraso de ${late.name}`} onClose=${() => setLate(null)}><p>¿Cuántos minutos tarde pasa por cada parada?</p>
       <div class="chips">${DELAYS.map((minutes) => html`<button type="button" key=${minutes} class="chip" disabled=${busy} onClick=${async () => { if (!(await save({ ...late, state: "retraso", minutes, note: "" }))) { setLate(null); toast(`${translate(late.name)}: ${translate(`${minutes} min de retraso`)}`); } }}>${minutes} min</button>`)}</div><${ProblemText}>${problem}<//><//>`}
-    ${removing && html`<${Confirm} title=${`Quitar "${removing.name}"`} action="Quitar" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>Los empleados dejarán de verlo.<//>`}
-  </section>`;
+    ${removing && html`<${Confirm} title=${`Quitar "${removing.name}"`} action="Quitar" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>Los empleados dejarán de verlo.<//>`}`;
 }
 /** Lo que avisan los pasajeros sirve para pedir más unidades o reclamar una ruta que no pasó. */
 function RideReports({ routes }) {
   const { today } = useStore();
   const reports = useLoad(() => Promise.all(routes.map(async (route) => ({ route, counts: await api.countVotes("transporte", rideBallot(route, today), RIDE.map(([id]) => id)) }))), [today, routes.length]);
-  return html`<div class="section-head"><h2>Lo que reportan los pasajeros hoy</h2><button type="button" class="link" onClick=${reports.reload}><${Icon} name="refresh" />Actualizar</button></div>
-    <${Await} of=${reports}>${(rows) => { const told = rows.filter(({ counts }) => Object.values(counts).some(Boolean)); return told.length ? html`<ul class="publications">${told.map(({ route, counts }) => html`<li key=${route.id} class="card live-row"><div><h3>${route.name}</h3><${Tally} options=${RIDE} counts=${counts} /></div></li>`)}</ul>`
-      : html`<${Empty} title="Sin reportes hoy">Los empleados avisan en la página de cada ruta si va con lugar, lleno o no pasó.<//>`; }}<//>`;
+  return html`<section class="box"><div class="section-head"><h2>Lo que reportan los pasajeros hoy</h2><button type="button" class="link" onClick=${reports.reload}>Actualizar</button></div>
+    <${Await} of=${reports}>${(rows) => { const told = rows.filter(({ counts }) => Object.values(counts).some(Boolean)); return told.length ? html`<ul class="rows publications">${told.map(({ route, counts }) => html`<li key=${route.id} class="record live-row"><div><h3>${route.name}</h3><${Tally} options=${RIDE} counts=${counts} /></div></li>`)}</ul>`
+      : html`<${Empty} title="Sin reportes hoy">Los empleados avisan en la página de cada ruta si va con lugar, lleno o no pasó.<//>`; }}<//></section>`;
 }
 function RowDialog({ area, row, busy, onSave, onClose }) {
   const { states, example } = AREAS[area.id].board;
@@ -74,7 +73,7 @@ function RowDialog({ area, row, busy, onSave, onClose }) {
     toast("Guardado"); onClose();
     return undefined;
   };
-  return html`<${Dialog} title=${row.id ? `Editar ${row.name}` : "Agregar"} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate style=${{ "--area": area.color }}>
+  return html`<${Dialog} title=${row.id ? `Editar ${row.name}` : "Agregar"} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
     <${Field} label="Nombre" hint=${`Por ejemplo: ${example}`} value=${name} max=${LIMITS.row} onInput=${setName} />
     <${Choices} label="Estado" options=${states} value=${state} onChange=${setState} />
     <${Field} label="Nota (opcional)" value=${note} max=${LIMITS.note} onInput=${setNote} />
@@ -90,31 +89,30 @@ export function DishesPanel({ area }) {
   useEffect(() => { loadPortal(); }, []);
   const dishes = area.dishes.filter((dish) => dish.day === day);
   const remove = (dish) => run(async () => { await api.removeDish(dish.id); await loadPortal(); toast("Platillo quitado"); });
-  return html`<section class="stack"><div class="section-head"><h2>Platillos por día</h2><button type="button" class="button" onClick=${() => setEditing({ day })}><${Icon} name="add" />Agregar platillo</button></div>
-    <p>El empleado ve qué contiene cada platillo y puede pedir que se le avise de lo que evita. La imagen del menú se publica aparte, en Publicar.</p>
+  return html`<section class="box"><div class="section-head"><h2>Platillos por día</h2><button type="button" class="button small" onClick=${() => setEditing({ day })}><${Icon} name="add" />Agregar platillo</button></div>
+    <p class="hint">El empleado ve qué contiene cada platillo y puede pedir que se le avise de lo que evita. La imagen del menú se publica aparte, en Publicar.</p>
     <${Choices} label="Día" options=${Array.from({ length: 7 }, (_, n) => addDays(today, n)).map((each) => { const count = area.dishes.filter((dish) => dish.day === each).length; return [each, `${dayTitle(each, today)}${count ? ` (${count})` : ""}`]; })} value=${day} onChange=${setDay} />
     <${ProblemText}>${problem}<//>
-    ${dishes.length > 0 && html`<${Headcount} key=${day} area=${area} day=${day} dishes=${dishes} />`}
     ${!dishes.length && html`<${Empty} title="Sin platillos ese día">Agrega lo que se va a servir.<//>`}
-    <ul class="publications">${area.options.flatMap(([meal, name]) => dishes.filter((dish) => dish.meal === meal).map((dish) => html`<li key=${dish.id} class="card"><div><p class="meta"><span class="badge">${name}</span><span>${[menuTitle(area, dish.menu), dish.kcal > 0 && `${dish.kcal} kcal`].filter(Boolean).join(", ")}</span></p>
+    <ul class="rows publications">${area.options.flatMap(([meal, name]) => dishes.filter((dish) => dish.meal === meal).map((dish) => html`<li key=${dish.id} class="record"><div><p class="meta"><span class="badge">${name}</span><span>${[menuTitle(area, dish.menu), dish.kcal > 0 && `${dish.kcal} kcal`].filter(Boolean).join(", ")}</span></p>
       <h3>${dish.name}</h3><p class="hint">${dish.tags.length ? `Contiene: ${dish.tags.map((tag) => labelOf(CONTAINS, tag).toLowerCase()).join(", ")}` : "Sin ingredientes marcados"}</p></div>
-      <div class="buttons"><button type="button" class="button outline" aria-label=${`Editar ${dish.name}`} onClick=${() => setEditing(dish)}><${Icon} name="edit" />Editar</button><button type="button" class="link danger" disabled=${busy} aria-label=${`Quitar ${dish.name}`} onClick=${() => remove(dish)}><${Icon} name="remove" />Quitar</button></div></li>`))}</ul>
+      <div class="buttons"><button type="button" class="button outline small" aria-label=${`Editar ${dish.name}`} onClick=${() => setEditing(dish)}>Editar</button><button type="button" class="link danger" disabled=${busy} aria-label=${`Quitar ${dish.name}`} onClick=${() => remove(dish)}>Quitar</button></div></li>`))}</ul></section>
+    ${dishes.length > 0 && html`<${Headcount} key=${day} area=${area} day=${day} dishes=${dishes} />`}
     ${editing && html`<${DishDialog} area=${area} dish=${editing} onClose=${() => setEditing(null)} />`}
-    <${Favorites} area=${area} />
-  </section>`;
+    <${Favorites} area=${area} />`;
 }
 /** Cuántas personas avisaron que van a comer, para preparar lo necesario. */
 function Headcount({ area, day, dishes }) {
   const meals = area.options.filter(([meal]) => dishes.some((dish) => dish.meal === meal));
   const every = [...area.menus, ["si", "Sí"], ["no", "No voy a comer aquí"]];
   const votes = useLoad(() => Promise.all(meals.map(([meal]) => api.countVotes("comedor", mealBallot(day, meal), every.map(([id]) => id)))), [day, meals.length]);
-  return html`<div class="card"><div class="section-head"><h3>¿Cuántos van a comer?</h3><button type="button" class="link" onClick=${votes.reload}><${Icon} name="refresh" />Actualizar</button></div>
+  return html`<section class="box"><div class="section-head"><h2>¿Cuántos van a comer?</h2><button type="button" class="link" onClick=${votes.reload}>Actualizar</button></div>
     <${Await} of=${votes}>${(rows) => meals.map(([meal, name], i) => {
       const asked = mealOptions(dishes.filter((dish) => dish.meal === meal)).map(([id]) => id);
       const coming = Object.entries(rows[i]).reduce((sum, [id, count]) => sum + (id === "no" ? 0 : count), 0);
       return html`<div key=${meal} class="headcount"><p><strong>${name}: ${coming} ${coming === 1 ? "persona" : "personas"}</strong></p><${Tally} options=${every.filter(([id]) => asked.includes(id) || rows[i][id] > 0)} counts=${rows[i]} /></div>`;
     })}<//>
-    <p class="hint">Solo cuenta a quienes avisaron en la página. Compáralo unos días con lo que se sirve antes de ajustar porciones.</p></div>`;
+    <p class="hint">Solo cuenta a quienes avisaron en la página. Compáralo unos días con lo que se sirve antes de ajustar porciones.</p></section>`;
 }
 /** Platillos servidos en el periodo, del que más gustó al que menos. */
 function Favorites({ area }) {
@@ -126,11 +124,11 @@ function Favorites({ area }) {
   }, [period.kind, period.start]);
   const percent = ({ share }) => `${Math.round(share * 100)} %`;
   const download = (rows) => saveFile(new Blob([toCsv([["Platillo", "Me gustó", "No me gustó", "Gustó a", "Veces servido"].map((name) => translate(name)), ...rows.map((dish) => [dish.name, dish.up, dish.down, percent(dish), dish.times])])], { type: "text/csv;charset=utf-8" }), `semex-platillos-${period.start}.csv`);
-  return html`<h2>Platillos favoritos</h2><${PeriodBar} period=${period} kinds=${["week", "month"]} onChange=${setPeriod} />
-    <${Await} of=${ranking}>${(rows) => (rows.length ? html`<div class="card"><dl class="bars">${rows.slice(0, 40).map((dish) => html`<div key=${dish.name}><dt class="long">${dish.name}</dt><dd><span class="track"><span class="bar" style=${{ width: percent(dish).replace(" ", "") }}></span></span><span class="value">${percent(dish)} (${dish.total})</span></dd></div>`)}</dl>
+  return html`<section class="box"><h2>Platillos favoritos</h2><${PeriodBar} period=${period} kinds=${["week", "month"]} onChange=${setPeriod} />
+    <${Await} of=${ranking}>${(rows) => (rows.length ? html`<div><dl class="bars">${rows.slice(0, 40).map((dish) => html`<div key=${dish.name}><dt class="long">${dish.name}</dt><dd><span class="track"><span class="bar" style=${{ width: percent(dish).replace(" ", "") }}></span></span><span class="value">${percent(dish)} (${dish.total})</span></dd></div>`)}</dl>
         <p class="hint">Porcentaje de personas a las que les gustó y, entre paréntesis, cuántas votaron.</p></div>
-        <button type="button" class="button outline" onClick=${() => download(rows)}><${Icon} name="download" />Descargar para Excel</button>`
-      : html`<${Empty} title="Sin votos en este periodo">El empleado vota con el pulgar en los platillos del día.<//>`)}<//>`;
+        <button type="button" class="button outline small" onClick=${() => download(rows)}><${Icon} name="download" />Descargar para Excel</button>`
+      : html`<${Empty} title="Sin votos en este periodo">El empleado vota con el pulgar en los platillos del día.<//>`)}<//></section>`;
 }
 function DishDialog({ area, dish, onClose }) {
   const [name, setName] = useState(dish.name ?? "");
@@ -146,7 +144,7 @@ function DishDialog({ area, dish, onClose }) {
     if (!(await run(async () => { await api.saveDish({ id: dish.id, day: dish.day, name: name.trim(), meal, menu, kcal: Number(kcal) || 0, tags }); await loadPortal(); }))) { toast("Platillo guardado"); onClose(); }
     return undefined;
   };
-  return html`<${Dialog} title=${dish.id ? "Editar platillo" : "Agregar platillo"} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate style=${{ "--area": area.color }}>
+  return html`<${Dialog} title=${dish.id ? "Editar platillo" : "Agregar platillo"} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
     <${Field} label="Platillo" value=${name} max=${LIMITS.dish} onInput=${setName} />
     <${Choices} label="Servicio" options=${area.options} value=${meal} onChange=${setMeal} />
     <${Choices} label="Menú (opcional)" options=${area.menus} value=${menu} optional onChange=${setMenu} />
@@ -168,7 +166,7 @@ export function MaterialsPanel() {
     if (!(await run(() => api.saveCatalog(rows)))) { toast(`Lista guardada: ${rows.length} materiales`); setText(""); saved.reload(); }
     return undefined;
   };
-  return html`<section class="stack"><h2>Lista de materiales</h2>
+  return html`<section class="box"><h2>Lista de materiales</h2>
     <${Await} of=${saved}>${(list) => html`<p>${list.rows.length ? `Hay ${list.rows.length} materiales, actualizados ${sinceTitle(list.at, api.serverNow())}.` : "Todavía no hay lista."}</p>`}<//>
     <form class="stack" onSubmit=${save} novalidate><p>Copia en Excel tres columnas (código, material y existencia) y pégalas aquí. Reemplaza la lista anterior completa. El empleado solo ve si hay o no; las cantidades no se guardan.</p>
       <${Field} label="Código, material y existencia" multiline rows="7" autocomplete="off" autocapitalize="none" spellcheck=${false} value=${text} disabled=${busy} onInput=${setText} />

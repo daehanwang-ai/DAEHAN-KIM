@@ -7,7 +7,7 @@ import { translate } from "./idioma.js";
 import { AREAS, dayTitle, folio, isReopened, labelOf, LIMITS, momentTitle, needsVerdict } from "./logic.js";
 import { areaOf, leave, loadMine, useStore, watchVoc } from "./store.js";
 import { Translate } from "./traducir.js";
-import { Await, Dialog, Empty, Field, Icon, LoadProblem, Loading, ProblemText, StarRow, StatusBadge, TitleBar, toast, useAction, useBlobUrl, useLoad } from "./ui.js";
+import { Await, Dialog, Empty, Field, Icon, LoadProblem, Loading, ProblemText, StarRow, TitleBar, toast, useAction, useBlobUrl, useLoad } from "./ui.js";
 import { DueDate, VocSteps } from "./voc.js";
 
 const PAGE = 30;
@@ -62,13 +62,13 @@ function Voc({ area, id, text, isRecent, today }) {
   if (voc.data.missing) return html`<p class="text">${text}</p><p class="hint">Este VOC fue retirado por Servicios Generales.</p>`;
   const { status, topic, place, reply, updatedAt, urgent, fixed, verdict } = voc.data;
   return html`
-    <p class="meta"><${StatusBadge} status=${status} />${urgent && html`<span class="badge bad">Urgente</span>`}<span>${translate(labelOf(AREAS[area].topics, topic))}${place && `, ${place}`}</span><span>Folio ${folio(id)}</span></p>
+    <p class="meta">${urgent && html`<span class="badge bad">Urgente</span>`}<span>${translate(labelOf(AREAS[area].topics, topic))}${place && `, ${place}`}</span><span>Folio ${folio(id)}</span></p>
     <p class="text">${voc.data.text}</p>
     ${voc.data.photo && html`<button type="button" class="link" onClick=${() => setPhoto(1)}>Ver mi foto</button>`}
     <${VocSteps} voc=${voc.data} />
     ${isReopened(voc.data) && html`<p class="note"><${Icon} name="refresh" /><span>Lo reabriste porque no quedó resuelto.</span></p>`}
     <${DueDate} voc=${voc.data} />
-    ${reply && html`<div class="reply"><p class="reply-from">Respuesta, ${momentTitle(updatedAt, today)}</p><p class="text">${reply}</p><${Translate} text=${reply} />${fixed && html`<button type="button" class="link" onClick=${() => setPhoto(2)}><${Icon} name="camera" />Ver foto del trabajo</button>`}</div>`}
+    ${reply && html`<div class="reply"><p class="reply-from">Respuesta, ${momentTitle(updatedAt, today).toLowerCase()}</p><p class="text">${reply}</p><${Translate} text=${reply} />${fixed && html`<button type="button" class="link" onClick=${() => setPhoto(2)}><${Icon} name="camera" />Ver foto del trabajo</button>`}</div>`}
     ${needsVerdict(voc.data) && html`<${Verdict} area=${area} id=${id} onDone=${voc.reload} />`}
     ${status === "done" && verdict === "yes" && html`<p class="hint">Confirmaste que quedó resuelto.</p>`}
     ${photo > 0 && html`<${PhotoDialog} area=${area} id=${id} n=${photo} onClose=${() => setPhoto(0)} />`}`;

@@ -11,7 +11,7 @@ import { Icon, TitleBar } from "./ui.js";
 
 const NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 /** Etiqueta de cada tipo: la corta va dentro del día. */
-const TAGS = { extra: ["[Tiempo extra]", "T. extra"], off: ["[Descanso]", "Descanso"], holiday: ["[Festivo]", "Festivo"], event: ["[Evento]", "Evento"], closed: ["[Sin servicio]", "Cerrado"], notice: ["[Aviso]", "Aviso"] };
+const TAGS = { extra: ["[Tiempo extra]", "T. extra"], off: ["[Descanso]", "Descanso"], holiday: ["[Festivo]", "Festivo"], event: ["[Evento]", "Evento"], closed: ["[Sin servicio]", "Sin serv."], notice: ["[Aviso]", "Aviso"] };
 const CLOSED = { transporte: ["Sin camión", "Sin bus"], comedor: ["Comedor cerrado", "Sin comida"] };
 const markOf = ({ type, area }) => (type === "closed" && CLOSED[area]?.[1]) || TAGS[type][1];
 
@@ -21,12 +21,12 @@ export function wordsOf({ type, area, post, extra, name }) {
   if (type === "extra") return [`${extra.start} a ${extra.end}`, said(extra.text, extra.textKo)];
   if (type === "holiday") return [name, ""];
   const when = [post.time, post.place].filter(Boolean).join(", ");
-  if (type === "off") return [title || holidayOf(post.day) || "Día de descanso", post.nobus ? "Sin camiones" : when];
+  if (type === "off") return [title || holidayOf(post.day) || "Día de descanso", post.nobus ? translate("Sin camiones") : when];
   if (type === "closed") {
     const routes = areaOf("transporte").posts.filter(({ id }) => post.routes.includes(id)).map(routeName);
     return [CLOSED[area]?.[0] ?? areaOf(area).name, [routes.join(", "), title].filter(Boolean).join(". ")];
   }
-  return [title, [when, area && areaOf(area).name].filter(Boolean).join(", ")];
+  return [title, [when, area && translate(areaOf(area).name)].filter(Boolean).join(", ")];
 }
 
 function Day({ day, items, today, isChosen, onChoose }) {
@@ -47,10 +47,10 @@ function Item({ item, today }) {
   const now = useNow();
   useEffect(() => { if (extra) countExtra(extra.id); }, [extra?.id]);
   const people = extra && counts[extra.id]?.people;
-  const only = extra?.depts.length > 0 && `Solo ${extra.depts.map((id) => translate(depts.find((dept) => dept.id === id)?.name ?? "")).filter(Boolean).join(", ")}`;
+  const only = extra?.depts.length > 0 && `${translate("Solo para:")} ${extra.depts.map((id) => translate(depts.find((dept) => dept.id === id)?.name ?? "")).filter(Boolean).join(", ")}`;
   const isOpen = extra && extraState(extra, "", now) !== "closed" && !extra.cancelled;
   const isRed = day && (["off", "holiday"].includes(type) || weekdayOf(day) === 0);
-  const text = html`<span><span class=${`tag ${type}`}>${TAGS[type][0]}</span> <strong>${title}</strong></span>
+  const text = html`<span><span class=${`tag ${type}`}>${TAGS[type][0]}</span> <strong class=${post && title === said(post.title, post.titleKo) ? "text" : undefined}>${title}</strong></span>
     ${note && html`<small class=${post || extra ? "text" : undefined}>${note}</small>`}
     ${extra && html`<small>${[people !== null && people !== undefined && `${people} ${people === 1 ? "inscrito" : "inscritos"}`, extra.need > 0 && `se necesitan ${extra.need}`].filter(Boolean).join(", ")}</small>`}
     ${only && html`<small>${only}</small>`}${isOpen && html`<small>Inscríbete antes del ${momentTitle(extra.closes, today).toLowerCase()}</small>`}`;
@@ -68,7 +68,8 @@ function Meals({ day }) {
   return dishes.length > 0 && html`<dl>${area.options.map(([meal, name]) => { const served = dishes.filter((dish) => dish.meal === meal); return served.length > 0 && html`<div class="meal" key=${meal}><dt>${name}</dt><dd class="text">${served.map((dish) => dish.name).join(", ")}</dd></div>`; })}</dl>`;
 }
 
-const SHOWN = 5;
+const SHOWN = 3; // con más, los servicios quedan fuera de la primera vista
+const asItem = (post) => ({ id: post.id, type: "notice", day: "", until: "", area: "", post });
 /** Primera pantalla: la semana y lo que viene. Al tocar un día se ve solo lo de ese día. */
 export function Week() {
   const data = useStore();
@@ -80,17 +81,17 @@ export function Week() {
   const items = agendaOf(data, days[0], days[6], today);
   const isCurrent = monday === mondayOf(today);
   const coming = agendaOf(data, today, addDays(today, 45), today);
-  const general = undated(data.master, today).slice(0, 3).map((post) => ({ id: post.id, type: "notice", day: "", until: "", area: "", post })); // los avisos sin fecha van primero
-  const shown = chosen ? onDay(items, chosen) : isCurrent ? [...general, ...coming.slice(0, SHOWN)] : items;
+  const general = undated(data.master, today).map(asItem); // los avisos sin fecha van primero
+  const shown = chosen ? onDay(items, chosen) : isCurrent ? [...general, ...coming].slice(0, SHOWN) : items;
   const move = (weeks) => { setMonday(weeks ? addDays(monday, 7 * weeks) : mondayOf(today)); setChosen(null); };
-  const name = { "-7": "Semana pasada", 0: "Esta semana", 7: "Próxima semana" }[Math.round((Date.parse(monday) - Date.parse(mondayOf(today))) / 86_400_000)] ?? "Semana";
+  const name = { "-7": "Semana pasada", 0: "Esta semana", 7: "Próxima semana" }[Math.round((Date.parse(monday) - Date.parse(mondayOf(today))) / 86_400_000)];
   return html`<section class="block cal" aria-label="Calendario de la semana">
-    <div class="cal-head"><div><h2>${name}</h2><small>${rangeTitle(days[0], days[6])}</small></div>
+    <div class="cal-head"><div>${name ? html`<h2>${name}</h2><small>${rangeTitle(days[0], days[6])}</small>` : html`<h2>${rangeTitle(days[0], days[6])}</h2>`}</div>
       ${!isCurrent && html`<button type="button" class="link" onClick=${() => move(0)}>Hoy</button>`}<button type="button" class="icon-button" onClick=${() => move(-1)}><${Icon} name="previous" label="Semana anterior" /></button><button type="button" class="icon-button" onClick=${() => move(1)}><${Icon} name="next" label="Semana siguiente" /></button></div>
     <div class="week"><${Names} />${days.map((day) => html`<${Day} key=${day} day=${day} items=${items} today=${today} isChosen=${day === chosen} onChoose=${setChosen} />`)}</div>
     ${chosen && html`<div class="section-head"><h3>${dayTitle(chosen, today)}</h3><button type="button" class="link" onClick=${() => setChosen(null)}>Ver todo</button></div><${Meals} day=${chosen} />`}
     ${shown.length ? html`<${Items} items=${shown} />` : html`<p class="hint">${chosen ? "Sin avisos para ese día." : "Sin avisos en estas fechas."}</p>`}
-    ${!chosen && isCurrent && coming.length > SHOWN && html`<a class="link" href="#/calendario">Ver los ${coming.length} avisos que vienen</a>`}
+    ${!chosen && isCurrent && general.length + coming.length > SHOWN && html`<a class="link" href="#/calendario">Ver los ${general.length + coming.length} avisos</a>`}
   </section>`;
 }
 
@@ -110,7 +111,7 @@ export function CalendarPage() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [chosen, setChosen] = useState(null);
   const items = (from, to) => agendaOf(data, from, to, today);
-  const shown = chosen ? onDay(items(chosen, chosen), chosen) : items(`${month}-01`, `${month}-31`);
+  const shown = chosen ? onDay(items(chosen, chosen), chosen) : [...(month === today.slice(0, 7) ? undated(data.master, today).map(asItem) : []), ...items(`${month}-01`, `${month}-31`)];
   return html`<div class="sheet"><${TitleBar}>Calendario<//><section class="block"><${Month} month=${month} onMonth=${(next) => { setMonth(next); setChosen(null); }} items=${items} chosen=${chosen} onChoose=${(day) => setChosen(day === chosen ? null : day)} /></section>
     <section class="block"><div class="section-head"><h2>${chosen ? dayTitle(chosen, today) : "Avisos del mes"}</h2>${chosen && html`<button type="button" class="link" onClick=${() => setChosen(null)}>Ver todo</button>`}</div>
       ${chosen && html`<${Meals} day=${chosen} />`}${shown.length ? html`<${Items} items=${shown} />` : html`<p class="hint">${chosen ? "Sin avisos para ese día." : "Sin avisos en estas fechas."}</p>`}</section></div>`;

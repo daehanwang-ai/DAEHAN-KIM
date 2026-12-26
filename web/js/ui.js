@@ -9,6 +9,9 @@ import { switchLanguage } from "./store.js";
 export const Icon = ({ name, label }) => html`
   <svg class="icon" viewBox="0 0 24 24" role=${label ? "img" : "presentation"} aria-label=${label} aria-hidden=${label ? undefined : "true"}><path d=${ICONS[name] ?? ICONS.help} /></svg>`;
 
+/** El icono de un servicio sobre su color: el mismo en el inicio, en el buscador y en su página. */
+export const Sign = ({ area, size = "" }) => html`<span class=${`sign ${size}`} style=${{ background: area.color }}><${Icon} name=${area.icon} /></span>`;
+
 // ---------------------------------------------------------------- Datos y acciones
 /** Carga datos al montar y cuando cambian [deps]: { data, error, loading, reload }. Ignora respuestas atrasadas. */
 export function useLoad(load, deps) {
@@ -96,8 +99,8 @@ export function Title({ name, isHidden, children }) {
   useEffect(() => { document.title = [...[name ?? children].flat().filter(Boolean).map((part) => translate(part)), "SEMEX"].join(" - "); });
   return html`<h1 ref=${start} class=${isHidden ? "hidden" : undefined} tabindex="-1">${children}</h1>`;
 }
-/** Barra de una página interior: regresar y título. */
-export const TitleBar = ({ back = "#/", name, children }) => html`<div class="title-bar"><a class="icon-button" href=${back}><${Icon} name="back" label="Volver" /></a><${Title} name=${name}>${children}<//></div>`;
+/** Barra de una página interior: regresar y título. [area]: el servicio de esa página. */
+export const TitleBar = ({ back = "#/", name, area, children }) => html`<div class="title-bar"><a class="icon-button" href=${back}><${Icon} name="back" label="Volver" /></a>${area && html`<${Sign} area=${area} size="small" />`}<${Title} name=${name}>${children}<//></div>`;
 
 export function Toasts() {
   const [message, setMessage] = useState(null);

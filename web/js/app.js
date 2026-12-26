@@ -7,10 +7,10 @@ import { CalendarPage } from "./calendario.js";
 import { ExtraPage } from "./extra.js";
 import { Login } from "./identity.js";
 import { startLanguage } from "./idioma.js";
-import { Home } from "./inicio.js";
+import { Home, SearchPage } from "./inicio.js";
 import { AREAS } from "./logic.js";
 import { AccountPage } from "./mine.js";
-import { areaOf, dressAsBefore, keepFresh, loadMine, loadPortal, useStore } from "./store.js";
+import { dressAsBefore, keepFresh, loadMine, loadPortal, useStore } from "./store.js";
 import { Icon, LanguageButton, LoadProblem, Loading, Toasts, useLoad } from "./ui.js";
 
 const readRoute = (hash = location.hash) => {
@@ -48,26 +48,28 @@ function App() {
   // Quien administra ve la página sin número de empleado; su cuenta y el reglamento sí lo piden
   if (!api.me() && (["mis", "reglas"].includes(page) || !api.admin())) return html`<${Header} /><main><${Login} /></main><${Toasts} />`;
   const isArea = page === "a" && AREAS[id] && areas[id].on;
-  return html`<${Header} page=${page} id=${id} /><main>
-    ${page === "mis" ? html`<${AccountPage} />` : page === "extra" ? html`<${ExtraPage} />` : page === "calendario" ? html`<${CalendarPage} />` : page === "aviso" ? html`<${NoticePage} key=${id} id=${id} />`
+  return html`<${Header} page=${page} /><main>
+    ${page === "mis" ? html`<${AccountPage} />` : page === "extra" ? html`<${ExtraPage} />` : page === "calendario" ? html`<${CalendarPage} />` : page === "aviso" ? html`<${NoticePage} key=${id} id=${id} />` : page === "buscar" ? html`<${SearchPage} />`
       : page === "reglas" ? html`<${Later} load=${loadChat} name="ChatPage" />`
       : isArea ? html`<${AreaPage} key=${`${id}?${params}`} id=${id} place=${params.get("l") ?? ""} search=${params.get("q") ?? ""} topic=${params.get("t") ?? ""} />` : html`<${Home} />`}
-  </main><${TabBar} page=${page} id=${id} /><${Pops} /><${Toasts} />`;
+  </main><${TabBar} page=${page} /><${Pops} /><${Toasts} />`;
 }
 
-const sections = () => [["", "home", "Inicio"], ...[["comedor", "Comedor"], ["transporte", "Camión"]].filter(([id]) => areaOf(id).on).map(([id, name]) => [`a/${id}`, AREAS[id].icon, name]), ["extra", "extra", "Tiempo extra"], ["reglas", "rules", "Reglamento"]];
-const isCurrent = (path, page, id) => (path === "" ? !page : path === [page, id].filter(Boolean).join("/"));
+// Los servicios (comedor, camión, limpieza...) se abren desde sus iconos del inicio; aquí va lo demás
+const SECTIONS = [["", "home", "Inicio"], ["calendario", "calendar", "Calendario"], ["extra", "extra", "Tiempo extra"], ["reglas", "rules", "Reglamento"], ["mis", "person", "Mi cuenta"]];
+const isCurrent = (path, page) => (page ?? "") === path;
+/** Respuestas sin ver, junto a "Mi cuenta". */
+const News = () => { const { news } = useStore(); return news.length > 0 && html`<span class="dot">${news.length}<span class="hidden"> con respuesta nueva</span></span>`; };
 
-function Header({ page, id }) {
-  const { news } = useStore();
+function Header({ page }) {
   const isInside = Boolean(api.me() || api.admin());
   return html`<header class="top">
     <a class="brand" href="#/" aria-label="SEMEX, inicio"><img src="img/logo.webp" alt="" width="54" height="40" /></a>
-    ${isInside && html`<nav class="sections" aria-label="Secciones">${sections().map(([path, , name]) => html`<a key=${path} href=${`#/${path}`} aria-current=${isCurrent(path, page, id) ? "page" : undefined}>${name}</a>`)}</nav>`}
-    <nav aria-label="Cuenta"><${LanguageButton} />${api.admin() && html`<a class="top-link" href="#/admin">Admin</a>`}${api.me() && html`<a class="top-link" href="#/mis"><${Icon} name="person" />Mi cuenta${news.length > 0 && html`<span class="dot">${news.length}<span class="hidden"> con respuesta nueva</span></span>`}</a>`}</nav>
+    ${isInside && html`<nav class="sections" aria-label="Secciones">${SECTIONS.map(([path, , name]) => html`<a key=${path} href=${`#/${path}`} aria-current=${isCurrent(path, page) ? "page" : undefined}>${name}${path === "mis" && html`<${News} />`}</a>`)}</nav>`}
+    <nav aria-label="Cuenta">${isInside && html`<a class="top-link" href="#/buscar"><${Icon} name="search" label="Buscar" /></a>`}<${LanguageButton} />${api.admin() && html`<a class="top-link" href="#/admin">Admin</a>`}</nav>
   </header>`;
 }
-const TabBar = ({ page, id }) => html`<nav class="tabbar" aria-label="Menú">${sections().map(([path, icon, name]) => html`<a key=${path} href=${`#/${path}`} aria-current=${isCurrent(path, page, id) ? "page" : undefined}><${Icon} name=${icon} />${name}</a>`)}</nav>`;
+const TabBar = ({ page }) => html`<nav class="tabbar" aria-label="Menú">${SECTIONS.map(([path, icon, name]) => html`<a key=${path} href=${`#/${path}`} aria-current=${isCurrent(path, page) ? "page" : undefined}><${Icon} name=${icon} />${name}${path === "mis" && html`<${News} />`}</a>`)}</nav>`;
 
 export async function startApp(root) {
   // Quien administra no tiene número de empleado: el QR lo lleva directo a su panel

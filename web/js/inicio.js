@@ -6,17 +6,13 @@ import { PRIVACY, ProfileSheet } from "./identity.js";
 import { said, translate } from "./idioma.js";
 import { AREA_IDS, AREAS, isLive, menuTitle, nextMeal, searchPortal } from "./logic.js";
 import { MyBus, useNow } from "./live.js";
-import { activeAreas, areaOf, useStore } from "./store.js";
-import { Dialog, Empty, Icon, Title } from "./ui.js";
+import { activeAreas, areaOf, sentToday, useStore } from "./store.js";
+import { Dialog, Empty, Icon, Sign, Title, TitleBar } from "./ui.js";
 import { MealAsk } from "./votes.js";
-
-const SHORT = { limpieza: "Limpieza", vigilancia: "Vigilancia", nomina: "RH", general: "Otros" }; // caben en una columna de la pantalla más angosta
-const shortName = (area) => (area.name === AREAS[area.id].name ? SHORT[area.id] ?? area.name : area.name);
 
 export function Home() {
   const data = useStore();
   const { today, news, master } = data;
-  const [search, setSearch] = useState("");
   const [asks, setAsks] = useState(false);
   const me = api.me();
   const answered = (area, post) => api.myVote(area, `post-${post.id}`) !== "";
@@ -26,29 +22,34 @@ export function Home() {
   const polls = posts.filter((post) => post.kind === "poll" && !answered(post.area.id, post)).slice(0, 2);
   const others = posts.filter((post) => post.kind === "notice" && !post.day && !post.urgent).slice(0, 4);
   return html`<div class="sheet home"><${Title} name="" isHidden>SEMEX<//>
-    <div class="wide"><${SearchBox} value=${search} onInput=${setSearch} /></div>
-    ${search.trim().length > 1 ? html`<${SearchResults} text=${search} />` : html`
-      ${me && !(me.name && me.phone && me.dept) && html`<button type="button" class="strip notice" onClick=${() => setAsks(true)}><${Icon} name="person" /><span><strong>Completa tus datos: nombre, celular y departamento</strong></span><${Icon} name="next" /></button>`}
-      ${urgent.map(([href, title, post]) => html`<a class="strip" key=${post.id} href=${href}><${Icon} name="warning" label="Urgente" /><span><strong class="text">${title}</strong></span><${Icon} name="next" /></a>`)}
-      <${Week} />
-      <div class="side"><nav class="menu" aria-label="Servicios">
-          ${activeAreas().map((area) => html`<a key=${area.id} href=${`#/a/${area.id}`}><${Icon} name=${area.icon} />${shortName(area)}${news.some((voc) => voc.area === area.id) && html`<span class="dot">1<span class="hidden"> respuesta nueva</span></span>`}</a>`)}
-          <a href="#/extra"><${Icon} name="extra" />Tiempo extra</a><a href="#/reglas"><${Icon} name="rules" />Reglamento</a><${Emergency} /></nav>
-        <${MyBus} /><${TodayMenu} /></div>
-      ${(polls.length > 0 || others.length > 0) && html`<section class="block"><h2>De los servicios</h2><ul class="rows">${[...polls, ...others].map((post) => html`<li key=${post.id}><a class="row-link" href=${`#/a/${post.area.id}`}><span><span><span class="tag">${post.kind === "poll" ? "[Encuesta]" : `[${translate(shortName(post.area))}]`}</span> <strong class="text">${post.title}</strong></span></span><${Icon} name="next" /></a></li>`)}</ul></section>`}
-      <${InstallHint} /><${Foot} />`}
+    ${me && !(me.name && me.phone && me.dept) && html`<button type="button" class="strip notice" onClick=${() => setAsks(true)}><${Icon} name="person" /><span><strong>Completa tus datos: nombre, celular y departamento</strong></span><${Icon} name="next" /></button>`}
+    ${urgent.map(([href, title, post]) => html`<a class="strip" key=${post.id} href=${href}><${Icon} name="warning" label="Urgente" /><span><strong class="text">${title}</strong></span><${Icon} name="next" /></a>`)}
+    <${Week} />
+    <div class="side"><section class="block services"><h2 class="hidden">Servicios</h2>
+        <nav class="signs" aria-label="Servicios">${activeAreas().map((area) => html`<${Tile} key=${area.id} area=${area} hasNews=${news.some((voc) => voc.area === area.id)} />`)}</nav><${Emergency} /></section>
+      <${MyBus} /><${TodayMenu} /></div>
+    ${(polls.length > 0 || others.length > 0) && html`<section class="block"><h2>De los servicios</h2><ul class="rows">${[...polls, ...others].map((post) => html`<li key=${post.id}><a class="row-link" href=${`#/a/${post.area.id}`}><span><span><span class="tag">${post.kind === "poll" ? "[Encuesta]" : `[${translate(post.area.name)}]`}</span> <strong class="text">${post.title}</strong></span></span><${Icon} name="next" /></a></li>`)}</ul></section>`}
+    <${InstallHint} /><${Foot} />
     ${asks && html`<${ProfileSheet} onClose=${() => setAsks(false)} />`}
   </div>`;
 }
 
-const SearchBox = ({ value, onInput }) => html`<label class="search"><${Icon} name="search" /><input type="search" placeholder="Platillo, parada o servicio" aria-label="Busca un platillo, parada o servicio" value=${value} onInput=${(event) => onInput(event.target.value)} /></label>`;
-function SearchResults({ text }) {
+function Tile({ area, hasNews }) {
+  const rated = sentToday("rate", area.id);
+  return html`<a href=${`#/a/${area.id}`}><span class="tile-sign"><${Sign} area=${area} />${hasNews ? html`<span class="dot">1<span class="hidden"> respuesta nueva</span></span>` : rated && html`<span class="tile-stars"><${Icon} name="star" />${rated.stars}<span class="hidden"> estrellas hoy</span></span>`}</span>
+    ${translate(area.name).replace("(", "\u200b(")}</a>`; // "청소(화장실)" puede partirse antes del paréntesis
+}
+
+/** Busca en el menú, las paradas, los materiales y los nombres de los servicios. */
+export function SearchPage() {
   const { today } = useStore();
+  const [text, setText] = useState("");
   // También se busca por el nombre en el otro idioma
   const areas = activeAreas().map((area) => ({ ...area, words: translate(area.name), topicWords: Object.fromEntries(AREAS[area.id].topics.map(([id, label]) => [id, translate(label)])) }));
-  const found = searchPortal(areas, text, today);
-  return html`<section class="block wide" aria-live="polite">${found.length ? html`<ul class="rows">${found.map(({ area, title, note, query }, i) => html`<li key=${i}><a class="row-link" href=${`#/a/${area.id}${query && `?${query}`}`}><${Icon} name=${area.icon} /><span><strong>${title}</strong><small>${note}</small></span><${Icon} name="next" /></a></li>`)}</ul>`
-    : html`<${Empty} title="No encontramos nada">Prueba con otra palabra o elige un servicio.<//>`}</section>`;
+  const found = text.trim().length > 1 ? searchPortal(areas, text, today) : null;
+  return html`<div class="sheet"><${TitleBar}>Buscar<//><section class="block"><label class="search"><${Icon} name="search" /><input type="search" placeholder="Platillo, parada o servicio" aria-label="Busca un platillo, parada o servicio" value=${text} onInput=${(event) => setText(event.target.value)} /></label>
+    <div aria-live="polite">${found && (found.length ? html`<ul class="rows">${found.map(({ area, title, note, query }, i) => html`<li key=${i}><a class="row-link" href=${`#/a/${area.id}${query && `?${query}`}`}><${Sign} area=${area} size="small" /><span><strong>${title}</strong><small>${note}</small></span><${Icon} name="next" /></a></li>`)}</ul>`
+      : html`<${Empty} title="No encontramos nada">Prueba con otra palabra o elige un servicio.<//>`)}</div></section></div>`;
 }
 
 /** La siguiente comida del día con sus platillos y la pregunta de si uno va a comer. */
@@ -68,7 +69,7 @@ function Emergency() {
   const [isOpen, setOpen] = useState(false);
   const guard = areaOf("vigilancia").phone;
   const calls = [["911", "Emergencias 911", "Ambulancia, bomberos o policía"], medical && [medical, "Servicio médico de la planta", medical], guard && [guard, "Vigilancia", guard]].filter(Boolean);
-  return html`<button type="button" onClick=${() => setOpen(true)}><${Icon} name="sos" />Emergencia</button>
+  return html`<button type="button" class="row-link emergency" onClick=${() => setOpen(true)}><${Icon} name="sos" /><span><strong>Emergencia</strong><small>Teléfonos para pedir ayuda</small></span><${Icon} name="next" /></button>
     ${isOpen && html`<${Dialog} title="Emergencia" onClose=${() => setOpen(false)}><ul class="rows">${calls.map(([number, name, note]) => html`<li key=${name}><a class="row-link" href=${`tel:${number.replace(/[^\d+]/g, "")}`}><${Icon} name="phone" /><span><strong>${name}</strong><small>${note}</small></span></a></li>`)}</ul><//>`}`;
 }
 function Foot() {

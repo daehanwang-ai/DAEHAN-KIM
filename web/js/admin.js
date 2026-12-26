@@ -144,7 +144,7 @@ function Notices({ area, isOwner }) {
   return html`<section class="box owner-notices"><div class="section-head"><h2>Avisos de Servicios Generales</h2>
       ${notices.data.length > fresh.length && html`<button type="button" class="link" onClick=${() => setShowsAll(!showsAll)}>${showsAll ? "Ver solo los nuevos" : `Ver leídos (${notices.data.length - fresh.length})`}</button>`}</div>
     ${!shown.length && html`<p class="hint">No tienes avisos nuevos.</p>`}
-    ${shown.map((notice) => html`<article key=${notice.id} class="post"><h3>${notice.title}</h3><p class="text">${notice.text}</p><${Translate} text=${notice.text} />
+    ${shown.map((notice) => html`<article key=${notice.id} class="post"><h3 class="text">${notice.title}</h3><p class="text">${notice.text}</p><${Translate} text=${notice.text} />
       <p class="hint">${momentTitle(notice.createdAt, today)}${notice.readAt ? `. Leído ${momentTitle(notice.readAt, today).toLowerCase()}` : ""}</p>
       ${!notice.readAt && !isOwner && html`<div class="buttons"><button type="button" class="button outline small" disabled=${busy} onClick=${() => read(notice)}>Marcar como leído</button></div>`}</article>`)}
   </section>`;

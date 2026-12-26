@@ -27,7 +27,7 @@ export function AreaPage({ id, place = "", search = "", topic = "" }) {
   const open = [...vocs.values()].filter((voc) => voc.area === id && voc.status !== "done");
   const close = () => setSheet(null);
 
-  return html`<div class="sheet area-page"><${TitleBar}>${area.name}<//>
+  return html`<div class="sheet area-page"><${TitleBar} area=${area}>${area.name}<//>
     <${PostList} area=${area} title="Avisos" posts=${live.filter((post) => ["notice", "closed"].includes(post.kind))} />
     <${PostList} area=${area} title="Encuestas" posts=${live.filter((post) => post.kind === "poll")} />
     ${id === "comedor" && html`<${Dishes} area=${area} />`}
@@ -74,13 +74,13 @@ function Post({ area, post }) {
   const { today } = useStore();
   const routes = area.posts.filter(({ id }) => post.routes.includes(id)).map(routeName);
   return html`<article class=${`post ${post.urgent ? "urgent" : ""}`}>
-    <h3>${post.urgent && html`<${Icon} name="warning" label="Urgente" />`}${post.title || "Sin servicio"}</h3>
+    <h3>${post.urgent && html`<${Icon} name="warning" label="Urgente" />`}<span class="text">${post.title}</span></h3>
     ${post.kind === "menu" && html`<p class="hint">${rangeTitle(post.from, post.to)}</p>`}
     ${post.day && html`<p class="hint">${post.until > post.day ? rangeTitle(post.day, post.until) : dayTitle(post.day, today)}</p>`}${routes.length > 0 && html`<p class="hint">${routes.join(", ")}</p>`}
-    ${post.text && html`<p class="text">${post.text}</p>`}<${Translate} text=${[post.title, post.text, ...post.options].filter(Boolean).join("\n")} />
+    ${post.text && html`<p class="text">${post.text}</p>`}
     <${Attachments} post=${post} />
     ${post.kind === "poll" && html`<${Poll} area=${area} post=${post} />`}${post.kind === "notice" && post.ack && html`<${Ack} area=${area} post=${post} />`}
-    <${ShareLink} title=${post.title} hash=${`#/a/${area.id}`} />
+    <div class="post-tools"><${Translate} text=${[post.title, post.text, ...post.options].filter(Boolean).join("\n")} /><${ShareLink} title=${post.title} hash=${`#/a/${area.id}`} /></div>
   </article>`;
 }
 
@@ -119,7 +119,7 @@ function Route({ area, post, stop: mine, onStop, isPinned, isOpen, onPin }) {
   useEffect(() => { if (isOpen) setOpen(true); }, [isOpen]);
   return html`<article class="post route">
     <h3><button type="button" class="route-head" aria-expanded=${open ? "true" : "false"} onClick=${() => setOpen(!open)}>
-      <span><strong>${post.title}</strong><small>${routeTimes(post) || "Ver detalles"}</small>${(state || isPinned) && html`<span class="meta">${state && html`<${StateBadge} state=${state} />`}${isPinned && html`<span class="badge">Mi ruta</span>`}</span>`}</span><${Icon} name="next" /></button></h3>
+      <span><strong class="text">${post.title}</strong><small>${routeTimes(post) || "Ver detalles"}</small>${(state || isPinned) && html`<span class="meta">${state && html`<${StateBadge} state=${state} />`}${isPinned && html`<span class="badge">Mi ruta</span>`}</span>`}</span><${Icon} name="next" /></button></h3>
     ${open && html`<div class="route-body">
       ${post.text && html`<p class="text">${post.text}</p>`}
       ${post.stops.length > 0 && html`${mine ? html`<${Arrival} area=${area} post=${post} stop=${mine} /><p class="hint">Según el horario y lo que reporta transporte; no es GPS.</p><div class="buttons"><button type="button" class="button small" onClick=${() => setJoins(true)}>Inscribirme en esta parada</button><${Remind} post=${post} stop=${mine} /></div>` : html`<p class="hint">Toca tu parada para ver cuánto falta.</p>`}

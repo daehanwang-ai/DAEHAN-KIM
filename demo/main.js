@@ -11,6 +11,7 @@ import mexicano from "./archivos/menu-mexicano.jpg";
 import routePage from "./archivos/ruta-1-centro.jpg";
 import { DEMO_EMPLOYEE, DEMO_PASSWORDS, fillDemo } from "./datos.js";
 import { createFakeFirebase } from "./firebase-falso.js";
+import { DEMO_RULES } from "./reglas-ejemplo.js";
 
 globalThis.semexPdfjs = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
 const PREFIX = "semex-demo6-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
@@ -33,6 +34,11 @@ let isReady = false;
 const firebase = createFakeFirebase({ now, journal: (entry) => { if (isReady) { journal.push(entry); storage.set("diario", journal); } } });
 const config = { apiKey: "demo", projectId: "demo", authDomain: "demo", databaseId: "demo" };
 await fillDemo(firebase, { config, now: start, menus: { coreano, mexicano }, menuSize: { w: 1400, h: 1036 }, routePage, routeSize: { w: 1287, h: 909 } });
+// Las reglas se guardan cifradas, igual que en el panel; con la hora de inicio, el teléfono no las vuelve a descargar
+const hr = new Map();
+const office = createBackend({ config, storage: { get: (key) => hr.get(key) ?? null, set: (key, value) => hr.set(key, value), remove: (key) => hr.delete(key) }, files: { get: async () => undefined, set: async () => {} }, fetch: firebase.fetch, now: () => start });
+await office.signInAdmin("nomina", DEMO_PASSWORDS.nomina);
+await office.saveRules(DEMO_RULES);
 journal.forEach(firebase.replay);
 isReady = true;
 
@@ -52,7 +58,7 @@ bar.addEventListener("click", ({ target }) => {
   else return;
   location.reload();
 });
-bar.querySelector("[data-claves]").textContent = `직원 ${DEMO_EMPLOYEE.number} 비밀번호 ${DEMO_EMPLOYEE.password} / 1차 관리자 ${DEMO_PASSWORDS[OWNER]} / 식당 ${DEMO_PASSWORDS.comedor} / 버스 ${DEMO_PASSWORDS.transporte}`;
+bar.querySelector("[data-claves]").textContent = `직원 ${DEMO_EMPLOYEE.number} 비밀번호 ${DEMO_EMPLOYEE.password} / 1차 관리자 ${DEMO_PASSWORDS[OWNER]} / 식당 ${DEMO_PASSWORDS.comedor} / 버스 ${DEMO_PASSWORDS.transporte} / 인사과 ${DEMO_PASSWORDS.nomina}`;
 
 const root = document.getElementById("app");
 root.replaceChildren();

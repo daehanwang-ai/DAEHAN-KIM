@@ -34,11 +34,11 @@ export function qrPng(text) {
 export function Poster({ url, area, place, onClose }) {
   const printer = useRef(null);
   useEffect(() => { scrollTo(0, 0); printer.current.focus(); }, []);
-  return html`<main><div class="poster-tools"><button type="button" class="button quiet" onClick=${onClose}><${Icon} name="back" />Volver</button><button type="button" class="button" ref=${printer} onClick=${() => print()}><${Icon} name="print" />Imprimir</button></div>
-    ${spanish`<article class="poster" lang="es" style=${{ "--area": area?.color ?? "#1428A0" }}>
-      <header><span class="sign"><${Icon} name=${area?.icon ?? "star"} /></span><div><p>${area?.name ?? "Servicios de la planta"}</p>${place && spanish`<small>${place}</small>`}</div></header>
-      <h1>Escanea y opina</h1><${QrPicture} text=${url} />
-      <p class="poster-steps">Abre la cámara de tu teléfono, apunta al código y toca las estrellas. No necesitas instalar nada.</p>
+  return html`<main><div class="poster-tools"><button type="button" class="button outline" onClick=${onClose}>Volver</button><button type="button" class="button" ref=${printer} onClick=${() => print()}><${Icon} name="print" />Imprimir</button></div>
+    ${spanish`<article class="poster" lang="es">
+      <header><div><p>${area?.name ?? "Servicios de la planta"}</p>${place && spanish`<small>${place}</small>`}</div></header>
+      <h1>${area ? "Escanea y opina" : "Escanea y entra"}</h1><${QrPicture} text=${url} />
+      <p class="poster-steps">${area ? "Abre la cámara de tu teléfono, apunta al código y toca las estrellas. No necesitas instalar nada." : "Calendario, tiempo extra, camión, menú y reportes. Abre la cámara de tu teléfono y apunta al código. No necesitas instalar nada."}</p>
       <footer><img src="img/logo.webp" alt="SEMEX" width="87" height="64" /><p>Entra con tu número de empleado</p></footer>
     </article>`}</main>`;
 }
