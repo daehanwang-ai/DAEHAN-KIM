@@ -2,7 +2,7 @@
 // Lo ejecuta deploy/desplegar.sh. Variables: TOKEN, PROJECT, DATABASE, SITE, OWNER_PASSWORD (opcional). CONFIG y FIRESTORE_URL solo para pruebas.
 import { createBackend, loginOf } from "../web/js/backend.js";
 import { AREA_IDS, dayOf, slotOf } from "../web/js/logic.js";
-import { createRest, SERVER_TIME } from "../web/js/rest.js";
+import { createRest } from "../web/js/rest.js";
 
 const { TOKEN, PROJECT, DATABASE, SITE, OWNER_PASSWORD, CONFIG, FIRESTORE_URL = "https://firestore.googleapis.com" } = process.env;
 const NUMBER = `PRUEBA${Date.now().toString(36).slice(-6).toUpperCase()}`; // no coincide con ningún empleado
@@ -58,6 +58,17 @@ if (config) {
     created.push(`areas/${AREA}/ratings/${id}`, `receipts/${rating.receipt}`, `personal/${phone.me().key}/sent/${slot}`);
   });
   await check("같은 날 두 번째 별점은 막힙니다", () => mustFail(() => phone.sendRating(AREA, { stars: 1, option: "", aspect: "trato", comment: "" }), ["used"]));
+  await check("담당자가 남긴 처리 예정일과 해결 답변이 VOC를 보낸 휴대폰에 도착합니다", async () => {
+    const day = dayOf(phone.serverNow());
+    const id = await phone.sendVoc(AREA, { topic: "otro", place: "", text: "설치 점검용 글입니다. 잠시 뒤 자동으로 지워집니다.", contact: "", photo: null });
+    const path = `areas/${AREA}/voc/${id}`;
+    created.push(path, `personal/${phone.me().key}/sent/${slotOf(day, "voc", AREA)}`, `receipts/${(await server.get(path)).data.receipt}`);
+    for (const change of [{ status: "progress", due: day, reply: "처리 중" }, { status: "done", due: day, reply: "해결" }]) {
+      await server.commit([server.merge(path, change)]);
+      const seen = (await phone.readVocs([{ id, area: AREA }])).get(id); // lo mismo que consulta el teléfono para abrir la ventana de aviso
+      if (Object.entries(change).some(([name, value]) => seen[name] !== value)) throw new Error(`휴대폰에는 ${seen.status} 상태로 보입니다`);
+    }
+  });
   await check("투표는 한 사람당 한 표만 셉니다", async () => {
     const ballot = `prueba-${NUMBER.toLowerCase()}`;
     for (const choice of ["o1", "o2"]) await phone.vote(AREA, ballot, choice); // cambia de opinión

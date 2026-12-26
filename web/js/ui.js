@@ -182,11 +182,12 @@ export function Dialog({ title, onClose, wide, children }) {
   </dialog>`;
 }
 
-export function Confirm({ title, children, action, busy, problem, onConfirm, onClose }) {
+/** [keep]: el botón para no hacerlo. Si la acción ya es cancelar algo, otro nombre. */
+export function Confirm({ title, children, action, keep = "Cancelar", busy, problem, onConfirm, onClose }) {
   return html`<${Dialog} title=${title} onClose=${onClose}>
     <p>${children}</p>
     <${ProblemText}>${problem}<//>
-    <div class="buttons"><button type="button" class="button quiet" onClick=${onClose}>Cancelar</button>
+    <div class="buttons"><button type="button" class="button quiet" onClick=${onClose}>${keep}</button>
       <button type="button" class="button danger" disabled=${busy} onClick=${onConfirm}>${action}</button></div>
   <//>`;
 }

@@ -32,7 +32,7 @@ export function Passengers() {
     <ul class="rows publications">${routes.map((post) => {
       const runs = isRunning(data, post.id, day, today);
       return html`<li key=${post.id} class="record"><div><strong>${routeName(post)}</strong><p class="hint">${routeTimes({ ...post, shift: "" })}${counts.data && `, ${counts.data[post.id]} ${counts.data[post.id] === 1 ? "inscrito" : "inscritos"}`}</p>${!runs && html`<p><span class="badge bad">Ese día no pasa</span></p>`}</div>
-        <div class="buttons"><button type="button" class="button outline small" aria-label=${`Lista de ${routeName(post)}`} aria-expanded=${open === post.id ? "true" : "false"} onClick=${() => setOpen(open === post.id ? null : post.id)}>${open === post.id ? "Cerrar lista" : "Ver lista"}</button></div>
+        <div class="buttons"><button type="button" class="button outline small" aria-label=${`${open === post.id ? "Cerrar" : "Ver"} lista de ${routeName(post)}`} aria-expanded=${open === post.id ? "true" : "false"} onClick=${() => setOpen(open === post.id ? null : post.id)}>${open === post.id ? "Cerrar lista" : "Ver lista"}</button></div>
         ${open === post.id && html`<div class="roster"><${Boarding} key=${`${post.id}${day}`} post=${post} day=${day} /></div>`}</li>`;
     })}</ul>
     ${routes.length > 0 && html`<div class="buttons"><button type="button" class="link" disabled=${exporting.busy} onClick=${download}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar los que no subieron este mes"}</button></div>`}<${ProblemText}>${exporting.problem}<//></section>`;

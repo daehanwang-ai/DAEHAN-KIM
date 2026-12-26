@@ -23,7 +23,7 @@ export function wordsOf({ type, area, post, extra, name }) {
   const when = [post.time, post.place].filter(Boolean).join(", ");
   if (type === "off") return [title || holidayOf(post.day) || "Día de descanso", post.nobus ? translate("Sin camiones") : when];
   if (type === "closed") {
-    const routes = areaOf("transporte").posts.filter(({ id }) => post.routes.includes(id)).map(routeName);
+    const routes = areaOf("transporte").posts.filter(({ id }) => post.routes.includes(id)).map((route) => translate(routeName(route)));
     return [CLOSED[area]?.[0] ?? areaOf(area).name, [routes.join(", "), title].filter(Boolean).join(". ")];
   }
   return [title, [when, area && translate(areaOf(area).name)].filter(Boolean).join(", ")];

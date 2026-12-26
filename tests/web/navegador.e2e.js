@@ -1146,7 +1146,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await reload(bus);
       const route = bus.locator(".publications > li", { hasText: "Ruta 1 Centro, Turno 1" });
       await see(route.getByText(/1 inscrito/));
-      await press(route, "Lista de Ruta 1 Centro, Turno 1");
+      await press(route, "Ver lista de Ruta 1 Centro, Turno 1");
       await see(route.locator(".check", { hasText: "Ana Ruiz" }));
       await press(route, "Guardar quién subió"); // nadie la marcó: no subió
       await see(route.getByRole("heading", { name: "No subieron: 1" }));
