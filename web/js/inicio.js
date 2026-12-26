@@ -7,7 +7,7 @@ import { activeAreas, areaOf, useStore } from "./store.js";
 import { Dialog, Empty, Icon, Sign } from "./ui.js";
 import { MealAsk } from "./votes.js";
 
-export const SearchBox = ({ value, onInput }) => html`<label class="search"><${Icon} name="search" /><input type="search" placeholder="Busca un platillo, parada o servicio" aria-label="Busca un platillo, parada o servicio" value=${value} onInput=${(event) => onInput(event.target.value)} /></label>`;
+export const SearchBox = ({ value, onInput }) => html`<label class="search"><${Icon} name="search" /><input type="search" placeholder="Platillo, parada o servicio" aria-label="Busca un platillo, parada o servicio" value=${value} onInput=${(event) => onInput(event.target.value)} /></label>`;
 export function SearchResults({ text }) {
   const { today } = useStore();
   // También se busca por el nombre en el otro idioma

@@ -311,6 +311,7 @@ test("publicar: cada proveedor cambia solo su parte del portal y sus archivos", 
 
   await denied(vendor.publish("transporte", post));
   await denied(vendor.saveAreas({ comedor: { on: false } }), "ajustes");
+  await denied(vendor.saveDesign("clasico"), "diseño");
   await denied(vendor.direct.commit([server.merge("public/portal", { transporte: { posts: [], wall: [] }, last: "comedor" })]), "disfrazar el área");
   await denied(vendor.direct.commit([server.merge("public/portal", { comedor: { posts: Array(41).fill({ id: "x" }), wall: [] }, last: "comedor" })]), "demasiadas");
   await denied(vendor.direct.commit([server.create(`files/${id()}`, { area: "transporte", type: "image/jpeg", data: bytes(10), createdAt: SERVER_TIME })]), "archivo de otra área");

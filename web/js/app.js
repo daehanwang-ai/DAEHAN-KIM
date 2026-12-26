@@ -8,7 +8,7 @@ import { startLanguage } from "./idioma.js";
 import { Emergency, InstallHint, SearchBox, SearchResults, TodayMenu } from "./inicio.js";
 import { AREA_IDS, AREAS, isLive, rangeTitle } from "./logic.js";
 import { MinePage } from "./mine.js";
-import { activeAreas, areaOf, loadMine, loadPortal, refreshOnReturn, sentToday, useStore } from "./store.js";
+import { activeAreas, areaOf, dressAsBefore, loadMine, loadPortal, refreshOnReturn, sentToday, useStore } from "./store.js";
 import { Icon, LanguageButton, LoadProblem, Loading, Sign, Title, Toasts, useLoad } from "./ui.js";
 
 const readRoute = (hash = location.hash) => {
@@ -98,6 +98,7 @@ export async function startApp(root) {
   // Quien administra no tiene número de empleado: el QR lo lleva directo a su panel
   if (!api.me() && api.admin() && ["", "#", "#/"].includes(location.hash)) location.replace(`#/admin/${api.admin().id}`);
   await startLanguage();
+  dressAsBefore();
   render(html`<${App} />`, root);
   await loadPortal();
   loadMine();

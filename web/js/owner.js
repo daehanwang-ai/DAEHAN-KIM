@@ -6,7 +6,7 @@ import { hours } from "./charts.js";
 import { readTextFile } from "./files.js";
 import {
   accountsCsv,
-  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, employeePasswordProblem, isFutureTag, isLate, isNumber, LIMITS, momentTitle, movePeriod, oneDecimal, passwordProblem,
+  addCounts, AREA_IDS, AREAS, bucketsOf, cleanNumber, dayOf, DESIGNS, employeePasswordProblem, isFutureTag, isLate, isNumber, LIMITS, momentTitle, movePeriod, oneDecimal, passwordProblem,
   periodOf, periodTag, randomDigits, randomText, readAccounts, summarize, vocStats,
 } from "./logic.js";
 import { Poster, qrPng, QrPicture } from "./qr.js";
@@ -14,7 +14,7 @@ import { reportText } from "./reporte.js";
 import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
 import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Sign, toast, useAction, useLoad } from "./ui.js";
 
-const TABS = [["resumen", "Comparativo"], ["accesos", "Accesos"], ["empleados", "Empleados"], ["avisos", "Avisos"], ["qr", "Códigos QR"], ["areas", "Áreas"]];
+const TABS = [["resumen", "Comparativo"], ["accesos", "Accesos"], ["empleados", "Empleados"], ["avisos", "Avisos"], ["qr", "Códigos QR"], ["areas", "Áreas"], ["diseno", "Diseño"]];
 const random = (size) => crypto.getRandomValues(new Uint8Array(size));
 const newPassword = () => randomText(random(8)).replace(/(.{4})/, "$1-");
 const siteUrl = () => `${location.origin}${location.pathname}`;
@@ -24,7 +24,7 @@ export function Owner({ tab = "resumen", onLeave, onDenied }) {
   if (poster) return html`<${Poster} ...${poster} onClose=${() => setPoster(null)} />`;
   return html`<${Shell} title="Propietario" icon="key" color="#1428A0" tabs=${TABS} tab=${tab} base="#/admin/owner" onLeave=${onLeave}>
     ${tab === "accesos" ? html`<${Passwords} />` : tab === "avisos" ? html`<${NoticesToAreas} />` : tab === "qr" ? html`<${QrCodes} onPrint=${setPoster} />`
-      : tab === "empleados" ? html`<${Employees} />` : tab === "areas" ? html`<${AreaSettings} />` : html`<${Comparison} onDenied=${onDenied} />`}
+      : tab === "empleados" ? html`<${Employees} />` : tab === "areas" ? html`<${AreaSettings} />` : tab === "diseno" ? html`<${DesignSettings} />` : html`<${Comparison} onDenied=${onDenied} />`}
   <//>`;
 }
 
@@ -350,4 +350,20 @@ function AreaSettings() {
     <h2>Emergencias</h2><p>En el inicio hay un botón de emergencia con el 911, el teléfono de Vigilancia y, si lo escribes aquí, el del servicio médico.</p>
     <${Field} label="Teléfono del servicio médico" type="tel" value=${medical} max=${LIMITS.phone} onInput=${setMedical} />
     <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar áreas"}</button></form>`;
+}
+
+// ---------------------------------------------------------------- Diseño
+const DESIGN_TEXTS = {
+  azulejo: ["Talavera y dancheong", "Azulejo de Puebla y papel picado con las flores de los templos coreanos"],
+  clasico: ["Clásico", "Blanco y azul, sin adornos"],
+};
+function DesignSettings() {
+  const { design } = useStore();
+  const { busy, problem, run } = useAction();
+  const choose = async (id) => { if (id !== design && !busy && !(await run(async () => { await api.saveDesign(id); await loadPortal(); }))) toast("Diseño guardado. Los empleados lo verán al abrir la página."); };
+  return html`<section class="stack"><h2>Diseño de la página</h2><p>Toca un diseño para usarlo. Tú lo ves al instante y los empleados, la próxima vez que abran la página. Puedes regresar al otro cuando quieras: el código QR y los datos no cambian.</p>
+    <div class="designs">${DESIGNS.map((id) => html`<button key=${id} type="button" class="card design" aria-pressed=${id === design} onClick=${() => choose(id)}>
+      <span class="sample ${id}" aria-hidden="true">${["comedor", "transporte", "limpieza", "general"].map((area) => html`<i key=${area} style=${{ "--area": AREAS[area].color }}></i>`)}</span>
+      <strong>${DESIGN_TEXTS[id][0]}</strong><small>${DESIGN_TEXTS[id][1]}</small>${id === design && html`<span class="badge good">En uso</span>`}</button>`)}</div>
+    <${ProblemText}>${problem}<//></section>`;
 }

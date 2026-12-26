@@ -130,14 +130,21 @@ test("coreano: frases completas, con datos dentro, fechas y listas; lo desconoci
 });
 
 const css = fs.readFileSync(new URL("../../web/css/app.css", import.meta.url), "utf8");
-const colors = Object.fromEntries([...css.matchAll(/--([\w-]+): (#[0-9A-Fa-f]{6}|#fff)\b/g)].map(([, name, color]) => [name, color === "#fff" ? "#FFFFFF" : color]));
+/** Colores de cada diseño: "azulejo" parte de la lista de :root y cambia algunos. */
+const colorsOf = (selector) => Object.fromEntries([...css.slice(css.indexOf(`${selector} {`)).split("\n}")[0].matchAll(/--([\w-]+): (#[0-9A-Fa-f]{6}|#fff)\b/g)].map(([, name, color]) => [name, color === "#fff" ? "#FFFFFF" : color]));
+const palettes = { clasico: colorsOf(":root"), azulejo: { ...colorsOf(":root"), ...colorsOf(':root[data-design="azulejo"]') } };
 /** Contraste entre dos colores, de 1 a 21, como lo define WCAG 2.1. */
 function contrast(...pair) {
   const [light, dark] = pair.map((color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)))
     .map(([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b).sort((a, b) => b - a);
   return (light + 0.05) / (dark + 0.05);
 }
-test("colores: los textos tienen contraste de 4.5 o más; bordes, estrellas, barras y el marco del teclado, de 3 o más", () => {
+test("diseño: sin elección es el primero; una elección desconocida no deja la página sin estilo", () => {
+  assert.deepEqual([null, {}, { settings: {} }, { settings: { design: "clasico" } }, { settings: { design: "azulejo" } }, { settings: { design: "<x>" } }].map(logic.designOf), ["azulejo", "azulejo", "azulejo", "clasico", "azulejo", "azulejo"]);
+  assert.deepEqual(Object.keys(palettes).sort(), [...logic.DESIGNS].sort());
+  assert.notEqual(palettes.azulejo.blue, palettes.clasico.blue);
+});
+for (const [design, colors] of Object.entries(palettes)) test(`colores del diseño ${design}: los textos tienen contraste de 4.5 o más; bordes, estrellas, barras y el marco del teclado, de 3 o más`, () => {
   const { white, paper, fill, blue, night, ink } = colors;
   const texts = [["ink", paper, white, fill], ["ink-2", paper, white, fill, colors["blue-soft"], colors["warn-paper"]], ["blue", paper, white, colors["blue-soft"]], ["danger", paper, white], ["danger-ink", white, colors["danger-paper"]], ["warn", colors["warn-paper"]], ["ok", colors["ok-paper"]], ["night-ink", night], ["white", blue, colors["blue-dark"], colors.danger, night, ink]];
   const marks = [["edge", paper, white, fill], ["star", paper, white], ["blue", paper, white], ["bar", white], ["bar-bad", white], ["bar-on", white]]; // blue: también es el marco del teclado
@@ -147,7 +154,7 @@ test("colores: los textos tienen contraste de 4.5 o más; bordes, estrellas, bar
 });
 test("estilos: colores, tamaños de letra y esquinas salen de la lista de :root", () => {
   const rules = css.slice(css.indexOf("*, ::before"));
-  assert.deepEqual(rules.match(/#[0-9A-Fa-f]{3,8}\b|font-size: [\d.]+\w+|border-radius: (?!4px|2px|0 4px|0 0 var|50%|28%)\d\S*/g) ?? [], []);
+  assert.deepEqual(rules.match(/#[0-9A-Fa-f]{3,8}\b|font-size: [\d.]+\w+|border-radius: (?!0;|4px|2px|0 4px|0 0 var|50%|28%|16%)\d\S*/g) ?? [], []);
   const used = new Set([...css.matchAll(/var\(--([\w-]+)\)/g)].map(([, name]) => name));
   assert.deepEqual([...css.slice(0, css.indexOf("*, ::before")).matchAll(/--([\w-]+):/g)].map(([, name]) => name).filter((name) => !used.has(name)), [], "valores que nadie usa");
 });

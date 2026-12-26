@@ -447,6 +447,7 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   /** Número de quien escribió un VOC. Solo lo puede leer el propietario. */
   const readVocAuthor = async (voc) => (await panel.get(`receipts/${voc.receipt}`)).data?.number ?? null;
   const saveAreas = (areas, medical) => changePortal("settings", (settings) => ({ ...settings, areas, medical }));
+  const saveDesign = (design) => changePortal("settings", (settings) => ({ ...settings, design }));
 
   return {
     serverNow, openPortal, readFile,
@@ -454,7 +455,7 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     admin, signInAdmin, signOutAdmin, isAdminValid,
     countTags, forgetCounts, listRatings, listVoc, listCheers, replyVoc, removeSent,
     publish, changePost, removePost, showCheer, saveRow, removeRow, saveDish, removeDish, readDishes, readCatalog, saveCatalog, listNotices, sendNotice, markRead, removeNotice,
-    listAccess, listPasswords, setPassword, removePassword, changeOwnerPassword, saveAreas,
+    listAccess, listPasswords, setPassword, removePassword, changeOwnerPassword, saveAreas, saveDesign,
     readAccount, listAccounts, countAccounts, saveAccounts, removeAccount, readVocAuthor,
   };
 }

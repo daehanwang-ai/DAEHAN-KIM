@@ -2,9 +2,9 @@
 import { useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { changeLanguage } from "./idioma.js";
-import { AREA_IDS, AREAS, cleanPortal, dayOf, medicalOf } from "./logic.js";
+import { AREA_IDS, AREAS, cleanPortal, dayOf, DESIGNS, designOf, medicalOf } from "./logic.js";
 
-const state = { areas: null, medical: "", error: null, today: null, sent: [], news: 0, ended: false }; // ended: la cuenta dejó de valer en este teléfono
+const state = { areas: null, medical: "", design: DESIGNS[0], error: null, today: null, sent: [], news: 0, ended: false }; // ended: la cuenta dejó de valer en este teléfono
 const listeners = new Set();
 let version = 0; // sube con cada cambio
 let loadedAt = 0;
@@ -29,19 +29,39 @@ export async function switchLanguage() {
   await changeLanguage();
   change({});
 }
+/** Aplica el diseño que eligió el propietario. Se recuerda en el teléfono para que la página no cambie de aspecto mientras carga. */
+const DESIGN = "semex-diseno";
+function dress(design) {
+  document.documentElement.dataset.design = design;
+  try { localStorage.setItem(DESIGN, design); } catch { /* sin memoria se ve un instante el primero */ }
+}
+export function dressAsBefore() {
+  let last = null;
+  try { last = localStorage.getItem(DESIGN); } catch { /* sin memoria */ }
+  document.documentElement.dataset.design = designOf({ settings: { design: last } });
+}
 export async function loadPortal() {
   try {
     const portal = await api.openPortal();
     loadedAt = Date.now();
-    change({ areas: cleanPortal(portal), medical: medicalOf(portal), error: null, today: dayOf(api.serverNow()) });
+    const design = designOf(portal);
+    dress(design);
+    change({ areas: cleanPortal(portal), medical: medicalOf(portal), design, error: null, today: dayOf(api.serverNow()) });
   } catch (error) {
     if (!state.areas) change({ error });
   }
 }
-/** Al volver a la página después de un rato, trae lo nuevo. */
+const openedAt = Date.now();
+const isWriting = () => document.querySelector("dialog[open]") || [...document.querySelectorAll("input, textarea")].some(({ type, value }) => !["checkbox", "radio"].includes(type) && value);
+const isOnline = () => fetch(location.pathname, { cache: "no-cache" }).then(({ ok }) => ok, () => false);
+/** Al volver a la página después de un rato, trae lo nuevo. Si lleva más de una hora abierta la recarga entera: así también llega la versión nueva del sitio. */
 export function refreshOnReturn() {
-  document.addEventListener("visibilitychange", () => {
+  document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState !== "visible" || Date.now() - loadedAt < 3 * 60e3) return;
+    if (Date.now() - openedAt > 3600e3 && !isWriting() && (await isOnline())) {
+      location.reload();
+      return;
+    }
     loadPortal();
     loadMine();
   });

@@ -97,7 +97,8 @@ export function createFakeFirebase({ now = Date.now, journal = null, delay = 120
 
   return {
     commit, addAccount,
-    replay: ({ time, writes, account }) => (account ? accounts.set(account[0], account[1]) : commit(writes, time)),
+    // Lo del diario ya se aceptó una vez: se escribe sin volver a comparar versiones, que al reabrir la página son otras
+    replay: ({ time, writes, account }) => (account ? accounts.set(account[0], account[1]) : writes.forEach((change) => write(change, time))),
     async fetch(address, { body }) {
       await new Promise((resolve) => setTimeout(resolve, delay));
       const url = new URL(address);

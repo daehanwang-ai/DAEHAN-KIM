@@ -85,6 +85,8 @@ async function rate(page, stars, aspect) {
 async function checkLayout(page, name) {
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(wide <= 0, `${name}: se sale ${wide}px de la pantalla`);
+  const logo = await page.evaluate(() => document.querySelector(".brand img")?.clientWidth ?? 58);
+  assert.ok(logo >= 50, `${name}: el logotipo quedó de ${logo}px`);
 }
 /** Las barras de una gráfica no se tocan ni sus textos se enciman, tampoco con 31 días en un teléfono angosto. */
 async function checkColumns(page, name) {
@@ -940,6 +942,69 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(await employee.getByRole("link", { name: /Llamar/ }).getAttribute("href"), "tel:4425550100");
     });
 
+    await t.test("diseño: el propietario lo elige en su panel, los empleados lo ven al abrir la página y se puede regresar", async () => {
+      const designOf = (page) => page.evaluate(() => document.documentElement.dataset.design);
+      const choose = async (name) => {
+        await go(owner, "#/admin/owner/diseno");
+        await press(owner, name);
+        await see(owner.locator('.design[aria-pressed="true"]', { hasText: name }));
+      };
+      assert.deepEqual([await designOf(owner), await designOf(employee)], ["azulejo", "azulejo"]);
+      await choose(/Clásico/);
+      await see(owner.getByText("Diseño guardado. Los empleados lo verán al abrir la página."));
+      assert.equal(await designOf(owner), "clasico");
+      await go(owner, "#/admin/owner/areas");
+      await press(owner, "Guardar áreas"); // guardar otra cosa no regresa el diseño
+      await see(owner.getByText("Áreas guardadas"));
+      const visitor = await open(); // teléfono nuevo, todavía sin entrar
+      await see(visitor.getByLabel("Número de empleado"));
+      await go(employee, "#/");
+      await reload(employee);
+      await see(employee.getByText("Buzón general")); // y elegir el diseño no borró los nombres de las áreas
+      assert.deepEqual([await designOf(visitor), await designOf(employee), await designOf(owner)], ["clasico", "clasico", "clasico"]);
+      for (const [page, address] of [[visitor, "#/"], [employee, "#/"], [employee, "#/a/comedor"], [employee, "#/a/transporte"], [owner, "#/admin/owner/resumen"], [owner, "#/admin/owner/diseno"]]) {
+        await go(page, address);
+        await page.locator(".loading").first().waitFor({ state: "detached" });
+        const size = page.viewportSize();
+        for (const width of [320, 390, 1280]) { await page.setViewportSize({ width, height: 800 }); await checkLayout(page, `diseño clásico, ${address} a ${width}px`); }
+        await page.setViewportSize(size);
+        await checkAccessibility(page, `diseño clásico, ${address}`);
+      }
+      await choose(/Talavera/);
+      assert.equal(await designOf(owner), "azulejo");
+      await visitor.context().close();
+    });
+
+    await t.test("página que quedó abierta: al volver trae lo nuevo, después de una hora también la versión nueva, y no borra lo que se escribía", async () => {
+      const comeBack = (minutes) => employee.evaluate((later) => {
+        const opened = Date.now();
+        Date.now = () => opened + later * 60e3;
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, minutes);
+      const isSamePage = () => employee.evaluate(() => globalThis.notReloaded === true);
+      await go(employee, "#/");
+      await see(employee.locator(".tile"));
+      await employee.evaluate(() => { globalThis.notReloaded = true; });
+      assert.equal(await employee.evaluate(() => document.documentElement.dataset.design), "clasico"); // el propietario ya eligió otro
+      await comeBack(4);
+      await see(employee.locator('html[data-design="azulejo"] .tile'));
+      assert.equal(await isSamePage(), true);
+      await employee.getByRole("searchbox").fill("flan");
+      await comeBack(90);
+      await employee.waitForTimeout(600);
+      assert.equal(await isSamePage(), true, "con algo escrito no se recarga");
+      assert.equal(await employee.getByRole("searchbox").inputValue(), "flan");
+      await employee.getByRole("searchbox").fill("");
+      await employee.context().setOffline(true);
+      await comeBack(90);
+      await employee.waitForTimeout(600);
+      assert.equal(await isSamePage(), true, "sin conexión se queda lo que ya se veía");
+      await employee.context().setOffline(false);
+      await Promise.all([employee.waitForEvent("load"), comeBack(90)]);
+      await see(employee.locator(".tile"));
+      assert.equal(await isSamePage(), false);
+    });
+
     await t.test("contraseña nueva: el teléfono anterior sale al enviar y con la nueva conserva su historial", async () => {
       await go(owner, "#/admin/owner/empleados");
       await press(owner, "Cambiar contraseña de 451");
@@ -1049,7 +1114,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(dialog(employee).getByText("오늘 VOC를 이미 보내셨습니다").or(dialog(employee).getByText(/VOC/)));
       await press(dialog(employee), "닫기");
       await press(owner, "한국어");
-      await collect(owner, [...["resumen", "accesos", "avisos", "qr", "empleados", "areas"].map((tab) => `#/admin/owner/${tab}`), ...areas.flatMap((id) => ["resumen", "voc", "opiniones", "vivo", "publicar"].map((tab) => `#/admin/${id}/${tab}`)), "#/admin/comedor/platillos", "#/admin/mro/materiales"]);
+      await collect(owner, [...["resumen", "accesos", "avisos", "qr", "empleados", "areas", "diseno"].map((tab) => `#/admin/owner/${tab}`), ...areas.flatMap((id) => ["resumen", "voc", "opiniones", "vivo", "publicar"].map((tab) => `#/admin/${id}/${tab}`)), "#/admin/comedor/platillos", "#/admin/mro/materiales"]);
       await go(owner, "#/admin/owner/accesos");
       await see(owner.getByRole("heading", { name: "업체별 관리자 권한" }));
       await see(owner.locator(".tabs a", { hasText: "업체 권한" }));
@@ -1063,7 +1128,7 @@ for (let round = 1; round <= ROUNDS; round++) {
 
     await t.test("todas las pantallas caben de 320 a 1280 px y cumplen accesibilidad WCAG AA", async () => {
       const screens = [[employee, ["#/", "#/a/comedor", "#/a/transporte", "#/a/vigilancia", "#/mis"]], [vendor, ["#/admin/comedor/resumen", "#/admin/comedor/voc", "#/admin/comedor/opiniones", "#/admin/comedor/vivo", "#/admin/comedor/platillos", "#/admin/comedor/publicar"]],
-        [owner, ["#/admin/owner/resumen", "#/admin/owner/accesos", "#/admin/owner/avisos", "#/admin/owner/qr", "#/admin/owner/empleados", "#/admin/owner/areas", "#/admin/transporte/vivo", "#/admin/mro/materiales"]]];
+        [owner, ["#/admin/owner/resumen", "#/admin/owner/accesos", "#/admin/owner/avisos", "#/admin/owner/qr", "#/admin/owner/empleados", "#/admin/owner/areas", "#/admin/owner/diseno", "#/admin/transporte/vivo", "#/admin/mro/materiales"]]];
       for (const [page, addresses] of screens) for (const address of addresses) {
         await go(page, address);
         await page.locator(".loading").first().waitFor({ state: "detached" });

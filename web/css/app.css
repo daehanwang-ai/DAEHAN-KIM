@@ -7,9 +7,22 @@
   --ink: #10192E; --ink-2: #48546B; --paper: #F3F5FA; --white: #fff; --fill: #E4E8F2; --line: #D3DAE6; --edge: #76829A;
   --blue: #1428A0; --blue-dark: #0F1F80; --blue-soft: #E6EBFC; --night: #0A1656; --night-ink: #C9D2F2; --focus: var(--blue);
   --star: #CB6D00; --ok: #17643A; --ok-paper: #DDF3E4; --warn: #7A4100; --warn-line: #F0D28A; --warn-paper: #FFEFC7; --danger: #B3261E; --danger-ink: #7D1813; --danger-paper: #FCE8E6;
-  --bar: #257DE0; --bar-on: #0F4A96; --bar-bad: #DC3C3D; --area: var(--blue);
+  --bar: #257DE0; --bar-on: #0F4A96; --bar-bad: #DC3C3D; --area: var(--blue); --title: var(--ink);
   --text-xs: .75rem; --text-s: .875rem; --text-m: .9375rem; --text-l: 1.0625rem; --text-xl: 1.25rem; --text-2xl: 1.5rem; --text-3xl: 1.875rem; --text-4xl: 2.25rem; --text-5xl: 3.5rem;
   --round-s: 8px; --round-m: 14px; --round-l: 18px; --round-xl: 26px; --round-full: 99px;
+  /* Adornos del diseño "azulejo": loto del dancheong, medallón, viga pintada con papel picado, orilla recortada y franjas de sarape y saekdong.
+     Los dos que se repiten terminan en 2 px vacíos que nunca se muestran: sin ellos asoma una raya donde un píxel de la página no mide un número entero de puntos */
+  --flower: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-36 -36 72 72'><circle r='35' fill='none' stroke='%23fff' stroke-opacity='.5' stroke-width='1.6'/><g fill='%23fff' fill-opacity='.3' transform='rotate(22.5)'><g id='z'><g id='z4'><g id='z2'><path d='M0 0C-1.5 -6.3 -4.4 -16.4 -4.4 -23.3C-4.4 -25.8 -1.1 -27.1 0 -31.5C1.1 -27.1 4.4 -25.8 4.4 -23.3C4.4 -16.4 1.5 -6.3 0 0z'/><path d='M0 0C-1.5 -6.3 -4.4 -16.4 -4.4 -23.3C-4.4 -25.8 -1.1 -27.1 0 -31.5C1.1 -27.1 4.4 -25.8 4.4 -23.3C4.4 -16.4 1.5 -6.3 0 0z' transform='rotate(45)'/></g><use href='%23z2' transform='rotate(90)'/></g><use href='%23z4' transform='rotate(180)'/></g></g><g fill='%23CFE9DF' stroke='%23fff' stroke-width='0.9'><g id='a'><g id='a4'><g id='a2'><path d='M0 0C-2.7 -6.2 -7.6 -13.6 -7.6 -20.5C-7.6 -25.4 -1.9 -26.7 0 -31.0C1.9 -26.7 7.6 -25.4 7.6 -20.5C7.6 -13.6 2.7 -6.2 0 0z'/><path d='M0 0C-2.7 -6.2 -7.6 -13.6 -7.6 -20.5C-7.6 -25.4 -1.9 -26.7 0 -31.0C1.9 -26.7 7.6 -25.4 7.6 -20.5C7.6 -13.6 2.7 -6.2 0 0z' transform='rotate(45)'/></g><use href='%23a2' transform='rotate(90)'/></g><use href='%23a4' transform='rotate(180)'/></g></g><g fill='%237CC2AE'><g id='b'><g id='b4'><g id='b2'><path d='M0 0C-2.0 -5.3 -5.6 -11.1 -5.6 -17.0C-5.6 -21.7 -1.4 -22.8 0 -26.5C1.4 -22.8 5.6 -21.7 5.6 -17.0C5.6 -11.1 2.0 -5.3 0 0z'/><path d='M0 0C-2.0 -5.3 -5.6 -11.1 -5.6 -17.0C-5.6 -21.7 -1.4 -22.8 0 -26.5C1.4 -22.8 5.6 -21.7 5.6 -17.0C5.6 -11.1 2.0 -5.3 0 0z' transform='rotate(45)'/></g><use href='%23b2' transform='rotate(90)'/></g><use href='%23b4' transform='rotate(180)'/></g></g><g fill='%231F7A66'><g id='c'><g id='c4'><g id='c2'><path d='M0 0C-1.2 -4.3 -3.4 -8.6 -3.4 -13.3C-3.4 -17.6 -0.8 -18.5 0 -21.5C0.8 -18.5 3.4 -17.6 3.4 -13.3C3.4 -8.6 1.2 -4.3 0 0z'/><path d='M0 0C-1.2 -4.3 -3.4 -8.6 -3.4 -13.3C-3.4 -17.6 -0.8 -18.5 0 -21.5C0.8 -18.5 3.4 -17.6 3.4 -13.3C3.4 -8.6 1.2 -4.3 0 0z' transform='rotate(45)'/></g><use href='%23c2' transform='rotate(90)'/></g><use href='%23c4' transform='rotate(180)'/></g></g><g fill='%23F9CFC4' stroke='%23fff' stroke-width='0.9' transform='rotate(22.5)'><g id='d'><g id='d4'><g id='d2'><path d='M0 0C-2.0 -4.1 -5.6 -8.2 -5.6 -12.7C-5.6 -16.8 -1.4 -17.6 0 -20.5C1.4 -17.6 5.6 -16.8 5.6 -12.7C5.6 -8.2 2.0 -4.1 0 0z'/><path d='M0 0C-2.0 -4.1 -5.6 -8.2 -5.6 -12.7C-5.6 -16.8 -1.4 -17.6 0 -20.5C1.4 -17.6 5.6 -16.8 5.6 -12.7C5.6 -8.2 2.0 -4.1 0 0z' transform='rotate(45)'/></g><use href='%23d2' transform='rotate(90)'/></g><use href='%23d4' transform='rotate(180)'/></g></g><g fill='%23D8432F' transform='rotate(22.5)'><g id='e'><g id='e4'><g id='e2'><path d='M0 0C-1.2 -3.3 -3.5 -6.3 -3.5 -9.9C-3.5 -13.5 -0.9 -14.2 0 -16.5C0.9 -14.2 3.5 -13.5 3.5 -9.9C3.5 -6.3 1.2 -3.3 0 0z'/><path d='M0 0C-1.2 -3.3 -3.5 -6.3 -3.5 -9.9C-3.5 -13.5 -0.9 -14.2 0 -16.5C0.9 -14.2 3.5 -13.5 3.5 -9.9C3.5 -6.3 1.2 -3.3 0 0z' transform='rotate(45)'/></g><use href='%23e2' transform='rotate(90)'/></g><use href='%23e4' transform='rotate(180)'/></g></g><circle r='6.6' fill='%23fff'/><circle r='5' fill='%23FFC93C'/><circle r='2' fill='%23C8332B'/></svg>");
+  --medal: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='-50 -50 100 100' fill='%23fff'><path id='m' d='M-13.4 -31.0a13.4 13.4 0 1 0 26.8 0a13.4 13.4 0 1 0-26.8 0zM8.5 -21.9a13.4 13.4 0 1 0 26.8 0a13.4 13.4 0 1 0-26.8 0zM17.6 -0.0a13.4 13.4 0 1 0 26.8 0a13.4 13.4 0 1 0-26.8 0zM8.5 21.9a13.4 13.4 0 1 0 26.8 0a13.4 13.4 0 1 0-26.8 0zM-13.4 31.0a13.4 13.4 0 1 0 26.8 0a13.4 13.4 0 1 0-26.8 0zM-35.3 21.9a13.4 13.4 0 1 0 26.8 0a13.4 13.4 0 1 0-26.8 0zM-44.4 0.0a13.4 13.4 0 1 0 26.8 0a13.4 13.4 0 1 0-26.8 0zM-35.3 -21.9a13.4 13.4 0 1 0 26.8 0a13.4 13.4 0 1 0-26.8 0zM-33 0a33 33 0 1 0 66 0a33 33 0 1 0-66 0z'/><use href='%23m' transform='scale(1.12)' opacity='.36'/></svg>");
+  --flags: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 220 38' width='220' height='38'><defs><path id='b' fill-rule='evenodd' d='M1 0H43V13C43 18.5 37.5 20 34.5 16.6C34 20.4 29 21.4 26.8 18.4C26.4 22 24.0 22.4 22.0 24C20.0 22.4 17.6 22 17.2 18.4C15 21.4 10 20.4 9.5 16.6C6.5 20 1 18.5 1 13zM24.9 8.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM22.6 12.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM18.0 12.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM15.7 8.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM18.0 4.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM22.6 4.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM20.7 8.6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM8.5 4.4l2.6 4.2l-2.6 4.2l-2.6 -4.2zM35.5 4.4l2.6 4.2l-2.6 4.2l-2.6 -4.2z'/><g id='f'><g fill='%23F9CFC4' stroke='%23fff'><path id='p' d='M0 0C-1.3 -2.1 -3.6 -4.2 -3.6 -6.6C-3.6 -8.7 -0.9 -9.1 0 -10.6C0.9 -9.1 3.6 -8.7 3.6 -6.6C3.6 -4.2 1.3 -2.1 0 0z'/><use href='%23p' transform='rotate(-72)'/><use href='%23p' transform='rotate(-36)'/><use href='%23p' transform='rotate(36)'/><use href='%23p' transform='rotate(72)'/></g><g fill='%23D8432F'><path id='q' d='M0 0C-0.8 -1.3 -2.2 -2.6 -2.2 -4.1C-2.2 -5.4 -0.6 -5.7 0 -6.6C0.6 -5.7 2.2 -5.4 2.2 -4.1C2.2 -2.6 0.8 -1.3 0 0z'/><use href='%23q' transform='rotate(-72)'/><use href='%23q' transform='rotate(-36)'/><use href='%23q' transform='rotate(36)'/><use href='%23q' transform='rotate(72)'/></g><circle r='2.8' fill='%23FFC93C'/></g><g id='h'><path fill='%23fff' d='M-9 0h18l-5 12h-8z'/><path fill='%231B3A93' d='M-7.2 0h14.4l-4.4 10.6h-5.6z'/><path fill='%23fff' d='M-4.2 0h8.4l-2.6 6.6h-3.2z'/><path fill='%23FFC93C' d='M-3 0h6l-1.9 5h-2.2z'/></g></defs><use href='%23b' x='0' y='12' fill='%231B3A93'/><use href='%23b' x='44' y='12' fill='%23C8332B'/><use href='%23b' x='88' y='12' fill='%23F2B01E'/><use href='%23b' x='132' y='12' fill='%230F766E'/><use href='%23b' x='176' y='12' fill='%23C2186B'/><path fill='%231F7A66' d='M0 0h220v12H0z'/><use href='%23f' x='22' y='11.2'/><use href='%23f' x='66' y='11.2'/><use href='%23f' x='110' y='11.2'/><use href='%23f' x='154' y='11.2'/><use href='%23f' x='198' y='11.2'/><use href='%23h' x='0'/><use href='%23h' x='44'/><use href='%23h' x='88'/><use href='%23h' x='132'/><use href='%23h' x='176'/><use href='%23h' x='220'/><path stroke='%23fff' stroke-width='1.4' d='M0 11.6h220'/></svg>");
+  --cut: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 26' width='44' height='26'><path fill-rule='evenodd' d='M0 0H44V13C44 18.5 37.5 20 34.5 16.6C34 20.4 29 21.4 26.8 18.4C26.4 22 24.0 22.4 22.0 24C20.0 22.4 17.6 22 17.2 18.4C15 21.4 10 20.4 9.5 16.6C6.5 20 0 18.5 0 13zM24.9 8.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM22.6 12.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM18.0 12.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM15.7 8.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM18.0 4.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM22.6 4.6a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0zM20.7 8.6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0zM8.5 4.4l2.6 4.2l-2.6 4.2l-2.6 -4.2zM35.5 4.4l2.6 4.2l-2.6 4.2l-2.6 -4.2z'/></svg>");
+  --stripes: repeating-linear-gradient(90deg, #1B3A93 0px 22px, #C8332B 22px 44px, #F2B01E 44px 66px, #0F766E 66px 88px, #C2186B 88px 110px);
+}
+/* Diseño que elige el propietario en su panel. "clasico" es la lista de arriba; "azulejo" solo cambia lo que sigue */
+:root[data-design="azulejo"] {
+  --ink: #131C33; --ink-2: #45526A; --paper: #F1F5F6; --fill: #E0E8ED; --line: #CDD8E0; --edge: #6D7D93;
+  --blue: #1B3A93; --blue-dark: #142C72; --blue-soft: #E4EBFA; --night: #14245C; --night-ink: #CBD6F3; --title: var(--blue);
+  --round-s: 4px; --round-m: 8px; --round-l: 10px; --round-xl: 12px;
 }
 *, ::before, ::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -18,6 +31,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 "R
 h1, h2, h3, p, ul, ol, dl, dd, dt, figure, fieldset, legend { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
 fieldset { border: 0; min-width: 0; }
+h1, h2 { color: var(--title); }
 h1 { font-size: var(--text-3xl); line-height: 1.15; font-weight: 700; text-wrap: balance; }
 h2 { font-size: var(--text-xl); line-height: 1.3; font-weight: 600; text-wrap: balance; }
 h3 { font-size: var(--text-l); line-height: 1.35; font-weight: 600; }
@@ -41,9 +55,9 @@ h1:focus { outline: 0; } /* recibe el cursor al cambiar de página, pero no es u
 
 /* Encabezado */
 .top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px max(16px, env(safe-area-inset-left)); min-height: 64px; background: var(--white); border-bottom: 1px solid var(--line); }
-.brand { display: flex; min-height: 44px; align-items: center; }
+.brand { display: flex; flex: none; min-height: 44px; align-items: center; }
 .top nav { display: flex; gap: 8px; }
-.top-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: var(--round-s); font-size: var(--text-m); font-weight: 500; color: var(--ink); text-decoration: none; white-space: nowrap; }
+.top-link { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: var(--round-s); font-size: var(--text-m); font-weight: 500; color: var(--ink); text-decoration: none; white-space: nowrap; }
 .top-link .icon { width: 20px; height: 20px; }
 .top-link.admin { background: var(--blue); color: var(--white); }
 .dot { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--round-full); background: var(--danger); color: var(--white); font-size: var(--text-xs); font-weight: 600; }
@@ -83,7 +97,7 @@ main { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
 .area-page { max-width: 640px; margin: 0 auto; display: grid; gap: 24px; padding: 0 16px; grid-template-columns: minmax(0, 1fr); }
 .area-band { margin: 0 -16px; display: flex; align-items: center; gap: 12px; padding: 16px; background: var(--area); color: var(--white); }
 .area-band > .icon { width: 44px; height: 44px; }
-.area-band h1 { font-size: var(--text-2xl); }
+.area-band h1 { font-size: var(--text-2xl); color: inherit; }
 .area-band p { font-size: var(--text-m); }
 .icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: var(--round-m); color: inherit; flex: none; }
 .icon-button:hover { background: rgb(128 140 170 / .18); }
@@ -299,7 +313,7 @@ dialog .stack > .button, .dialog-body > .button { justify-self: stretch; }
 .owner-door small { color: var(--night-ink); }
 .panel-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px max(16px, calc((100vw - 1040px) / 2 + 16px)); background: var(--night); color: var(--white); }
 .panel-title { display: flex; align-items: center; gap: 12px; }
-.panel-title h1 { font-size: var(--text-xl); }
+.panel-title h1 { font-size: var(--text-xl); color: inherit; }
 .panel-title small { color: var(--night-ink); }
 .panel-exits { display: flex; }
 .panel-exits .top-link { color: var(--white); padding: 0 10px; }
@@ -418,7 +432,9 @@ thead th { font-size: var(--text-s); color: var(--ink-2); }
   .area-band { border-radius: 0 0 var(--round-xl) var(--round-xl); padding: 20px; }
   .home, .page { padding-top: 32px; }
 }
-@media (max-width: 359px) { .top-link { padding: 0 8px; font-size: var(--text-s); } .stars button { width: 52px; } }
+/* En el teléfono el logotipo no se encoge: ceden los pictogramas y el número de respuestas nuevas va en la esquina */
+@media (max-width: 419px) { .top .top-link { padding: 0 10px; } .top :is([href="#/mis"], .admin) .icon { display: none; } .top .dot { position: absolute; top: -2px; right: -10px; } }
+@media (max-width: 359px) { .top nav { gap: 4px; } .top .top-link { padding: 0 8px; } .top-link { padding: 0 8px; font-size: var(--text-s); } .stars button { width: 52px; } }
 
 /* Contraste alto de Windows: el sistema quita los fondos; se conservan los que dicen algo */
 @media (forced-colors: active) {
@@ -447,3 +463,32 @@ thead th { font-size: var(--text-s); color: var(--ink-2); }
   .poster { width: 100%; padding: 0; margin: 0; }
   .poster header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Diseño "azulejo": azulejo de Puebla pintado con los pétalos del dancheong coreano, y papel picado bajo el encabezado.
+   Los colores de cada área no cambian: son los de los carteles ya impresos. */
+[data-design="azulejo"] .tile-sign, .sample.azulejo i { --flower-size: 72px; --in: calc(var(--flower-size) / -2); --out: calc(100% + var(--flower-size) / 2); background: var(--flower) var(--in) var(--in) / var(--flower-size) no-repeat, var(--flower) var(--out) var(--in) / var(--flower-size) no-repeat, var(--flower) var(--in) var(--out) / var(--flower-size) no-repeat, var(--flower) var(--out) var(--out) / var(--flower-size) no-repeat, var(--area); }
+[data-design="azulejo"] .tile-sign > .icon { width: 50%; height: auto; aspect-ratio: 1; padding: 12.5%; color: var(--area); background: var(--medal) center / contain no-repeat; }
+[data-design="azulejo"] .sign { border-radius: 16%; }
+[data-design="azulejo"] .top { position: relative; border: 0; }
+[data-design="azulejo"] .top::after { content: ""; position: absolute; inset: 100% 0 auto; height: 37px; background: var(--flags) center top repeat-x; pointer-events: none; }
+[data-design="azulejo"] .top:has(+ main .area-band)::after { height: 12px; z-index: 1; } /* sobre el color del área queda solo la viga */
+[data-design="azulejo"] :is(.home, .page:not(.panel)) { padding-top: 54px; }
+[data-design="azulejo"] .area-band { padding: 24px 72px 36px 16px; margin-bottom: -10px; border-radius: 0; background: var(--flower) calc(100% + 60px) calc(50% - 6px) / 120px no-repeat, var(--area); -webkit-mask: linear-gradient(black 0 0) top / 100% calc(100% - 23.5px) no-repeat, var(--cut) center calc(100% + 2px) repeat-x; mask: linear-gradient(black 0 0) top / 100% calc(100% - 23.5px) no-repeat, var(--cut) center calc(100% + 2px) repeat-x; }
+[data-design="azulejo"] .my-bus { background: var(--flower) calc(100% + 32px) -32px / 64px no-repeat, var(--flower) calc(100% + 32px) calc(100% + 32px) / 64px no-repeat, var(--area); }
+[data-design="azulejo"] .owner-door { padding-right: 60px; background: var(--flower) calc(100% + 48px) center / 96px no-repeat, var(--night); }
+[data-design="azulejo"] .panel-top { border-bottom: 6px solid; border-image: var(--stripes) 6; }
+[data-design="azulejo"] .tile-stars { box-shadow: 0 0 0 3px var(--area); } /* la separa del medallón, que también es blanco */
+[data-design="azulejo"] .poster header { padding-right: 100px; background: var(--flower) calc(100% + 80px) center / 160px no-repeat, var(--area); }
+@media (max-width: 374px) { [data-design="azulejo"] .area-band { padding-right: 16px; background: var(--area); } } /* sin lugar para la flor: primero el nombre del área */
+@media (min-width: 700px) { [data-design="azulejo"] .tile-sign { --flower-size: 96px; } }
+@media (min-width: 1200px) { [data-design="azulejo"] .panel-top { background: var(--flower) calc(100% + 60px) center / 120px no-repeat, var(--night); } }
+
+/* Muestras para elegir el diseño */
+.designs { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); max-width: 720px; }
+.design { gap: 6px; justify-items: start; }
+.design[aria-pressed="true"] { border: 2px solid var(--blue); }
+.design:hover { border-color: var(--blue); }
+.sample { --round-s: 8px; --round-m: 14px; justify-self: stretch; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 34px 14px 14px; margin-bottom: 6px; border-radius: var(--round-s); background: linear-gradient(var(--white) 0 20px, transparent 0), var(--paper); border: 1px solid var(--line); overflow: hidden; }
+.sample.azulejo { --round-s: 4px; --round-m: 5px; background: var(--flags) center 20px / auto 20px repeat-x, linear-gradient(var(--white) 0 20px, transparent 0), var(--paper); padding-top: 48px; }
+.sample i { height: 56px; border-radius: var(--round-m); background: var(--area); }
+.sample.azulejo i { --flower-size: 44px; }
