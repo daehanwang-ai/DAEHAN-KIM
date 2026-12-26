@@ -88,7 +88,7 @@ let missed = 0;
 try {
   if (run().status !== 0) throw new Error("Las pruebas ya fallaban sin sabotaje");
   for (const [name, rule, change] of mine) {
-    const broken = original.replace(rule, change);
+    const broken = original.replace(rule, () => change);
     if (broken === original) throw new Error(`No se encontró en las reglas: ${name}`);
     fs.writeFileSync(file, broken);
     const { status, stdout } = run();

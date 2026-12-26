@@ -139,27 +139,29 @@ test("tiempo extra: la persona se inscribe y se arrepiente; todos ven el total y
 });
 
 test("directo: nadie se inscribe después del cierre, por otra persona, desde otro departamento ni infla el total", async () => {
-  const [open, closed, only] = await site.owner.saveExtra([extra(), extra({ closes: Date.now() - 1000 }), extra({ depts: ["hr"] })]);
+  const [open, closed, only, cancelled] = await site.owner.saveExtra([extra(), extra({ closes: Date.now() - 1000 }), extra({ depts: ["hr"] }), extra({ cancelled: true })]);
   const phone = await joined("4010");
   const { key, login, number, name, dept } = phone.me();
   const other = (await joined("4011")).me();
-  const write = async ({ event = open, state = "yes", person = {}, signer = {}, parts = [0, 1, 2], tag = state } = {}) => {
+  const write = async ({ event = open, state = "yes", person = {}, signer = {}, owner = key, parts = [0, 1, 2], tag = state } = {}) => {
     const me = { key, login, number, ...signer };
     const vote = await sha(`${me.key}|general/extra-${event}`);
     const all = [
       server.set(`stubs/${vote}`, { ...me, about: `general/extra-${event}`, at: SERVER_TIME }),
-      server.set(`extra/${event}/people/${await sha(`${me.key}|extra/${event}`)}`, { number, name, dept, state, vote, at: SERVER_TIME, ...person }),
+      server.set(`extra/${event}/people/${await sha(`${signer.key ?? owner}|extra/${event}`)}`, { number, name, dept, state, vote, at: SERVER_TIME, ...person }),
       server.set(`areas/general/votes/${vote}`, { tag: `extra-${event}|${tag}`, day: today }),
     ];
     return parts.map((n) => all[n]);
   };
   await assert.rejects(phone.joinExtra({ id: closed, day: extra().day }, "yes"), problem("refused"), "ya cerró");
   await assert.rejects(phone.joinExtra({ id: only, day: extra().day }, "yes"), problem("refused"), "es para otro departamento");
+  await assert.rejects(phone.joinExtra({ id: cancelled, day: extra().day }, "yes"), problem("refused"), "se canceló");
   for (const [message, change] of Object.entries({
     "sin talón": { parts: [1, 2] }, "voto sin renglón en la lista": { parts: [0, 2] }, "renglón sin voto": { parts: [0, 1] }, "el voto dice otra cosa": { tag: "no" }, "a nombre de otra persona": { person: { number: "4011" } }, "con otro nombre": { person: { name: "Falso" } },
     "con otro departamento": { person: { dept: "hr" } }, "campo de más": { person: { note: "x" } }, "con la llave de otra persona": { signer: { key: other.key } }, "un día que no existe": { event: newId(Date.now(), new Uint8Array(16)) },
   })) await denied(intruder.commit(await write(change)), message);
   await intruder.commit(await write()); // escrito a mano, pero correcto
+  await denied(intruder.commit(await write({ owner: other.key })), "sus datos en el renglón de otra persona");
   await denied(hr.direct.commit(await write({ event: closed })), "RH tampoco inscribe fuera de tiempo");
   await site.owner.joinExtraFor("4010", closed, "yes"); // el propietario sí corrige después del cierre
   assert.deepEqual((await hr.listSigned(closed)).map(({ number: each, state }) => [each, state]), [["4010", "yes"]]);
@@ -172,7 +174,7 @@ test("asistencia: RH marca quién trabajó y no puede cambiar nada más; al camb
   await phone.joinExtra({ id, day: extra().day }, "yes", { route: "ruta1", stop: "Alameda" });
   await hr.saveWorked(id, [{ number: "4020", name: "" }]);
   assert.deepEqual((await site.owner.readExtra(id)).worked, [{ number: "4020", name: "" }]);
-  await denied(hr.direct.commit([server.merge(`extra/${id}`, { need: 1 })]), "cambiar el día");
+  await denied(hr.direct.commit([server.merge(`extra/${id}`, { worked: [], workedAt: SERVER_TIME, need: 1 })]), "cambiar el día");
   await denied((await site.vendor("comedor")).saveWorked(id, []), "otra área");
   await denied(intruder.commit([server.merge(`extra/${id}`, { worked: [], workedAt: SERVER_TIME })]), "público");
   await site.owner.savePeople([{ number: "4020", dept: "hr", name: "Ana Actualizada" }]);
