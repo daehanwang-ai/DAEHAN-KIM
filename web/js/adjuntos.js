@@ -23,5 +23,5 @@ function PageImage({ page, alt, onReady, onOpen }) {
   const { url, error } = useBlobUrl(() => api.readFile(page.id), [page.id]);
   useEffect(() => { if (url) onReady(url); }, [url]);
   if (error) return html`<p class="hint">No se pudo cargar la imagen. Revisa tu conexión y vuelve a abrir la página.</p>`;
-  return html`<button type="button" class="page-image" style=${{ aspectRatio: `${page.w} / ${page.h}` }} disabled=${!url} onClick=${onOpen}>${url && html`<img src=${url} alt=${alt} />`}</button>`;
+  return html`<button type="button" class="page-image" aria-label=${alt} style=${{ aspectRatio: `${page.w} / ${page.h}` }} disabled=${!url} onClick=${onOpen}>${url && html`<img src=${url} alt=${alt} />`}</button>`;
 }

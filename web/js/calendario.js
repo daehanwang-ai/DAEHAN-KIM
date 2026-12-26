@@ -11,8 +11,8 @@ import { Icon, TitleBar } from "./ui.js";
 
 const NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 /** Etiqueta de cada tipo: la corta va dentro del día. */
-const TAGS = { extra: ["[Tiempo extra]", "T. extra"], off: ["[Descanso]", "Descanso"], holiday: ["[Festivo]", "Festivo"], event: ["[Evento]", "Evento"], closed: ["[Sin servicio]", "Sin serv."], notice: ["[Aviso]", "Aviso"] };
-const CLOSED = { transporte: ["Sin camión", "Sin bus"], comedor: ["Comedor cerrado", "Sin comida"] };
+const TAGS = { extra: ["[Tiempo extra]", "T. extra"], off: ["[Descanso]", "Libre"], holiday: ["[Festivo]", "Festivo"], event: ["[Evento]", "Evento"], closed: ["[Sin servicio]", "Sin serv."], notice: ["[Aviso]", "Aviso"] };
+const CLOSED = { transporte: ["Sin camión", "Sin bus"], comedor: ["Comedor cerrado", "No abre"] };
 const markOf = ({ type, area }) => (type === "closed" && CLOSED[area]?.[1]) || TAGS[type][1];
 
 /** [strong, small] de un renglón. */

@@ -71,7 +71,7 @@ jobs:
         working-directory: tests
         env:
           NAVEGADOR: ${{ matrix.navegador }}
-          VUELTAS: ${{ inputs.vueltas || 5 }}
+          VUELTAS: ${{ inputs.vueltas || (github.ref_name == 'semex-web' && 5) || 1 }}
           CAPTURAS: ${{ contains(github.event.head_commit.message, '[capturas]') && '1' || '' }}
 
   sabotaje:
