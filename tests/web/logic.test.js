@@ -84,34 +84,6 @@ test("contraseña de empleado: ni corta, ni obvia, ni igual al número", () => {
   assert.match(logic.randomDigits(new Uint8Array([0, 10, 255, 9, 100, 7, 33, 41])), /^1\d{7}$/);
 });
 
-test("lista de Excel: encabezado, separadores, renglones malos y contraseñas repetidas", () => {
-  const { rows, wrong, shared } = logic.readAccounts("Número\tContraseña\r\n00451\tclave-1a\r\n\r\n452;clave-2b\n453, clave-1a\n454 clave-4d\n455\n456\t123\n0451\tclave-9z\n\u00f1\tclave-0k");
-  assert.deepEqual(rows, [{ number: "451", password: "clave-1a" }, { number: "452", password: "clave-2b" }, { number: "453", password: "clave-1a" }, { number: "454", password: "clave-4d" }]);
-  assert.deepEqual(wrong.map(({ line, text }) => [line, text]), [[7, "455"], [8, "456"], [9, "0451"], [10, "\u00f1"]]);
-  assert.match(wrong[0].problem, /Falta/);
-  assert.match(wrong[2].problem, /repetido/);
-  assert.equal(shared, 2);
-  assert.deepEqual(logic.readAccounts("451\tclave-1a").rows.length, 1, "sin encabezado no se pierde el primero");
-});
-
-test("lista de empleados: el CSV descargado se vuelve a subir igual, también después de pasar por Excel", () => {
-  const accounts = [["451", "clave-1a"], ["A77", "004821"], ["460", "12345678901234567"], ["461", "a,b;c\"d1"], ["462", "=suma1+2"], ["463", "1E50000"]].map(([number, password]) => ({ number, password, login: "x" }));
-  const file = logic.accountsCsv(accounts);
-  assert.ok(file.startsWith("\ufeff\"Número de empleado\",\"Contraseña\"\r\n"));
-  assert.ok(file.includes('"A77","=""004821"""'), "Excel no le quita los ceros");
-  const read = (text) => { const { rows, wrong } = logic.readAccounts(text.replace(/^\ufeff/, "")); assert.deepEqual(wrong, []); return rows; };
-  assert.deepEqual(read(file), accounts.map(({ number, password }) => ({ number, password })));
-  assert.deepEqual(read("N\u00famero de empleado,Contrase\u00f1a\r\n451,clave-1a\r\nA77,004821\r\n,\r\n"), [{ number: "451", password: "clave-1a" }, { number: "A77", password: "004821" }]);
-  assert.deepEqual(read("Número;Contraseña\r\n451;clave-1a"), [{ number: "451", password: "clave-1a" }]);
-  assert.deepEqual(read(logic.accountsCsv([])), [], "sin cuentas sirve de formato vacío");
-  // Sin contraseña: se asigna sola. Vale con la celda vacía o con una sola columna de números, no con un renglón a medias
-  const blank = (text) => { const { rows, wrong, blanks, shared } = logic.readAccounts(text); return [rows.map(({ number, password }) => `${number}:${password}`), wrong.length, blanks, shared]; };
-  assert.deepEqual(blank("Número,Contraseña\r\n451,\r\n452,clave-2b\r\n453,"), [["451:", "452:clave-2b", "453:"], 0, 2, 0]);
-  assert.deepEqual(blank("451\t\n452\tclave-2b"), [["451:", "452:clave-2b"], 0, 1, 0]);
-  assert.deepEqual(blank("Número\n451\n452\n453"), [["451:", "452:", "453:"], 0, 3, 0]);
-  assert.deepEqual(blank("451 clave-1a\n452"), [["451:clave-1a"], 1, 0, 0]);
-});
-
 test("coreano: frases completas, con datos dentro, fechas y listas; lo desconocido se queda igual", async () => {
   const { missing, readDictionary, translate } = await import("../../web/js/idioma.js");
   assert.equal(translate("Guardar"), "Guardar", "en español no cambia nada");
@@ -121,6 +93,7 @@ test("coreano: frases completas, con datos dentro, fechas y listas; lo desconoci
     "Mar 8 dic": "12월 8일(화)", "28 dic 2026 al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "21 dic al 27 dic 2026": "2026년 12월 21일 ~ 12월 27일", "28 dic al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "21 dic al 27 dic": "12월 21일 ~ 12월 27일", "Diciembre 2026": "2026년 12월", "hoy, 10:30": "오늘, 10:30", Mar: "화", mar: "3월",
     "leche, picante": "우유, 매움", "Activa. Cambió: mar 8 dic, 10:00": "권한 있음. 변경: 12월 8일(화), 10:00", "Se muestran 20 de 35. Escribe más para afinar. Lista de MRO: hace 5 min.": "35개 중 20개를 표시합니다. 더 입력하면 좁혀집니다. MRO 목록 갱신: 5분 전",
     "Por ejemplo: Barra 1.": "예: 배식대 1.", "Comedor o barra (opcional)": "식당 또는 배식대(선택)", "Ruta 1 Centro, Turno 1": "Ruta 1 Centro, 1근무조", "Cambios guardados. Los empleados ya lo pueden ver.": "변경 내용을 저장했습니다. 이제 직원이 볼 수 있습니다.",
+    "Editar 식단 안내": "식단 안내 수정", "Retirar POSADA 행사": "POSADA 행사 내리기", "Quitar documento 취업규칙": "취업규칙 문서 삭제", "Eliminar a Ana López": "Ana López 삭제", "Cancelar Dom 3 ene, 08:00 a 16:00": "1월 3일(일), 08:00 ~ 16:00 취소", "삼성 SEMEX 안내": "삼성 SEMEX 안내", // títulos escritos en coreano
     "Barra 1": "Barra 1", "La comida estuvo rica": "La comida estuvo rica", // lo que escribe el proveedor no se traduce
   })) assert.equal(translate(es), ko);
   assert.deepEqual([...missing], ["Barra 1", "La comida estuvo rica"]);
@@ -130,31 +103,32 @@ test("coreano: frases completas, con datos dentro, fechas y listas; lo desconoci
 });
 
 const css = fs.readFileSync(new URL("../../web/css/app.css", import.meta.url), "utf8");
-/** Colores de cada diseño: "azulejo" parte de la lista de :root y cambia algunos. */
-const colorsOf = (selector) => Object.fromEntries([...css.slice(css.indexOf(`${selector} {`)).split("\n}")[0].matchAll(/--([\w-]+): (#[0-9A-Fa-f]{6}|#fff)\b/g)].map(([, name, color]) => [name, color === "#fff" ? "#FFFFFF" : color]));
-const palettes = { clasico: colorsOf(":root"), azulejo: { ...colorsOf(":root"), ...colorsOf(':root[data-design="azulejo"]') } };
+/** Colores de cada opción: todas parten de la lista de :root y cambian el de la marca. */
+const long = (color) => (color.length === 4 ? `#${[...color.slice(1)].map((digit) => digit + digit).join("")}` : color);
+const colorsOf = (selector) => Object.fromEntries([...css.slice(css.indexOf(`${selector} {`)).split("}")[0].matchAll(/--([\w-]+): (#[0-9A-Fa-f]{3,6})\b/g)].map(([, name, color]) => [name, long(color)]));
+const palettes = Object.fromEntries([["azul", ':root, [data-color="azul"]'], ...["verde", "vino"].map((id) => [id, `:root[data-design="${id}"], [data-color="${id}"]`])].map(([id, selector]) => [id, { ...colorsOf(":root"), ...colorsOf(selector) }]));
 /** Contraste entre dos colores, de 1 a 21, como lo define WCAG 2.1. */
 function contrast(...pair) {
   const [light, dark] = pair.map((color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)))
     .map(([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b).sort((a, b) => b - a);
   return (light + 0.05) / (dark + 0.05);
 }
-test("diseño: sin elección es el primero; una elección desconocida no deja la página sin estilo", () => {
-  assert.deepEqual([null, {}, { settings: {} }, { settings: { design: "clasico" } }, { settings: { design: "azulejo" } }, { settings: { design: "<x>" } }].map(logic.designOf), ["azulejo", "azulejo", "azulejo", "clasico", "azulejo", "azulejo"]);
-  assert.deepEqual(Object.keys(palettes).sort(), [...logic.DESIGNS].sort());
-  assert.notEqual(palettes.azulejo.blue, palettes.clasico.blue);
+test("color de marca: sin elección es el primero; una elección desconocida no deja la página sin color", () => {
+  assert.deepEqual([null, {}, { settings: {} }, { settings: { design: "verde" } }, { settings: { design: "azulejo" } }].map(logic.designOf), ["azul", "azul", "azul", "verde", "azul"]);
+  assert.deepEqual(Object.keys(palettes), logic.DESIGNS);
+  assert.equal(new Set(Object.values(palettes).map(({ blue }) => blue)).size, 3);
 });
-for (const [design, colors] of Object.entries(palettes)) test(`colores del diseño ${design}: los textos tienen contraste de 4.5 o más; bordes, estrellas, barras y el marco del teclado, de 3 o más`, () => {
-  const { white, paper, fill, blue, night, ink } = colors;
-  const texts = [["ink", paper, white, fill], ["ink-2", paper, white, fill, colors["blue-soft"], colors["warn-paper"]], ["blue", paper, white, colors["blue-soft"]], ["danger", paper, white], ["danger-ink", white, colors["danger-paper"]], ["warn", colors["warn-paper"]], ["ok", colors["ok-paper"]], ["night-ink", night], ["white", blue, colors["blue-dark"], colors.danger, night, ink]];
-  const marks = [["edge", paper, white, fill], ["star", paper, white], ["blue", paper, white], ["bar", white], ["bar-bad", white], ["bar-on", white]]; // blue: también es el marco del teclado
-  const low = [[4.5, texts], [3, marks]].flatMap(([least, list]) => list.flatMap(([name, ...grounds]) => grounds.filter((ground) => contrast(colors[name], ground) < least).map((ground) => `${name} sobre ${ground}`)));
-  for (const [id, { color }] of Object.entries(logic.AREAS)) if (contrast(white, color) < 4.5 || contrast(color, paper) < 3) low.push(id); // texto y marco blancos sobre el color del área
+for (const [design, colors] of Object.entries(palettes)) test(`color ${design}: los textos tienen contraste de 4.5 o más; bordes, estrellas, barras y el marco del teclado, de 3 o más`, () => {
+  const { white, paper, fill, blue, ink } = colors;
+  const soft = colors["blue-soft"];
+  const texts = [["ink", paper, white, fill, soft, colors["danger-paper"], colors["ok-paper"]], ["ink-2", paper, white, fill, soft], ["blue", paper, white, soft], ["danger", paper, white], ["danger-ink", white, colors["danger-paper"]], ["warn", colors["warn-paper"]], ["ok", white, colors["ok-paper"]], ["white", blue, colors["blue-dark"], colors.danger, ink, colors["ink-2"]]];
+  const marks = [["edge", paper, white], ["star", paper, white], ["blue", paper, white], ["bar", white], ["bar-bad", white], ["bar-on", white]]; // blue: también es el marco del teclado
+  const low = [[4.5, texts], [3, marks]].flatMap(([least, list]) => list.flatMap(([name, ...grounds]) => grounds.filter((ground) => contrast(colors[name], ground) < least).map((ground) => `${name} sobre ${ground}: ${contrast(colors[name], ground).toFixed(2)}`)));
   assert.deepEqual(low, []);
 });
 test("estilos: colores, tamaños de letra y esquinas salen de la lista de :root", () => {
   const rules = css.slice(css.indexOf("*, ::before"));
-  assert.deepEqual(rules.match(/#[0-9A-Fa-f]{3,8}\b|font-size: [\d.]+\w+|border-radius: (?!0;|4px|2px|0 4px|0 0 var|50%|28%|16%)\d\S*/g) ?? [], []);
+  assert.deepEqual(rules.match(/#[0-9A-Fa-f]{3,8}\b|font-size: (?!1rem)[\d.]+\w+|border-radius: (?!0;|2px 2px 0 0|50%)\d\S*/g) ?? [], []);
   const used = new Set([...css.matchAll(/var\(--([\w-]+)\)/g)].map(([, name]) => name));
   assert.deepEqual([...css.slice(0, css.indexOf("*, ::before")).matchAll(/--([\w-]+):/g)].map(([, name]) => name).filter((name) => !used.has(name)), [], "valores que nadie usa");
 });

@@ -9,8 +9,8 @@ import { switchLanguage } from "./store.js";
 export const Icon = ({ name, label }) => html`
   <svg class="icon" viewBox="0 0 24 24" role=${label ? "img" : "presentation"} aria-label=${label} aria-hidden=${label ? undefined : "true"}><path d=${ICONS[name] ?? ICONS.help} /></svg>`;
 
-/** Pictograma de un área, como en la señalización de una estación. */
-export const Sign = ({ area, size = "" }) => html`<span class=${`sign ${size}`} style=${{ "--area": area.color }}><${Icon} name=${area.icon} /></span>`;
+/** El icono de un servicio sobre su color: el mismo en el inicio, en el buscador y en su página. */
+export const Sign = ({ area, size = "" }) => html`<span class=${`sign ${size}`} style=${{ background: area.color }}><${Icon} name=${area.icon} /></span>`;
 
 // ---------------------------------------------------------------- Datos y acciones
 /** Carga datos al montar y cuando cambian [deps]: { data, error, loading, reload }. Ignora respuestas atrasadas. */
@@ -33,6 +33,18 @@ export function useLoad(load, deps) {
   // Al cambiar de periodo o de filtro, lo anterior deja de mostrarse en ese mismo instante: nunca se mezclan datos de dos periodos
   const { data = null, error = null, isReady } = state.key === key ? state : {};
   return { data, error, loading: !isReady && !error, reload: () => run(true), setData: (next) => { turn.current++; setState({ key, data: next, isReady: true }); } };
+}
+
+/** Al regresar a la página después de un minuto o más, repite [reload]: mientras tanto otras personas pudieron cambiar lo que se ve. */
+export function useReturn(reload) {
+  const latest = useRef(reload);
+  latest.current = reload;
+  useEffect(() => {
+    let seenAt = Date.now();
+    const look = () => { const isAway = document.visibilityState !== "visible"; if (!isAway && Date.now() - seenAt > 60e3) latest.current(); seenAt = Date.now(); };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
 }
 
 /** Ejecuta una acción sin permitir dobles toques: { busy, problem, run }. run devuelve null si salió bien, o el error. */
@@ -92,13 +104,15 @@ export function LanguageButton() {
 }
 
 let isFirstPage = true;
-/** Título de la página. Al cambiar de página recibe el cursor, para que el teclado y el lector de pantalla empiecen ahí. [name]: el de la pestaña. */
-export function Title({ name, children }) {
+/** Título de la página. Al cambiar de página recibe el cursor, para que el teclado y el lector de pantalla empiecen ahí. [name]: el de la pestaña. [isHidden]: solo para el lector. */
+export function Title({ name, isHidden, children }) {
   // Al dibujarse y no después: así no le quita el cursor a quien ya empezó a escribir
   const start = useCallback((heading) => { if (heading && !isFirstPage) heading.focus({ preventScroll: true }); if (heading) isFirstPage = false; }, []);
   useEffect(() => { document.title = [...[name ?? children].flat().filter(Boolean).map((part) => translate(part)), "SEMEX"].join(" - "); });
-  return html`<h1 ref=${start} tabindex="-1">${children}</h1>`;
+  return html`<h1 ref=${start} class=${isHidden ? "hidden" : undefined} tabindex="-1">${children}</h1>`;
 }
+/** Barra de una página interior: regresar y título. [area]: el servicio de esa página. */
+export const TitleBar = ({ back = "#/", name, area, children }) => html`<div class="title-bar"><a class="icon-button" href=${back}><${Icon} name="back" label="Volver" /></a>${area && html`<${Sign} area=${area} size="small" />`}<${Title} name=${name}>${children}<//></div>`;
 
 export function Toasts() {
   const [message, setMessage] = useState(null);
@@ -126,16 +140,25 @@ export function ShareLink({ title, hash }) {
 export const ProblemText = ({ children }) => (children ? html`<p class="problem" role="alert"><${Icon} name="warning" /><span>${children}</span></p>` : null);
 
 let fieldCount = 0;
-export function Field({ label, hint, max, multiline, value, onInput, ...input }) {
+export function Field({ label, hint, max, multiline, value, onInput, isWrong, ...input }) {
   const id = useRef(null);
   id.current ??= `campo-${++fieldCount}`;
-  const props = { id: id.current, value, maxLength: max, onInput: (event) => onInput(event.target.value), "aria-describedby": hint || max ? `${id.current}-ayuda` : undefined, ...input };
+  const props = { id: id.current, value, maxLength: max, onInput: (event) => onInput(event.target.value), "aria-describedby": hint || max ? `${id.current}-ayuda` : undefined, "aria-invalid": isWrong ? "true" : undefined, ...input };
   const showsCount = max && (multiline || value.length > max * 0.8);
   return html`<div class="field">
     <label for=${id.current}>${label}</label>
     ${multiline ? html`<textarea rows="4" ...${props}></textarea>` : html`<input type="text" ...${props} />`}
     ${(hint || showsCount) && html`<p class="hint" id=${`${id.current}-ayuda`}><span>${hint}</span>${showsCount && html`<span class="count">${value.length} / ${max}</span>`}</p>`}
   </div>`;
+}
+
+/** [options]: [valor, texto]. Sin valor elegido muestra [empty]. */
+export function Select({ label, options, value, onChange, empty = "Elige", isWrong, ...input }) {
+  const id = useRef(null);
+  id.current ??= `campo-${++fieldCount}`;
+  return html`<div class="field"><label for=${id.current}>${label}</label>
+    <select id=${id.current} value=${value} aria-invalid=${isWrong ? "true" : undefined} onChange=${(event) => onChange(event.target.value)} ...${input}>${!options.some(([each]) => each === value) && html`<option value="">${empty}</option>`}
+      ${options.map(([each, text]) => html`<option key=${each} value=${each} selected=${each === value}>${text}</option>`)}</select></div>`;
 }
 
 /** Botones para elegir una opción. Con [optional], tocar la elegida la quita. */
@@ -171,11 +194,12 @@ export function Dialog({ title, onClose, wide, children }) {
   </dialog>`;
 }
 
-export function Confirm({ title, children, action, busy, problem, onConfirm, onClose }) {
+/** [keep]: el botón para no hacerlo. Si la acción ya es cancelar algo, otro nombre. */
+export function Confirm({ title, children, action, keep = "Cancelar", busy, problem, onConfirm, onClose }) {
   return html`<${Dialog} title=${title} onClose=${onClose}>
     <p>${children}</p>
     <${ProblemText}>${problem}<//>
-    <div class="buttons"><button type="button" class="button quiet" onClick=${onClose}>Cancelar</button>
+    <div class="buttons"><button type="button" class="button quiet" onClick=${onClose}>${keep}</button>
       <button type="button" class="button danger" disabled=${busy} onClick=${onConfirm}>${action}</button></div>
   <//>`;
 }

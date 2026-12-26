@@ -2,7 +2,7 @@
 // Lo ejecuta deploy/desplegar.sh. Variables: TOKEN, PROJECT, DATABASE, SITE, OWNER_PASSWORD (opcional). CONFIG y FIRESTORE_URL solo para pruebas.
 import { createBackend, loginOf } from "../web/js/backend.js";
 import { AREA_IDS, dayOf, slotOf } from "../web/js/logic.js";
-import { createRest, SERVER_TIME } from "../web/js/rest.js";
+import { createRest } from "../web/js/rest.js";
 
 const { TOKEN, PROJECT, DATABASE, SITE, OWNER_PASSWORD, CONFIG, FIRESTORE_URL = "https://firestore.googleapis.com" } = process.env;
 const NUMBER = `PRUEBA${Date.now().toString(36).slice(-6).toUpperCase()}`; // no coincide con ningún empleado
@@ -41,14 +41,16 @@ if (config) {
   const phone = device(config);
   const stranger = createRest({ host: FIRESTORE_URL, root: `projects/${PROJECT}/databases/${DATABASE}/documents`, apiKey: config.apiKey, fetch });
   await check("직원 화면 데이터를 읽습니다", () => phone.openPortal());
-  await check("관리자가 만든 직원 계정으로 로그인합니다", async () => {
+  await check("회원가입을 하고 다시 로그인합니다", async () => {
     const password = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(36)).join("").slice(0, 16);
     const login = await loginOf(NUMBER, password);
-    const key = `${login.slice(32)}${login.slice(0, 32)}`;
-    created.push(`accounts/${NUMBER}`, `login/${login}`);
-    await server.commit([server.create(`accounts/${NUMBER}`, { password, login, key, changedAt: SERVER_TIME }), server.create(`login/${login}`, { number: NUMBER, key })]);
+    created.push(`accounts/${NUMBER}`, `login/${login}`, `roster/${NUMBER}`);
+    await server.commit([server.set(`roster/${NUMBER}`, { name: "", phone: "", dept: "" })]); // 명단에 있는 사번만 가입하는 설정이어도 점검할 수 있게
+    await phone.signUp({ number: NUMBER, name: "Prueba de instalación", phone: "4420000000", dept: "otro", password });
+    phone.signOut();
     await phone.signIn(NUMBER, password);
   });
+  await check("같은 사번으로 두 번 가입할 수 없습니다", () => mustFail(() => device(config).signUp({ number: NUMBER, name: "Otra persona", phone: "4420000001", dept: "otro", password: "otra-clave-9" }), ["taken"]));
   await check("별점을 저장합니다", async () => {
     const slot = slotOf(dayOf(phone.serverNow()), "rate", AREA);
     const id = await phone.sendRating(AREA, { stars: 5, option: "", aspect: "trato", comment: "" });
@@ -56,6 +58,20 @@ if (config) {
     created.push(`areas/${AREA}/ratings/${id}`, `receipts/${rating.receipt}`, `personal/${phone.me().key}/sent/${slot}`);
   });
   await check("같은 날 두 번째 별점은 막힙니다", () => mustFail(() => phone.sendRating(AREA, { stars: 1, option: "", aspect: "trato", comment: "" }), ["used"]));
+  await check("담당자의 처리 예정일과 해결 답변이 VOC를 보낸 휴대폰에 도착하고, 재접수는 담당자에게 집계됩니다", async () => {
+    const day = dayOf(phone.serverNow());
+    const id = await phone.sendVoc(AREA, { topic: "otro", place: "", text: "설치 점검용 글입니다. 잠시 뒤 자동으로 지워집니다.", contact: "", photo: null });
+    const path = `areas/${AREA}/voc/${id}`;
+    created.push(path, `personal/${phone.me().key}/sent/${slotOf(day, "voc", AREA)}`, `receipts/${(await server.get(path)).data.receipt}`);
+    for (const change of [{ status: "progress", due: day, reply: "처리 중" }, { status: "done", due: day, reply: "해결" }]) {
+      await server.commit([server.merge(path, change)]);
+      const seen = (await phone.readVocs([{ id, area: AREA }])).get(id); // lo mismo que consulta el teléfono para abrir la ventana de aviso
+      if (Object.entries(change).some(([name, value]) => seen[name] !== value)) throw new Error(`휴대폰에는 ${seen.status} 상태로 보입니다`);
+    }
+    await phone.judgeVoc(AREA, id, false);
+    created.push(`stubs/${(await server.get(path)).data.proof}`);
+    if (await server.count(`areas/${AREA}/voc`, [["status", "EQUAL", "progress"], ["verdict", "EQUAL", "no"]]) < 1) throw new Error("재접수가 집계되지 않습니다"); // la misma cuenta que hace el panel; con dos condiciones
+  });
   await check("투표는 한 사람당 한 표만 셉니다", async () => {
     const ballot = `prueba-${NUMBER.toLowerCase()}`;
     for (const choice of ["o1", "o2"]) await phone.vote(AREA, ballot, choice); // cambia de opinión
@@ -66,6 +82,9 @@ if (config) {
   await check("직원 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get(`accounts/${NUMBER}`), ["denied"]));
   await check("업체 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get("vault/comedor"), ["denied"]));
   await check("외부인은 의견을 볼 수 없습니다", () => mustFail(() => stranger.list(`areas/${AREA}/ratings`, { limit: 1 }), ["denied"]));
+  await check("외부인은 직원 명단, 연장근무·버스 명단, 규정 암호를 볼 수 없습니다", async () => {
+    for (const read of [() => stranger.list("roster", { limit: 1 }), () => stranger.list("extra", { limit: 1 }), () => stranger.list("bus", { limit: 1 }), () => stranger.list("boarding", { limit: 1 }), () => stranger.list("asked", { limit: 1 }), () => stranger.get("gate/0")]) await mustFail(read, ["denied"]);
+  });
   if (OWNER_PASSWORD) await check("1차 관리자로 로그인해 통계를 읽습니다", async () => {
     const owner = device(config);
     await owner.openPortal();
@@ -75,6 +94,8 @@ if (config) {
     await owner.listAccess();
     await owner.listPasswords();
     await owner.countAccounts();
+    await owner.listLeft();
+    await owner.listQuestions();
   });
   if (created.length) await check("점검용 자료를 지웁니다", () => server.commit(created.map((path) => server.remove(path))));
 }

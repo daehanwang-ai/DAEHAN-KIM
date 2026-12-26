@@ -14,7 +14,7 @@ for (let round = 1; round <= ROUNDS; round++) {
     const mexican = [0, 0, 0, 0, 0];
     let begin = Date.now();
     const people = Array.from({ length: PEOPLE }, (_, i) => ({ number: String(5000 + i), password: `clave-${i}-x` }));
-    assert.deepEqual(await site.owner.saveAccounts(people), { created: PEOPLE, changed: 0, same: 0 });
+    assert.deepEqual(await site.owner.savePeople(people), { created: PEOPLE, changed: 0, same: 0, waiting: 0 });
     const phones = await Promise.all(people.map(async ({ number, password }) => { const phone = device(); await phone.openPortal(); await phone.signIn(number, password); return phone; }));
     const registering = Date.now() - begin;
     begin = Date.now();

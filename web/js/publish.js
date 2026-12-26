@@ -9,8 +9,8 @@ import { TranslateDraft } from "./traducir.js";
 import { Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, toast, useAction, useBlobUrl } from "./ui.js";
 import { ballotOf, pollOptions, Results } from "./votes.js";
 
-const DAYS = { menu: 6, route: 364, notice: 7, doc: 90, found: 30, poll: 7 };
-const NAMES = { menu: "menú", route: "ruta", notice: "aviso", doc: "documento", found: "objeto", poll: "encuesta" };
+const DAYS = { menu: 6, route: 364, notice: 7, closed: 7, doc: 90, found: 30, poll: 7 };
+const NAMES = { menu: "menú", route: "ruta", notice: "aviso", closed: "día sin servicio", doc: "documento", found: "objeto", poll: "encuesta" };
 const hasFile = (post) => post.pages.length > 0 || post.pdf !== null;
 const written = (stops) => JSON.stringify(stops.filter(({ time, name }) => time || name).map(({ time, name }) => [time, name]));
 
@@ -30,23 +30,25 @@ export function Publications({ area }) {
   // Las rutas van por nombre: al corregir una no cambia de lugar
   const posts = [...area.posts].sort((a, b) => (a.kind === "route") - (b.kind === "route") || (a.kind === "route" ? routeName(a).localeCompare(routeName(b), "es", { numeric: true }) : 0));
   const state = (post) => (isLive(post, today) ? "Publicado" : isExpired(post, today) ? "Vencido" : "Programado");
-  return html`<section class="stack"><div class="section-head"><h2>Lo que ven los empleados</h2><button type="button" class="button" onClick=${() => setNew(true)}><${Icon} name="add" />Nueva publicación</button></div>
+  return html`<section class="box"><div class="section-head"><h2>Lo que ven los empleados</h2><button type="button" class="button small" onClick=${() => setNew(true)}><${Icon} name="add" />Nueva publicación</button></div>
     ${!area.posts.length && html`<${Empty} title="Todavía no publicas nada">${area.id === "comedor" ? "Sube la foto o el PDF del menú de la semana." : area.id === "transporte" ? "Sube cada ruta con sus paradas y horarios. Después puedes corregirlos aquí mismo." : "Publica avisos para los empleados."}<//>`}
-    <ul class="publications">${posts.map((post) => (post.id === editing
-      ? html`<li key=${post.id} class="card editing"><${PostForm} area=${area} today=${today} post=${post} onDone=${close} onCancel=${() => { close(); loadPortal(); }} /></li>`
-      : html`<li key=${post.id} class="card"><div><p class="meta"><span class=${`badge ${isLive(post, today) ? "done" : ""}`}>${state(post)}</span><span>${labelOf(area.kinds, post.kind) || "Aviso"}</span><span>${rangeTitle(post.from, post.to)}</span></p>
-        <h3>${post.title}</h3>${routeTimes(post) && html`<p>${routeTimes(post)}</p>`}
-        <p class="hint">${[post.stops.length && `${post.stops.length} paradas`, post.pages.length && `${post.pages.length} ${post.pages.length === 1 ? "imagen" : "imágenes"}`, post.pdf && "PDF"].filter(Boolean).join(", ")}</p>
+    <ul class="rows publications">${posts.map((post) => (post.id === editing
+      ? html`<li key=${post.id} class="record editing"><${PostForm} area=${area} today=${today} post=${post} onDone=${close} onCancel=${() => { close(); loadPortal(); }} /></li>`
+      : html`<li key=${post.id} class="record"><div><p class="meta"><span class=${`badge ${isLive(post, today) ? "done" : ""}`}>${state(post)}</span><span>${labelOf(area.kinds, post.kind) || "Aviso"}</span><span>${post.day ? rangeTitle(post.day, post.until) : rangeTitle(post.from, post.to)}</span></p>
+        <h3 class="text">${post.title}</h3>${routeTimes(post) && html`<p>${routeTimes(post)}</p>`}
+        <p class="hint">${[post.kind === "closed" && area.id === "transporte" && closedRoutes(area, post), post.stops.length && `${post.stops.length} paradas`, post.pages.length && `${post.pages.length} ${post.pages.length === 1 ? "imagen" : "imágenes"}`, post.pdf && "PDF"].filter(Boolean).join(", ")}</p>
         ${counted === post.id && html`<${Results} area=${area} ballot=${ballotOf(post)} options=${post.kind === "poll" ? pollOptions(post) : [["ok", "Confirmaron que lo leyeron"]]} />`}</div>
-        <div class="buttons">${(post.kind === "poll" || post.ack) && html`<button type="button" class="button outline" aria-label=${`${post.kind === "poll" ? "Ver votos" : "Ver confirmaciones"} de ${post.title}`} aria-expanded=${counted === post.id ? "true" : "false"} onClick=${() => setCounted(counted === post.id ? null : post.id)}><${Icon} name=${post.kind === "poll" ? "poll" : "groups"} />${post.kind === "poll" ? "Ver votos" : "Ver confirmaciones"}</button>`}<button type="button" class="button outline" aria-label=${`Editar ${routeName(post)}`} onClick=${() => setEditing(post.id)}
-            ref=${(button) => { if (button && back.current === post.id) { back.current = null; button.focus(); } }}><${Icon} name="edit" />Editar</button>
-          ${post.kind === "route" && html`<button type="button" class="link" aria-label=${`Copiar ${routeName(post)} a otro turno`} onClick=${() => setCopying(post)}><${Icon} name="copy" />Copiar</button>`}
-          <button type="button" class="link danger" aria-label=${`Retirar ${routeName(post)}`} onClick=${() => setRemoving(post)}><${Icon} name="remove" />Retirar</button></div></li>`))}</ul>
+        <div class="buttons">${(post.kind === "poll" || post.ack) && html`<button type="button" class="button outline small" aria-label=${`${post.kind === "poll" ? "Ver votos" : "Ver confirmaciones"} de ${post.title}`} aria-expanded=${counted === post.id ? "true" : "false"} onClick=${() => setCounted(counted === post.id ? null : post.id)}>${post.kind === "poll" ? "Ver votos" : "Ver confirmaciones"}</button>`}<button type="button" class="button outline small" aria-label=${`Editar ${routeName(post)}`} onClick=${() => setEditing(post.id)}
+            ref=${(button) => { if (button && back.current === post.id) { back.current = null; button.focus(); } }}>Editar</button>
+          ${post.kind === "route" && html`<button type="button" class="link" aria-label=${`Copiar ${routeName(post)} a otro turno`} onClick=${() => setCopying(post)}>Copiar</button>`}
+          <button type="button" class="link danger" aria-label=${`Retirar ${routeName(post)}`} onClick=${() => setRemoving(post)}>Retirar</button></div></li>`))}</ul>
     ${isNew && html`<${Dialog} title="Nueva publicación" onClose=${() => setNew(false)}><${PostForm} area=${area} today=${today} onDone=${() => setNew(false)} /><//>`}
     ${copying && html`<${Dialog} title="Copiar ruta a otro turno" onClose=${() => setCopying(null)}><${PostForm} area=${area} today=${today} base=${copying} onDone=${() => setCopying(null)} /><//>`}
     ${removing && html`<${Confirm} title=${`Retirar "${routeName(removing)}"`} action="Retirar" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>Los empleados dejarán de verla y sus archivos se borrarán.<//>`}
   </section>`;
 }
+
+const closedRoutes = (area, { routes }) => area.posts.filter(({ id }) => routes.includes(id)).map(routeName).join(", ") || "Todas las rutas";
 
 /** Formulario único. Con [post] corrige esa publicación; con [base] parte de una ruta para otro turno; sin nada, publica desde cero. */
 function PostForm({ area, today, post, base, onDone, onCancel }) {
@@ -59,6 +61,9 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
   const [wrong, setWrong] = useState(null);
   const [from, setFrom] = useState(post?.from ?? today);
   const [to, setTo] = useState(post?.to ?? addDays(today, DAYS[kind]));
+  const [day, setDay] = useState(post?.day ?? ""); // fecha en el calendario del inicio
+  const [until, setUntil] = useState(post && post.until > post.day ? post.until : "");
+  const [routes, setRoutes] = useState(post?.routes ?? []); // las que no salen; vacío son todas
   const [urgent, setUrgent] = useState(first?.urgent ?? false);
   const [ack, setAck] = useState(first?.ack ?? false);
   const [options, setOptions] = useState("");
@@ -82,22 +87,27 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
     });
   };
   const isRoute = kind === "route";
+  const isClosed = kind === "closed";
+  const hasDay = isClosed || (kind === "notice" && day !== ""); // se muestra hasta que pasa ese día
   const isPoll = kind === "poll"; // las opciones no se cambian después: ya hay votos
   const changedStops = keepsFile && isRoute && written(rows) !== written(first.stops);
 
   const ask = (name, message) => { form.current.elements[name].focus(); setProblem(message); };
   const save = async (event) => {
     event.preventDefault();
-    if (title.trim().length < 2) return ask("title", isRoute ? "Escribe el nombre de la ruta." : isPoll ? "Escribe la pregunta." : "Escribe un título.");
+    if (title.trim().length < 2) return ask("title", isRoute ? "Escribe el nombre de la ruta." : isPoll ? "Escribe la pregunta." : isClosed ? "Escribe el motivo." : "Escribe un título.");
     if (isPoll && !post && readOptions(options).length < 2) return ask("options", "Escribe al menos dos opciones, una por renglón.");
     if (isPoll && !post && readOptions(options).length > LIMITS.options) return ask("options", `Escribe ${LIMITS.options} opciones como máximo.`);
     if (base && title.trim() === base.title && ["", base.shift].includes(shift.trim())) return ask("shift", "Escribe el turno para distinguirla de la original.");
     const { stops, ...missing } = isRoute ? checkStops(rows) : { stops: [] };
     setWrong(missing.key ? missing : null);
     if (!stops) return setProblem(missing.key ? null : missing.text);
-    if (!from || !to || to < from) return setProblem("La fecha final no puede ser anterior a la inicial.");
-    if (!isPoll && !file && !keepsFile && !text.trim() && !stops.length) return setProblem(kind === "menu" ? "Agrega la imagen o el PDF del menú." : isRoute ? "Agrega las paradas o un archivo." : "Agrega un archivo o escribe el contenido.");
-    const content = { title: title.trim(), text: text.trim(), shift: isRoute ? shift.trim() : "", stops, from, to, urgent: kind === "notice" && urgent, ack: kind === "notice" && ack, ...(isPoll && !post && { options: readOptions(options) }) };
+    if (isClosed && !day) return ask("day", "Elige el día sin servicio.");
+    if (hasDay && until && until < day) return setProblem("La fecha final no puede ser anterior a la inicial.");
+    if (hasDay && !post && (until || day) < today) return setProblem("Esa fecha ya pasó.");
+    if (!hasDay && (!from || !to || to < from)) return setProblem("La fecha final no puede ser anterior a la inicial.");
+    if (!isPoll && !hasDay && !file && !keepsFile && !text.trim() && !stops.length) return setProblem(kind === "menu" ? "Agrega la imagen o el PDF del menú." : isRoute ? "Agrega las paradas o un archivo." : "Agrega un archivo o escribe el contenido.");
+    const content = { title: title.trim(), text: text.trim(), shift: isRoute ? shift.trim() : "", stops, ...(hasDay ? { from: post?.from ?? today, to: until || day } : { from, to }), day: hasDay ? day : "", until: hasDay ? until || day : "", routes: isClosed ? routes : [], urgent: kind === "notice" && urgent, ack: kind === "notice" && ack, ...(isPoll && !post && { options: readOptions(options) }) };
     const error = await run(async () => {
       if (post) await api.changePost(area.id, first, content, file ?? (keepsFile ? undefined : {}));
       else {
@@ -106,14 +116,16 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
       }
       await loadPortal();
     }, "No se pudo publicar. Inténtalo de nuevo.");
-    if (!error) { toast(`${post ? "Cambios guardados" : "Publicado"}. ${isLive(content, today) ? "Los empleados ya lo pueden ver." : `Fechas en que se muestra: ${rangeTitle(from, to)}.`}`); onDone(); }
+    if (!error) { toast(`${post ? "Cambios guardados" : "Publicado"}. ${isLive(content, today) ? "Los empleados ya lo pueden ver." : `Fechas en que se muestra: ${rangeTitle(content.from, content.to)}.`}`); onDone(); }
     return undefined;
   };
 
-  return html`<form class="stack" ref=${start} tabindex="-1" aria-label=${post ? `Editar ${routeName(post)}` : undefined} onSubmit=${save} novalidate style=${{ "--area": area.color }}>
+  return html`<form class="stack" ref=${start} tabindex="-1" aria-label=${post ? `Editar ${routeName(post)}` : undefined} onSubmit=${save} novalidate>
     ${!first && html`<${Choices} label="¿Qué vas a publicar?" options=${area.kinds} value=${kind} onChange=${chooseKind} />`}
     ${kind === "menu" && html`<${Choices} label="¿Cuál menú?" options=${area.menus} value=${area.menus.find(([id]) => menuTitle(area, id) === title)?.[0]} onChange=${(id) => setTitle(menuTitle(area, id))} />`}
-    <${Field} label=${isRoute ? "Nombre de la ruta" : isPoll ? "Pregunta" : "Título"} name="title" value=${title} max=${LIMITS.title} onInput=${setTitle} /><${TranslateDraft} text=${title} onChange=${(next) => setTitle(next.slice(0, LIMITS.title))} />
+    ${isClosed && html`<${DayFields} label="Día sin servicio" today=${today} isNew=${!post} day=${day} until=${until} onDay=${setDay} onUntil=${setUntil} />
+      ${area.id === "transporte" && html`<${RouteChips} area=${area} value=${routes} onChange=${setRoutes} />`}`}
+    <${Field} label=${isRoute ? "Nombre de la ruta" : isPoll ? "Pregunta" : isClosed ? "Motivo" : "Título"} name="title" value=${title} max=${LIMITS.title} onInput=${setTitle} /><${TranslateDraft} text=${title} onChange=${(next) => setTitle(next.slice(0, LIMITS.title))} />
     ${isPoll && !post && html`<${Field} label="Opciones, una por renglón" name="options" hint=${`De 2 a ${LIMITS.options}. Después de publicar ya no se pueden cambiar.`} multiline rows="4" value=${options} onInput=${setOptions} /><${TranslateDraft} text=${options} onChange=${setOptions} />`}
     ${isPoll && post && html`<p class="hint">Opciones: ${post.options.join(", ")}</p>`}
     ${isRoute && html`<${Field} label=${base ? "Turno" : "Turno (opcional)"} name="shift" hint=${base && (base.shift ? `La original es ${base.shift}. Escribe otro.` : "La original no tiene turno. Escribe uno.")} value=${shift} max=${40} onInput=${setShift} />
@@ -125,7 +137,8 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
       ${!file && !keepsFile && html`<label class="button outline file-button"><${Icon} name="document" />${reading.busy ? "Preparando el archivo" : "Elegir archivo"}<input type="file" accept="image/*,application/pdf,.pdf" onChange=${chooseFile} /></label>`}
       <${ProblemText}>${reading.problem}<//></div>
     <${Field} label="Texto (opcional)" multiline rows="3" value=${text} max=${LIMITS.post} onInput=${setText} /><${TranslateDraft} text=${text} onChange=${setText} />
-    <div class="pair"><${Field} label="Se muestra desde" type="date" value=${from} onInput=${setFrom} /><${Field} label="Hasta" type="date" value=${to} min=${from} onInput=${setTo} /></div>
+    ${kind === "notice" && html`<${DayFields} label="Fecha en el calendario (opcional)" today=${today} isNew=${!post} day=${day} until=${until} onDay=${setDay} onUntil=${setUntil} />`}
+    ${!hasDay && html`<div class="pair"><${Field} label="Se muestra desde" type="date" value=${from} onInput=${setFrom} /><${Field} label="Hasta" type="date" value=${to} min=${from} onInput=${setTo} /></div>`}
     ${kind === "found" && html`<p class="hint">Escribe dónde se recoge. No publiques nombres ni fotos de identificaciones.</p>`}
     ${kind === "notice" && html`<label class="check"><input type="checkbox" checked=${urgent} onChange=${() => setUrgent(!urgent)} />Urgente: mostrar arriba en la página de inicio</label>
       <label class="check"><input type="checkbox" checked=${ack} onChange=${() => setAck(!ack)} />Pedir que confirmen que lo leyeron</label>`}
@@ -134,6 +147,13 @@ function PostForm({ area, today, post, base, onDone, onCancel }) {
   </form>`;
 }
 
+const DayFields = ({ label, today, isNew, day, until, onDay, onUntil }) => html`<div class="pair"><${Field} label=${label} name="day" type="date" min=${isNew ? today : undefined} value=${day} onInput=${onDay} />${day && html`<${Field} label="Hasta (si dura varios días)" type="date" min=${day} value=${until} onInput=${onUntil} />`}</div>`;
+function RouteChips({ area, value, onChange }) {
+  const all = area.posts.filter((post) => post.kind === "route").sort((a, b) => routeName(a).localeCompare(routeName(b), "es", { numeric: true }));
+  if (all.length < 2) return null;
+  return html`<fieldset class="choices"><legend>¿Qué rutas no salen?</legend><div class="chips"><button type="button" class="chip" aria-pressed=${value.length ? "false" : "true"} onClick=${() => onChange([])}>Todas</button>
+    ${all.map(({ id, ...post }) => html`<button type="button" key=${id} class="chip" aria-pressed=${value.includes(id) ? "true" : "false"} onClick=${() => onChange(value.includes(id) ? value.filter((other) => other !== id) : [...value, id])}>${routeName(post)}</button>`)}</div></fieldset>`;
+}
 function CurrentFile({ post, onRemove }) {
   const { url } = useBlobUrl(async () => api.readFile(post.pages[0].id), [post.id]);
   return html`<div class="photo-preview">${url && html`<img src=${url} alt="Primera página del archivo publicado" />`}<p class="hint">${post.pdf?.name ?? "Imagen publicada"}</p><button type="button" class="link" onClick=${onRemove}>Quitar archivo</button></div>`;

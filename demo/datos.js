@@ -1,7 +1,9 @@
 // Datos de ejemplo: tres meses de calificaciones, VOC, ánimos, menú y rutas. Nada de esto es real.
+import { closingOf } from "../web/js/agenda.js";
 import { loginOf } from "../web/js/backend.js";
 import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, packCatalog, packDishes, ratingTags, slotOf } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
+import { DEMO_QUESTIONS } from "./reglas-ejemplo.js";
 
 export const DEMO_PASSWORDS = { [OWNER]: "demo-dueno", ...Object.fromEntries(AREA_IDS.map((id) => [id, `demo-${id}`])) };
 export const DEMO_EMPLOYEE = { number: "70001", password: "semex-70" };
@@ -65,6 +67,10 @@ const ROUTES = [
   ["Ruta 4 Corregidora", [["05:35", "El Pueblito"], ["05:50", "Candiles"], ["06:10", "Constituyentes"], ["07:10", "Planta, acceso 2"]]],
 ];
 
+// Personas inventadas: 48 cuentas; los celulares terminan en 555 01xx, que no existen
+const NAMES = ["Ana López Rangel", "José Luis Mendoza", "María Fernanda Ortiz", "Carlos Hernández Vega", "Daniela Ruiz Soto", "Miguel Ángel Torres", "Laura Jiménez Peña", "Roberto Cruz Díaz", "Karla Morales León", "Jorge Ramírez Luna", "Sofía Castillo Mora", "Luis Enrique Flores", "Paola Guerrero Ríos", "Fernando Aguilar Paz", "Claudia Navarro Gil", "Iván Salazar Cano",
+  "Patricia Domínguez", "Óscar Medina Rojas", "Verónica Campos Lara", "Raúl Espinoza Neri", "Gabriela Fuentes Mata", "Héctor Vargas Olvera", "Diana Lozano Trejo", "Arturo Ibarra Solís"];
+const DEPTS = ["manufactura", "manufactura", "manufactura", "logistica", "manufactura", "hr", "logistica", "otro"];
 export async function fillDemo(firebase, { config, now, menus, menuSize, routePage, routeSize }) {
   const db = createRest({ host: "https://firestore.googleapis.com", root: `projects/${config.projectId}/databases/${config.databaseId}/documents`, apiKey: "demo", fetch: null });
   const random = dice(20261224);
@@ -74,23 +80,25 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   const put = (path, data, ms = now) => firebase.commit([db.set(path, data)], new Date(ms).toISOString());
 
   for (const id of [OWNER, ...AREA_IDS]) {
-    if (id !== "nomina") {
-      firebase.addAccount(`${id}@demo`, DEMO_PASSWORDS[id], `uid-${id}`);
-      put(`access/${id}`, { account: `${id}@demo`, uid: `uid-${id}`, changedAt: SERVER_TIME }, at(addDays(today, -20), 10));
-      if (id !== OWNER) put(`vault/${id}`, { password: DEMO_PASSWORDS[id] });
-    }
+    firebase.addAccount(`${id}@demo`, DEMO_PASSWORDS[id], `uid-${id}`);
+    put(`access/${id}`, { account: `${id}@demo`, uid: `uid-${id}`, changedAt: SERVER_TIME }, at(addDays(today, -20), 10));
+    if (id !== OWNER) put(`vault/${id}`, { password: DEMO_PASSWORDS[id] });
   }
   const hex = () => Array.from(bytes(32), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  const people = await Promise.all(Array.from({ length: 24 }, async (_, n) => {
+  const people = await Promise.all(Array.from({ length: 48 }, async (_, n) => {
     const number = String(70001 + n);
+    const profile = { name: n < 24 ? NAMES[n] : `${NAMES[n - 24].split(" ")[0]} ${NAMES[(n * 7) % 24].split(" ").slice(1).join(" ")}`, phone: `4425550${100 + n}`, dept: DEPTS[n % 8] };
     const password = n === 0 ? DEMO_EMPLOYEE.password : String(10_000_000 + Math.floor(random() * 89_999_999));
     const key = hex();
-    return { number, password, key, login: await loginOf(number, password) };
+    return { number, password, key, login: await loginOf(number, password), ...profile };
   }));
-  for (const [n, { number, password, key, login }] of people.entries()) {
-    put(`accounts/${number}`, { password, login, key, changedAt: SERVER_TIME }, at(addDays(today, -15 + (n % 4)), 10));
-    put(`login/${login}`, { number, key });
+  for (const [n, { number, password, key, login, ...profile }] of people.entries()) {
+    put(`accounts/${number}`, { password, login, key, ...profile, self: true, changedAt: SERVER_TIME }, at(addDays(today, -15 + (n % 4)), 10));
+    put(`login/${login}`, { number, key, ...profile });
   }
+  for (const [n, name] of ["Ricardo Montes Vela", "Silvia Arroyo Paz", "Tomás Quintero Ley"].entries()) put(`roster/${70101 + n}`, { name, phone: "", dept: DEPTS[n] }); // en la lista, todavía sin registrarse
+
+  for (const [text, back] of DEMO_QUESTIONS) put(`asked/${hex()}`, { text, at: SERVER_TIME }, at(addDays(today, -back), 13));
 
   const mood = { comedor: 4.05, transporte: 3.85, limpieza: 4.1, mantenimiento: 4.2, dormitorio: 3.7, vigilancia: 4.4, mro: 3.6, general: 4.3 };
   const visitors = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, mro: 3, general: 2 };
@@ -144,18 +152,45 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   }
   put(`areas/comedor/notices/${newId(now, bytes(16))}`, { title: "Auditoría de higiene", text: "El lunes a las 10:00 visitaremos la cocina y el almacén. Tengan a la mano las bitácoras de temperatura.", createdAt: SERVER_TIME }, now - 5 * 3600e3);
 
+  // Calendario: posada, descanso y dos domingos de tiempo extra
+  const sunday = addDays(mondayOf(today), today === addDays(mondayOf(today), 6) ? 13 : 6);
+  const extra = Object.fromEntries([[sunday, 40, [], 23], [addDays(sunday, 7), 25, ["manufactura", "logistica"], 9]].map(([day, need, depts, signed], n) => {
+    const id = `0domingo${n}`.padEnd(25, "0");
+    const event = { day, start: "08:00", end: "16:00", need, depts, text: n ? "Solo línea 2 y embarques." : "", textKo: n ? "2라인과 출하 담당자만 해당합니다." : "", closes: closingOf(addDays(day, -1), "15:00"), bus: true, cancelled: false, at: now - 3 * 3600e3 };
+    put(`extra/${id}`, { ...event, month: day.slice(0, 7) });
+    for (const person of people.filter(({ dept }) => !depts.length || depts.includes(dept)).slice(1, signed + 1)) {
+      const vote = `extra-${n}-${person.number}`;
+      put(`extra/${id}/people/${person.number}`, { number: person.number, name: person.name, dept: person.dept, state: "yes", vote, at: SERVER_TIME }, now - 2 * 3600e3);
+      put(`areas/general/votes/${vote}`, { tag: `extra-${id}|yes`, day: today });
+    }
+    return [id, event];
+  }));
+  // Inscritos al camión: once en la ruta 1, menos en las demás
+  for (const [n, person] of people.slice(1, 34).entries()) {
+    const [title, stops] = ROUTES[[0, 0, 0, 1, 1, 2, 2, 3][n % 8]];
+    const route = `ruta${ROUTES.findIndex(([name]) => name === title)}`;
+    put(`bus/${person.number}`, { list: `week|${route}`, when: "week", route, stop: stops[n % (stops.length - 1)][1], days: n % 9 ? [1, 2, 3, 4, 5, 6, 0] : [1, 2, 3, 4, 5], skip: n === 8 ? [today] : [], number: person.number, name: person.name, phone: person.phone, dept: person.dept, at: SERVER_TIME });
+  }
+
   for (const [id, data] of Object.entries(menus)) put(`files/menu-${id}`, { area: "comedor", type: "image/jpeg", data, createdAt: SERVER_TIME });
   put("files/ruta", { area: "transporte", type: "image/jpeg", data: routePage, createdAt: SERVER_TIME });
   const monday = mondayOf(today);
   const post = { text: "", urgent: false, shift: "", stops: [], pages: [], pdf: null, from: today, to: addDays(today, 7) };
   const board = Object.fromEntries(Object.entries(BOARDS).map(([area, rows]) => [area, rows.map(([name, state, minutes, note = ""], i) => ({ ...ROW, id: `vivo-${i}`, name, state, note, at: now - minutes * 60e3 }))]));
   put("catalog/mro", { text: packCatalog(MATERIALS.map(([code, name, ok]) => ({ code, name, ok }))), at: SERVER_TIME }, now - 3 * 3600e3);
+  const master = { posts: [
+    { ...post, id: "posada", kind: "event", title: "Posada de la planta", titleKo: "POSADA 행사", text: "Cena, música y rifa. Trae tu gafete.", textKo: "저녁 식사, 공연, 경품 추첨이 있습니다. 사원증을 지참하십시오.", day: addDays(today, 2), until: addDays(today, 2), time: "18:00", place: "Comedor norte", popup: true, to: addDays(today, 2), at: now - 4 * 3600e3 },
+    { ...post, id: "descanso", kind: "off", title: "", day: addDays(today, 4), until: addDays(today, 4), nobus: true, to: addDays(today, 4), at: now - 5 * 3600e3 },
+    { ...post, id: "vales", kind: "notice", title: "Entrega de vales de despensa", titleKo: "식료품 상품권 지급", text: "Del lunes al miércoles, de 12:00 a 15:00, en la oficina de Servicios Generales.", textKo: "월요일부터 수요일까지 12:00~15:00, 총무 사무실에서 지급합니다.", ack: true, at: now - 6 * 3600e3 },
+  ] };
   put("public/portal", {
+    master, extra,
     ...Object.fromEntries(Object.keys(board).map((area) => [area, { posts: [], wall: [], board: board[area] }])),
     settings: { areas: { vigilancia: { on: true, name: AREAS.vigilancia.name, phone: "442 555 0100" } }, medical: "442 555 0111" }, last: "comedor",
     comedor: { wall, board: board.comedor, dishes: [0, 1].flatMap((next) => DISHES.map(([meal, menu, name, kcal, tags], i) => ({ id: `platillo-${next}-${i}`, day: addDays(today, next), meal, menu, name, kcal, tags }))), posts: [{ ...post, id: "postre", kind: "poll", title: "¿Qué postre quieres el viernes?", options: ["Flan napolitano", "Arroz con leche", "Bingsu de frijol rojo"], to: addDays(today, 4), at: now - 60 }, ...AREAS.comedor.menus.map(([id, name], i) => ({ ...post, id: `menu-${id}`, kind: "menu", title: `Menú ${name.toLowerCase()}`, from: monday, to: addDays(monday, 6), pages: [{ id: `menu-${id}`, ...menuSize }], at: now - i }))] },
     transporte: { wall: [], board: [["ruta0", "bien"], ["ruta2", "retraso", 15]].map(([id, state, minutes = 0]) => ({ ...ROW, id, name: id, state, minutes, at: now - 20 * 60e3 })), posts: [
       { ...post, id: "retraso", kind: "notice", title: "Ruta 3: hoy sale 15 minutos más tarde", text: "Hay obras en Boulevard Universitario. Mañana vuelve a su horario normal.", urgent: true, ack: true, to: today, at: now },
+      { ...post, id: "sin-ruta2", kind: "closed", title: "La unidad entra a servicio mecánico", day: addDays(today, 3), until: addDays(today, 3), routes: ["ruta1"], to: addDays(today, 3), at: now - 2 },
       ...ROUTES.map(([title, stops], i) => ({ ...post, id: `ruta${i}`, kind: "route", title, shift: "Turno 1", stops: stops.map(([time, name]) => ({ time, name })), to: addDays(today, 300), at: now - i, ...(i === 0 && { pages: [{ id: "ruta", ...routeSize }] }) })),
     ] },
     vigilancia: { wall: [], board: board.vigilancia, posts: [{ ...post, id: "llaves", kind: "found", title: "Llaves con llavero rojo", text: "Se encontraron en el estacionamiento norte. Recógelas en la caseta 1.", to: addDays(today, 30), at: now - 9 }] },

@@ -53,15 +53,18 @@ function find(text) {
   return null;
 }
 export function translate(text, isWhole = true) {
-  if (!exact || typeof text !== "string" || !/[a-zá-úñ]/i.test(text) || /[가-힣]/.test(text)) return text; // ya traducido
+  if (!exact || typeof text !== "string" || !/[a-zá-úñ]/i.test(text)) return text;
   if (!done.has(text)) {
     const core = text.trim();
     const found = find(core.replace(/\s+/g, " "));
-    if (found === null && isWhole) missing.add(core);
+    if (found === null && isWhole && !/[가-힣]/.test(core)) missing.add(core); // con coreano: ya traducido, o "Editar" y un título escrito en coreano
     done.set(text, found === null ? text : text.replace(core, () => found));
   }
   return done.get(text);
 }
+
+/** De un texto escrito en los dos idiomas, el de la página; si falta, el otro. */
+export const said = (es, ko) => (language() === "ko" ? ko || es : es || ko);
 
 async function load(id) {
   if (id === "ko") readDictionary((await import("./ko.js")).default); else exact = null;

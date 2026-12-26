@@ -3,28 +3,33 @@ import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { AverageChart, Change, Distribution, hours, OptionBars, Opposites, Tile } from "./charts.js";
 import {
-  addCounts, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, isReopened, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
+  addCounts, addDays, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, isReopened, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
   periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, toCsv, vocStats,
 } from "./logic.js";
 import { DishesPanel, LivePanel, MaterialsPanel } from "./board.js";
 import { compressImage } from "./files.js";
 import { translate } from "./idioma.js";
+import { ExtraPanel } from "./horas.js";
 import { PhotoDialog } from "./mine.js";
 import { Owner } from "./owner.js";
+import { Passengers } from "./pasajeros.js";
 import { Publications } from "./publish.js";
-import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
+import { RulesPanel } from "./reglas.js";
+import { activeAreas, areaOf, loadPortal, useStore, useWatch } from "./store.js";
 import { Translate, TranslateDraft } from "./traducir.js";
-import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, LanguageButton, ProblemText, saveFile, Segments, Sign, StarRow, StatusBadge, Title, toast, useAction, useLoad } from "./ui.js";
+import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, LanguageButton, ProblemText, saveFile, Segments, StarRow, StatusBadge, Title, toast, useAction, useLoad } from "./ui.js";
 
 const STARS = [1, 2, 3, 4, 5];
 const go = (hash) => { location.hash = hash; };
+/** Áreas con panel: las visibles y RH, que lleva la asistencia y el reglamento aunque los empleados no la vean. */
+export const areasWithPanel = () => [...activeAreas(), ...(areaOf("nomina").on ? [] : [areaOf("nomina")])];
 
 // ---------------------------------------------------------------- Entrada
 export function Admin({ path }) {
   const [, redraw] = useState(0);
   const [notice, setNotice] = useState(null);
   const session = api.admin();
-  const [id, tab] = path;
+  const [id, tab, item] = path;
   useEffect(() => { // al abrir el panel se comprueba que la contraseña no haya cambiado
     if (session) api.isAdminValid().then((valid) => { if (!valid) { setNotice(messageOf({ code: "expired" })); redraw((n) => n + 1); } }, () => {});
   }, [session?.uid]);
@@ -35,20 +40,19 @@ export function Admin({ path }) {
   const place = id === OWNER || (AREAS[id] && (isOwner || id === session.id)) ? id : session.id;
   if (place !== id) { queueMicrotask(() => location.replace(`#/admin/${place}`)); return null; }
   const onDenied = async () => { if (!(await api.isAdminValid().catch(() => true))) leave(messageOf({ code: "expired" })); };
-  return place === OWNER ? html`<${Owner} tab=${tab} onLeave=${() => leave()} onDenied=${onDenied} />`
-    : html`<${AreaPanel} key=${place} id=${place} tab=${tab} isOwner=${isOwner} onLeave=${() => leave()} onDenied=${onDenied} />`;
+  return place === OWNER ? html`<${Owner} tab=${tab} item=${item} onLeave=${() => leave()} onDenied=${onDenied} />`
+    : html`<${AreaPanel} key=${place} id=${place} tab=${tab} item=${item} isOwner=${isOwner} onLeave=${() => leave()} onDenied=${onDenied} />`;
 }
 
 function Gate({ first, notice, onEnter }) {
   const [chosen, setChosen] = useState(first === OWNER || AREAS[first] ? first : null);
-  const areas = activeAreas();
-  return html`<header class="top"><a class="brand" href="#/" aria-label="SEMEX, inicio"><img src="img/logo.webp" alt="" width="58" height="43" /></a><nav><${LanguageButton} /><a class="top-link" href="#/"><${Icon} name="back" />Empleados</a></nav></header>
-    <main><div class="page gate"><${Title}>Panel de administración<//>
-      ${notice ? html`<p class="problem" role="alert"><${Icon} name="warning" /><span>${notice}</span></p>` : html`<p>Elige tu área y escribe la contraseña que te dio Servicios Generales.</p>`}
-      <ul class="doors">${areas.map((area) => html`<li key=${area.id}><button type="button" class="door" onClick=${() => setChosen(area.id)}><${Sign} area=${area} size="small" /><strong>${area.name}</strong><${Icon} name="lock" /></button></li>`)}</ul>
-      <button type="button" class="door owner-door" onClick=${() => setChosen(OWNER)}><${Icon} name="key" /><strong>Propietario</strong><small>Accesos, empleados y comparativo</small></button>
+  return html`<header class="top"><a class="brand" href="#/" aria-label="SEMEX, inicio"><img src="img/logo.webp" alt="" width="54" height="40" /></a><nav aria-label="Cuenta"><${LanguageButton} /><a class="top-link" href="#/">Página de empleados</a></nav></header>
+    <main><div class="sheet gate"><section class="block"><${Title}>Administración<//>
+      ${notice ? html`<p class="problem" role="alert"><${Icon} name="warning" /><span>${notice}</span></p>` : html`<p class="hint">Elige tu área y escribe su contraseña.</p>`}
+      <ul class="rows doors"><li><button type="button" class="door owner-door" onClick=${() => setChosen(OWNER)}><strong>Servicios Generales (principal)</strong><${Icon} name="next" /></button></li>
+        ${areasWithPanel().map((area) => html`<li key=${area.id}><button type="button" class="door" onClick=${() => setChosen(area.id)}><strong>${area.name}</strong><${Icon} name="next" /></button></li>`)}</ul>
       ${chosen && html`<${PasswordDialog} key=${chosen} id=${chosen} onEnter=${() => onEnter(chosen)} onClose=${() => setChosen(null)} />`}
-    </div></main>`;
+    </section></div></main>`;
 }
 
 function PasswordDialog({ id, onEnter, onClose }) {
@@ -61,7 +65,7 @@ function PasswordDialog({ id, onEnter, onClose }) {
     if (!(await run(() => api.signInAdmin(id, password.trim())))) onEnter();
     return undefined;
   };
-  const name = id === OWNER ? "Propietario" : areaOf(id).name;
+  const name = id === OWNER ? "Servicios Generales (principal)" : areaOf(id).name;
   return html`<${Dialog} title=${`Entrar a ${name}`} onClose=${onClose}><form class="stack" onSubmit=${enter} novalidate>
     <${Field} label="Contraseña" type=${isVisible ? "text" : "password"} value=${password} autocomplete="current-password" autocapitalize="none" spellcheck=${false} autofocus onInput=${setPassword} />
     <label class="check"><input type="checkbox" checked=${isVisible} onChange=${() => setVisible(!isVisible)} />Mostrar contraseña</label>
@@ -71,50 +75,86 @@ function PasswordDialog({ id, onEnter, onClose }) {
 }
 
 // ---------------------------------------------------------------- Marco del panel
-export function Shell({ title, icon, color, tabs, tab, base, back, onLeave, children }) {
+export function Shell({ title, tabs, tab, base, back, onLeave, children }) {
   const current = useRef(null);
   useEffect(() => { current.current?.scrollIntoView({ inline: "center", block: "nearest" }); }, [tab]); // en el teléfono no caben todas
-  return html`<header class="panel-top" style=${{ "--area": color }}>
-      <div class="panel-title">${back ? html`<a class="icon-button" href=${back}><${Icon} name="back" label="Volver a Propietario" /></a>` : html`<span class="sign small"><${Icon} name=${icon} /></span>`}<div><small>Admin</small><${Title} name=${[tabs.find(([id]) => id === tab)?.[1], title]}>${title}<//></div></div>
-      <nav class="panel-exits"><${LanguageButton} /><a class="top-link" href="#/">Ver como empleado</a><button type="button" class="top-link" onClick=${onLeave}><${Icon} name="exit" />Salir</button></nav>
+  return html`<header class="panel-top">
+      <div class="panel-title">${back && html`<a class="icon-button" href=${back}><${Icon} name="back" label="Volver al panel principal" /></a>`}<${Title} name=${[tabs.find(([id]) => id === tab)?.[1], title]}>${title}<//><small>Administración</small></div>
+      <nav class="panel-exits" aria-label="Salidas"><${LanguageButton} /><a class="top-link" href="#/">Página de empleados</a><button type="button" class="top-link" onClick=${onLeave}>Salir</button></nav>
     </header>
-    <nav class="tabs" aria-label="Secciones del panel">${tabs.map(([id, text, count]) => html`<a key=${id} ref=${id === tab ? current : null} href=${`${base}/${id}`} aria-current=${id === tab ? "page" : undefined}>${text}${count > 0 && html`<span class="dot">${count}</span>`}</a>`)}</nav>
-    <main><div class="page panel">${children}</div></main>`;
+    <div class="panel-frame"><nav class="tabs" aria-label="Secciones del panel">${tabs.map(([id, text, count]) => html`<a key=${id} ref=${id === tab ? current : null} href=${`${base}/${id}`} aria-current=${id === tab ? "page" : undefined}>${text}${count > 0 && html`<span class="dot">${count}</span>`}</a>`)}</nav>
+    <main><div class="panel">${children}</div></main></div>`;
 }
 
-function AreaPanel({ id, tab = "resumen", isOwner, onLeave, onDenied }) {
+const WATCH = 60e3;
+/** Una sola notificación con todo lo que llegó desde la última vez. */
+export function announce(lines) {
+  const news = lines.filter(Boolean);
+  if (news.length) toast(news.map((line) => translate(line)).join(". "));
+}
+/** Avisa sin que haya que recargar: llegó un VOC, la persona reabrió uno o Servicios Generales mandó un aviso. */
+function useNews(area, { onVoc, onNotice }) {
+  const known = useRef(null);
+  useWatch(async (isGone) => {
+    const now = await api.lookAt(area.id).catch(() => null);
+    if (!now || isGone()) return;
+    const old = known.current ?? now;
+    known.current = now;
+    announce([
+      now.fresh > old.fresh && `Llegó un VOC nuevo de ${translate(area.name)}`,
+      now.reopened > old.reopened && `Reabrieron un VOC de ${translate(area.name)}`,
+      now.notice > old.notice && "Nuevo aviso de Servicios Generales",
+    ]);
+    if (now.fresh !== old.fresh || now.reopened !== old.reopened) onVoc();
+    if (now.notice !== old.notice) onNotice();
+  }, WATCH);
+}
+
+function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
   useStore();
   const area = areaOf(id);
   const pending = useLoad(async () => (await Promise.all(["new", "progress"].map((status) => api.listVoc(id, "status", status)))).flat(), []);
   useEffect(() => { if (["denied", "expired"].includes(pending.error?.code)) onDenied(); }, [pending.error]);
-  const tabs = [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["opiniones", "Opiniones"], ["vivo", "En vivo"], ...(id === "comedor" ? [["platillos", "Platillos"]] : id === "mro" ? [["materiales", "Materiales"]] : []), ["publicar", "Publicar"]];
-  return html`<${Shell} title=${area.name} icon=${area.icon} color=${area.color} tabs=${tabs} tab=${tab} base=${`#/admin/${id}`} back=${isOwner ? "#/admin/owner" : null} onLeave=${onLeave}>
-    ${tab === "voc" ? html`<${VocInbox} area=${area} pending=${pending} isOwner=${isOwner} />`
-      : tab === "opiniones" ? html`<${Opinions} area=${area} isOwner=${isOwner} />`
-      : tab === "vivo" ? html`<${LivePanel} area=${area} />`
-      : tab === "platillos" && id === "comedor" ? html`<${DishesPanel} area=${area} />`
-      : tab === "materiales" && id === "mro" ? html`<${MaterialsPanel} />`
-      : tab === "publicar" ? html`<${Publications} area=${area} />`
-      : html`<${Notices} area=${area} isOwner=${isOwner} /><${Dashboard} area=${area} pending=${pending} />`}
+  const notices = useLoad(() => api.listNotices(id), []);
+  const [questions, setQuestions] = useState(0); // las que el reglamento no contestó
+  const countQuestions = () => (id === "nomina" ? api.countQuestions().then(setQuestions, () => {}) : undefined);
+  useEffect(() => { countQuestions(); }, []);
+  useNews(area, { onVoc: () => pending.reload(), onNotice: () => notices.reload() });
+  const own = { transporte: [["pasajeros", "Pasajeros"]], nomina: [["extra", "Tiempo extra"], ["reglas", "Reglamento", questions]], comedor: [["platillos", "Platillos"]], mro: [["materiales", "Materiales"]] }[id] ?? [];
+  const service = area.on || id !== "nomina" ? [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["publicar", "Publicar"], ["vivo", "En vivo"], ["opiniones", "Opiniones"]] : [];
+  const tabs = id === "nomina" ? [...own, ...service] : [...service.slice(0, 3), ...own, ...service.slice(3)];
+  if (!isOwner) tabs[0] = [tabs[0][0], tabs[0][1], notices.data?.filter(({ readAt }) => !readAt).length]; // los avisos sin leer están en la primera pestaña
+  const now = tabs.some(([each]) => each === tab) ? tab : tabs[0][0];
+  return html`<${Shell} title=${area.name} tabs=${tabs} tab=${now} base=${`#/admin/${id}`} back=${isOwner ? "#/admin/owner" : null} onLeave=${onLeave}>
+    ${now === tabs[0][0] && html`<${Notices} notices=${notices} isOwner=${isOwner} />`}
+    ${now === "voc" ? html`<${VocInbox} area=${area} pending=${pending} isOwner=${isOwner} />`
+      : now === "opiniones" ? html`<${Opinions} area=${area} isOwner=${isOwner} />`
+      : now === "vivo" ? html`<${LivePanel} area=${area} />`
+      : now === "platillos" ? html`<${DishesPanel} area=${area} />`
+      : now === "materiales" ? html`<${MaterialsPanel} />`
+      : now === "pasajeros" ? html`<${Passengers} />`
+      : now === "extra" ? html`<${ExtraPanel} item=${item} base="#/admin/nomina/extra" />`
+      : now === "reglas" ? html`<${RulesPanel} onQuestions=${countQuestions} />`
+      : now === "publicar" ? html`<${Publications} area=${area} />`
+      : html`<${Dashboard} area=${area} pending=${pending} />`}
   <//>`;
 }
 
 // ---------------------------------------------------------------- Avisos del propietario
-function Notices({ area, isOwner }) {
+function Notices({ notices, isOwner }) {
   const [showsAll, setShowsAll] = useState(false);
-  const notices = useLoad(() => api.listNotices(area.id), [area.id]);
   const { today } = useStore();
   const { busy, run } = useAction();
   if (!notices.data?.length) return null;
   const fresh = notices.data.filter((notice) => !notice.readAt);
   const shown = showsAll ? notices.data : fresh;
   const read = (notice) => run(async () => { await api.markRead(notice); await notices.reload(); });
-  return html`<section class="owner-notices"><div class="section-head"><h2><${Icon} name="notice" />Avisos de Servicios Generales</h2>
+  return html`<section class="box owner-notices"><div class="section-head"><h2>Avisos de Servicios Generales</h2>
       ${notices.data.length > fresh.length && html`<button type="button" class="link" onClick=${() => setShowsAll(!showsAll)}>${showsAll ? "Ver solo los nuevos" : `Ver leídos (${notices.data.length - fresh.length})`}</button>`}</div>
     ${!shown.length && html`<p class="hint">No tienes avisos nuevos.</p>`}
-    ${shown.map((notice) => html`<article key=${notice.id} class=${`card ${notice.readAt ? "" : "fresh"}`}><h3>${notice.title}</h3><p class="text">${notice.text}</p><${Translate} text=${notice.text} />
+    ${shown.map((notice) => html`<article key=${notice.id} class="post"><h3 class="text">${notice.title}</h3><p class="text">${notice.text}</p><${Translate} text=${notice.text} />
       <p class="hint">${momentTitle(notice.createdAt, today)}${notice.readAt ? `. Leído ${momentTitle(notice.readAt, today).toLowerCase()}` : ""}</p>
-      ${!notice.readAt && !isOwner && html`<button type="button" class="button outline" disabled=${busy} onClick=${() => read(notice)}><${Icon} name="check" />Marcar como leído</button>`}</article>`)}
+      ${!notice.readAt && !isOwner && html`<div class="buttons"><button type="button" class="button outline small" disabled=${busy} onClick=${() => read(notice)}>Marcar como leído</button></div>`}</article>`)}
   </section>`;
 }
 
@@ -175,7 +215,7 @@ function Dashboard({ area, pending }) {
           <${Tile} label="Primera respuesta" value=${hours(stats.hours)} note="Tiempo promedio" />`}
           <${Tile} label="VOC sin resolver" value=${pending.data?.length ?? "–"} tone=${late ? "late" : ""} note=${late ? `${late} con más de 3 días` : "De cualquier fecha"} />
         </div>
-        ${total === 0 && html`<${Empty} title="Sin calificaciones en este periodo">Comparte el código QR del área para empezar a recibirlas.<//>`}
+        ${total === 0 && html`<${Empty} title="Sin calificaciones en este periodo" />`}
         ${total > 0 && html`<div class="charts"><${AverageChart} key=${period.start} title=${period.kind === "year" ? "Promedio por mes" : "Promedio por día"} rows=${rows} />
           <${Distribution} counts=${counts} />
           ${options.length > 0 && period.kind !== "year" && html`<${OptionBars} title="Por servicio" rows=${options} />`}
@@ -210,11 +250,11 @@ function VocInbox({ area, pending, isOwner }) {
   const { today } = useStore();
   const source = filter === "open" ? pending : history;
   const changed = () => { pending.reload(); if (filter === "all") history.reload(); };
-  return html`<section class="stack"><${Segments} label="Qué VOC mostrar" options=${[["open", "Sin resolver"], ["all", "Todos por periodo"]]} value=${filter} onChange=${setFilter} />
+  return html`<section class="box"><${Segments} label="Qué VOC mostrar" options=${[["open", "Sin resolver"], ["all", "Todos por periodo"]]} value=${filter} onChange=${setFilter} />
     ${filter === "all" && html`<${PeriodBar} period=${period} kinds=${["week", "month"]} onChange=${setPeriod} />`}
     <${Await} of=${source}>${(vocs) => {
       const sorted = [...(vocs ?? [])].sort((a, b) => (filter === "open" ? (Boolean(b.urgent) || isReopened(b)) - (Boolean(a.urgent) || isReopened(a)) || a.createdAt - b.createdAt : b.createdAt - a.createdAt)); // primero lo urgente, lo reabierto y lo que lleva más tiempo esperando
-      return sorted.length ? html`<ul class="inbox">${sorted.map((voc) => html`<li key=${voc.id}><button type="button" class="card inbox-item" onClick=${() => setChosen(voc)}>
+      return sorted.length ? html`<ul class="rows inbox">${sorted.map((voc) => html`<li key=${voc.id}><button type="button" class="inbox-item" onClick=${() => setChosen(voc)}>
           <span class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}${isReopened(voc) && html`<span class="badge bad">Reabierto</span>`}${isLate(voc, api.serverNow()) && html`<span class="badge late">Más de 3 días</span>`}<span>${momentTitle(voc.createdAt, today)}</span></span>
           <strong>${translate(labelOf(area.topics, voc.topic))}${voc.place && `, ${voc.place}`}</strong><span class="excerpt">${voc.text}</span>${voc.photo && html`<span class="hint"><${Icon} name="camera" />Con foto</span>`}</button></li>`)}</ul>`
         : html`<${Empty} title=${filter === "open" ? "No hay VOC pendientes" : "Sin VOC en este periodo"} />`;
@@ -223,6 +263,7 @@ function VocInbox({ area, pending, isOwner }) {
   </section>`;
 }
 
+const SOON = [[1, "Mañana"], [3, "En 3 días"], [7, "En una semana"]];
 function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   const [reply, setReply] = useState(voc.reply);
   const [status, setStatus] = useState(voc.status === "new" ? "progress" : voc.status);
@@ -236,13 +277,15 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
     event.target.value = "";
     if (file) reading.run(async () => { const { bytes } = await compressImage(file, { side: 1280, limit: 600_000 }); setProof({ bytes, url: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })) }); });
   };
+  useEffect(() => { if (!voc.seenAt && voc.status === "new") api.markSeen(voc).then(onChanged, () => {}); }, []); // quien lo mandó ve que ya lo leyeron
   const author = useLoad(() => (isOwner ? api.readVocAuthor(voc) : null), []);
   const { today } = useStore();
   const { busy, problem, run, setProblem } = useAction();
   const save = async (event) => {
     event.preventDefault();
+    if (status === "progress" && !due) return setProblem("Elige para cuándo quedará. Esa fecha le aparece al empleado.");
     if (status === "done" && reply.trim().length < 2) return setProblem("Escribe una respuesta antes de marcarlo como resuelto.");
-    if (!(await run(() => api.replyVoc(voc, { status, reply, due: status === "progress" ? due : "", photo: proof?.bytes ?? null })))) { toast("Respuesta guardada. El empleado la verá en Mis envíos."); onChanged(); onClose(); }
+    if (!(await run(() => api.replyVoc(voc, { status, reply, due: status === "progress" ? due : "", photo: proof?.bytes ?? null })))) { toast("Respuesta guardada. Al empleado le aparece un aviso."); onChanged(); onClose(); }
     return undefined;
   };
   return html`<${Dialog} title=${`VOC ${folio(voc.id)}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
@@ -255,7 +298,8 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
     <${Choices} label="Respuestas rápidas" options=${REPLIES.map(([name]) => [name, name])} value="" onChange=${(name) => { const [, text, next] = REPLIES.find(([id]) => id === name); setReply(text); setStatus(next); }} />
     <${Field} label="Respuesta" multiline value=${reply} max=${LIMITS.reply} onInput=${setReply} /><${TranslateDraft} text=${reply} onChange=${setReply} />
     <${Choices} label="Estado" options=${[["progress", STATUS.progress], ["done", STATUS.done]]} value=${status} onChange=${setStatus} />
-    ${status === "progress" && html`<${Field} label="Fecha estimada de solución (opcional)" type="date" min=${today} value=${due} onInput=${setDue} />`}
+    ${status === "progress" && html`<div><${Field} label="¿Para cuándo quedará?" type="date" min=${today} value=${due} onInput=${(day) => { setDue(day); setProblem(null); }} />
+      <div class="chips">${SOON.map(([days, name]) => html`<button type="button" key=${days} class="chip" aria-pressed=${due === addDays(today, days) ? "true" : "false"} onClick=${() => { setDue(addDays(today, days)); setProblem(null); }}>${name}</button>`)}</div></div>`}
     <div class="field"><span class="label">Foto del trabajo terminado (opcional)</span>
       ${proof ? html`<div class="photo-preview"><img src=${proof.url} alt="Foto del trabajo que vas a guardar" /><button type="button" class="link" onClick=${() => setProof(null)}>Quitar foto</button></div>`
         : html`<div class="buttons"><label class="button outline file-button"><${Icon} name="camera" />${reading.busy ? "Preparando la foto" : voc.fixed ? "Cambiar foto" : "Agregar foto"}<input type="file" accept="image/*" onChange=${chooseProof} /></label>${voc.fixed && html`<button type="button" class="link" onClick=${() => setShown(2)}>Ver la actual</button>`}</div>`}
@@ -282,7 +326,7 @@ function Opinions({ area, isOwner }) {
   const [kind, setKind] = useState("comments");
   const [filter, setFilter] = useState("any");
   const [period, setPeriod] = useState(() => periodOf("month", dayOf(api.serverNow())));
-  return html`<section class="stack"><${Segments} label="Tipo de opinión" options=${[["comments", "Comentarios"], ["cheers", "Ánimos"]]} value=${kind} onChange=${setKind} />
+  return html`<section class="box"><${Segments} label="Tipo de opinión" options=${[["comments", "Comentarios"], ["cheers", "Ánimos"]]} value=${kind} onChange=${setKind} />
     <${PeriodBar} period=${period} kinds=${["week", "month"]} onChange=${setPeriod} />
     ${kind === "comments" ? html`<${Segments} label="Estrellas" options=${FILTERS} value=${filter} onChange=${setFilter} /><${Comments} key=${`${period.start}${filter}`} area=${area} period=${period} filter=${filter} isOwner=${isOwner} />`
       : html`<${Cheers} key=${period.start} area=${area} period=${period} isOwner=${isOwner} />`}
@@ -294,7 +338,7 @@ function Comments({ area, period, filter, isOwner }) {
   const { busy, problem, run } = useAction();
   const { today } = useStore();
   const more = (items) => run(async () => first.setData([...items, ...await api.listRatings(area.id, tags, { limit: PAGE, after: items.at(-1).name })]));
-  return html`<${Await} of=${first}>${(items) => (items.length ? html`<ul class="opinions">${items.map((item) => html`<li key=${item.id} class="card">
+  return html`<${Await} of=${first}>${(items) => (items.length ? html`<ul class="rows opinions">${items.map((item) => html`<li key=${item.id} class="post">
       <p class="meta"><${StarRow} value=${item.stars} /><span>${[labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect)].filter(Boolean).join(", ")}</span><span>${momentTitle(item.createdAt, today)}</span></p><p class="text">${item.comment}</p><${Translate} text=${item.comment} />
       ${isOwner && html`<${RemoveButton} area=${area.id} collection="ratings" item=${item} onRemoved=${first.reload} />`}</li>`)}</ul>
       <${ProblemText}>${problem}<//>${items.length % PAGE === 0 && html`<button type="button" class="button outline" disabled=${busy} onClick=${() => more(items)}>${busy ? "Cargando" : "Ver más"}</button>`}`
@@ -307,7 +351,7 @@ function Cheers({ area, period, isOwner }) {
   const shown = new Set(area.wall.map(({ id }) => id));
   const toggle = (cheer) => run(async () => { await api.showCheer(area.id, cheer, !shown.has(cheer.id)); await loadPortal(); });
   return html`<p class="hint">Los mensajes que elijas aparecen en la página de tu área para todos los empleados. Máximo ${LIMITS.wall}.</p><${ProblemText}>${problem}<//>
-    <${Await} of=${cheers}>${(items) => (items.length ? html`<ul class="opinions">${items.map((cheer) => html`<li key=${cheer.id} class="card"><p class="text">${cheer.text}</p><${Translate} text=${cheer.text} /><p class="hint">${momentTitle(cheer.createdAt, today)}</p>
-      <div class="buttons"><button type="button" class="button outline" aria-pressed=${shown.has(cheer.id) ? "true" : "false"} disabled=${busy} onClick=${() => toggle(cheer)}>${shown.has(cheer.id) ? "Dejar de mostrar" : "Mostrar a los empleados"}</button>
+    <${Await} of=${cheers}>${(items) => (items.length ? html`<ul class="rows opinions">${items.map((cheer) => html`<li key=${cheer.id} class="post"><p class="text">${cheer.text}</p><${Translate} text=${cheer.text} /><p class="hint">${momentTitle(cheer.createdAt, today)}</p>
+      <div class="buttons"><button type="button" class="button outline small" aria-pressed=${shown.has(cheer.id) ? "true" : "false"} disabled=${busy} onClick=${() => toggle(cheer)}>${shown.has(cheer.id) ? "Dejar de mostrar" : "Mostrar a los empleados"}</button>
       ${isOwner && html`<${RemoveButton} area=${area.id} collection="cheers" item=${cheer} onRemoved=${cheers.reload} />`}</div></li>`)}</ul>` : html`<${Empty} title="Sin mensajes en este periodo" />`)}<//>`;
 }

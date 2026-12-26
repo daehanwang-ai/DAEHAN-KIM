@@ -1,20 +1,24 @@
-// Entrada de los empleados: número y la contraseña que asigna Servicios Generales. Una sola vez por teléfono.
+// Entrada y registro de los empleados. Una sola vez por teléfono.
 import { html, useState } from "./html.js";
 import { api } from "./api.js";
-import { cleanNumber, isNumber } from "./logic.js";
+import { cleanName, cleanPhone, NAME, personProblem } from "./gente.js";
+import { cleanNumber, isNumber, LIMITS } from "./logic.js";
 import { entered, useStore } from "./store.js";
-import { Dialog, Field, Icon, ProblemText, Title, useAction } from "./ui.js";
+import { Dialog, Field, Icon, ProblemText, Select, Title, useAction } from "./ui.js";
 
-export const Login = () => html`<div class="page login"><div class="welcome"><${Title}>Entra a SEMEX<//><p>Usa tu número de empleado y la contraseña que te dio Servicios Generales. Solo se pide una vez en este teléfono.</p></div>
-  <${LoginForm} />
-  <p class="hint">Si olvidaste tu contraseña, pídela en Servicios Generales.</p>
-  <a class="action" href="#/admin"><${Icon} name="lock" /><span><strong>Entrar como administrador</strong><small>Propietario y proveedores, sin número de empleado</small></span><${Icon} name="next" /></a></div>`;
-
-/** Quien solo entró a un panel ve todo, pero para calificar o enviar algo hace falta una cuenta de empleado. */
-export const LoginSheet = ({ onClose }) => html`<${Dialog} title="Entra como empleado" onClose=${onClose}><p>Para calificar o enviar un mensaje se necesita un número de empleado.</p><${LoginForm} /><//>`;
-
-function LoginForm() {
+export function Login() {
   const { ended } = useStore();
+  const [isNew, setNew] = useState(false);
+  return html`<div class="sheet login"><${Title} isHidden>Entrar a SEMEX<//>
+    <section class="block"><div class="login-tabs" role="group" aria-label="Entrar o registrarse"><button type="button" aria-pressed=${isNew ? "false" : "true"} onClick=${() => setNew(false)}>Entrar</button><button type="button" aria-pressed=${isNew ? "true" : "false"} onClick=${() => setNew(true)}>Registrarme</button></div>
+      ${isNew ? html`<${JoinForm} />` : html`<${LoginForm} ended=${ended} />`}</section>
+    <section class="block">${!isNew && html`<p class="hint">¿Olvidaste tu contraseña? Pídela en Servicios Generales.</p>`}<a class="row-link" href="#/admin"><span>Entrar como administrador</span><${Icon} name="next" /></a></section></div>`;
+}
+
+/** Quien solo entró a un panel ve todo, pero para enviar algo hace falta una cuenta de empleado. */
+export const LoginSheet = ({ onClose }) => html`<${Dialog} title="Entra como empleado" onClose=${onClose}><p>Para esto se necesita un número de empleado.</p><${LoginForm} /><//>`;
+
+function LoginForm({ ended }) {
   const [number, setNumber] = useState("");
   const [password, setPassword] = useState("");
   const [isVisible, setVisible] = useState(false);
@@ -25,14 +29,73 @@ function LoginForm() {
     if (!isNumber(clean)) return setProblem("Escribe tu número de empleado, como aparece en tu gafete.");
     if (!password.trim()) return setProblem("Escribe tu contraseña.");
     if (await run(() => api.signIn(clean, password.trim()))) return undefined;
-    navigator.storage?.persist?.().catch(() => {}); // pide al navegador que no borre la sesión para liberar espacio
-    return entered();
+    return stay();
   };
-  return html`<form class="card stack" onSubmit=${enter} novalidate>
+  return html`<form class="stack" onSubmit=${enter} novalidate>
       <${Field} label="Número de empleado" name="username" value=${number} max=${20} autocomplete="username" autocapitalize="characters" spellcheck=${false} onInput=${setNumber} />
       <${Field} label="Contraseña" name="password" type=${isVisible ? "text" : "password"} value=${password} autocomplete="current-password" autocapitalize="none" spellcheck=${false} onInput=${setPassword} />
       <label class="check"><input type="checkbox" checked=${isVisible} onChange=${() => setVisible(!isVisible)} />Mostrar contraseña</label>
       <${ProblemText}>${problem ?? (ended && "Tu acceso cambió. Entra de nuevo o pide ayuda en Servicios Generales.")}<//>
       <button class="button" disabled=${busy}>${busy ? "Entrando" : "Entrar"}</button>
     </form>`;
+}
+function stay() {
+  navigator.storage?.persist?.().catch(() => {}); // pide al navegador que no borre la sesión para liberar espacio
+  return entered();
+}
+
+export const PRIVACY = ["Usamos tu nombre, número, celular y departamento para tu cuenta, el tiempo extra y el camión.", "Los ve Servicios Generales. Recursos Humanos ve tu nombre y departamento si te inscribes a tiempo extra; transporte ve tu nombre y celular si te inscribes al camión.", "Servicios Generales también puede ver tu contraseña: no uses una personal.", "Para corregir o borrar tus datos, acude a Servicios Generales."];
+
+/** Nombre, número, celular, departamento y contraseña. */
+function JoinForm() {
+  const { depts } = useStore();
+  const [person, setPerson] = useState({ name: "", number: "", phone: "", dept: "", password: "" });
+  const [wrong, setWrong] = useState(null);
+  const { busy, problem, run } = useAction();
+  const edit = (field) => (value) => { setPerson({ ...person, [field]: value }); if (wrong?.field === field) setWrong(null); };
+  const join = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const bad = personProblem(person, depts);
+    setWrong(bad);
+    if (bad) return form.elements[bad.field].focus();
+    if (await run(() => api.signUp({ number: cleanNumber(person.number), name: cleanName(person.name), phone: cleanPhone(person.phone), dept: person.dept, password: person.password }))) return undefined;
+    return stay();
+  };
+  const field = (name) => ({ name, value: person[name], isWrong: wrong?.field === name, onInput: edit(name) });
+  return html`<form class="stack" onSubmit=${join} novalidate>
+      <${Field} label="Nombre completo" ...${field("name")} max=${NAME} autocomplete="name" autocapitalize="words" />
+      <${Field} label="Número de empleado" ...${field("number")} max=${20} autocomplete="username" autocapitalize="characters" spellcheck=${false} />
+      <${Field} label="Celular" ...${field("phone")} type="tel" max=${LIMITS.phone} autocomplete="tel" />
+      <${Select} label="Departamento" name="dept" options=${depts.map(({ id, name }) => [id, name])} value=${person.dept} isWrong=${wrong?.field === "dept"} onChange=${edit("dept")} />
+      <${Field} label="Contraseña" hint="Al menos 6 caracteres. Servicios Generales la puede ver: no uses una personal." ...${field("password")} max=${LIMITS.password} autocomplete="new-password" autocapitalize="none" spellcheck=${false} />
+      <details class="avoid"><summary>Uso de tus datos</summary>${PRIVACY.map((line) => html`<p key=${line} class="hint">${line}</p>`)}</details>
+      <${ProblemText}>${wrong?.text ?? problem}<//>
+      <button class="button" disabled=${busy}>${busy ? "Registrando" : "Registrarme"}</button>
+    </form>`;
+}
+
+/** Datos que le faltan a una cuenta que creó Servicios Generales, o cambio de celular. El nombre y el departamento se escriben una sola vez. */
+export function ProfileSheet({ onClose, onSaved = onClose }) {
+  const { depts } = useStore();
+  const me = api.me();
+  const [person, setPerson] = useState({ ...(!me.name && { name: "" }), phone: me.phone, ...(!me.dept && { dept: "" }) });
+  const [wrong, setWrong] = useState(null);
+  const { busy, problem, run } = useAction();
+  const edit = (field) => (value) => { setPerson({ ...person, [field]: value }); if (wrong?.field === field) setWrong(null); };
+  const save = async (event) => {
+    event.preventDefault();
+    const bad = personProblem(person, depts);
+    setWrong(bad);
+    if (bad) return undefined;
+    const clean = { ...person, phone: cleanPhone(person.phone), ...("name" in person && { name: cleanName(person.name) }) };
+    if (await run(() => api.saveProfile(clean))) return undefined;
+    await entered();
+    return onSaved();
+  };
+  return html`<${Dialog} title=${me.name ? "Mi celular" : "Completa tus datos"} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
+      ${"name" in person && html`<${Field} label="Nombre completo" value=${person.name} max=${NAME} autocomplete="name" autocapitalize="words" isWrong=${wrong?.field === "name"} onInput=${edit("name")} />`}
+      <${Field} label="Celular" type="tel" value=${person.phone} max=${LIMITS.phone} autocomplete="tel" isWrong=${wrong?.field === "phone"} onInput=${edit("phone")} />
+      ${"dept" in person && html`<${Select} label="Departamento" options=${depts.map(({ id, name }) => [id, name])} value=${person.dept} isWrong=${wrong?.field === "dept"} onChange=${edit("dept")} />`}
+      <${ProblemText}>${wrong?.text ?? problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar"}</button></form><//>`;
 }

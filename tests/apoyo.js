@@ -64,8 +64,8 @@ export async function start(areas = []) {
     return panel;
   };
   let next = 1000;
-  const employee = async (number = String(next++), password = "clave-4829") => {
-    await owner.saveAccounts([{ number, password }]);
+  const employee = async (number = String(next++), password = "clave-4829", profile = {}) => {
+    await owner.savePeople([{ number, password, name: `Persona ${number}`, phone: "4421234567", dept: "manufactura", ...profile }]);
     const phone = device();
     await phone.openPortal();
     await phone.signIn(number, password);

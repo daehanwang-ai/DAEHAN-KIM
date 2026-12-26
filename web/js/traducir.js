@@ -33,5 +33,11 @@ export function Translate({ text }) {
   if (!text || writtenIn(text) === to || !/\p{L}{2}/u.test(text)) return null;
   return result ? html`<div class="translated"><p class="hint">Traducción automática</p><p class="text">${result}</p></div>` : html`<${Button} text=${text} to=${to} label="Traducir" onDone=${setResult} />`;
 }
+/** Entre dos campos del mismo texto: propone la traducción del que falta. */
+export function TranslateInto({ es, ko, onEs, onKo }) {
+  if (ko.trim() && !es.trim()) return html`<${Button} key="es" text=${ko} to="es" label="Traducir al español" onDone=${onEs} />`;
+  if (es.trim() && !ko.trim()) return html`<${Button} key="ko" text=${es} to="ko" label="Traducir al coreano" onDone=${onKo} />`;
+  return null;
+}
 /** Para quien escribe en coreano a personas que leen español: cambia el borrador por su traducción. */
 export const TranslateDraft = ({ text, onChange }) => (language() === "ko" && writtenIn(text) === "ko" ? html`<${Button} text=${text} to="es" label="Traducir al español" onDone=${onChange} />` : null);
