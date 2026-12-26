@@ -5,7 +5,7 @@
   --ink: #222; --ink-2: #5C6066; --paper: #F2F3F5; --white: #fff; --fill: #ECEEF1; --line: #E3E5E8; --edge: #84888F;
   --blue: #1428A0; --blue-dark: #0E1D78; --blue-soft: #EDF0FA; --focus: var(--blue);
   --star: #C96A00; --ok: #1B6B3C; --ok-paper: #E8F4EC; --warn: #8A4B00; --warn-paper: #FFF4DE; --danger: #C62828; --danger-ink: #98201B; --danger-paper: #FDECEB;
-  --bar: #3F6FD1; --bar-on: #1D418F; --bar-bad: #D4493F; --area: var(--blue);
+  --bar: #3F6FD1; --bar-on: #1D418F; --bar-bad: #D4493F;
   --text-xs: .6875rem; --text-s: .8125rem; --text-m: .9375rem; --text-l: 1.0625rem; --text-xl: 1.25rem; --text-2xl: 1.625rem; --text-3xl: 2.25rem; --text-4xl: 3.5rem;
   --round-s: 3px; --round-m: 4px; --round-l: 10px; --round-full: 99px;
 }

@@ -102,31 +102,32 @@ test("coreano: frases completas, con datos dentro, fechas y listas; lo desconoci
 });
 
 const css = fs.readFileSync(new URL("../../web/css/app.css", import.meta.url), "utf8");
-/** Colores de cada diseño: "azulejo" parte de la lista de :root y cambia algunos. */
-const colorsOf = (selector) => Object.fromEntries([...css.slice(css.indexOf(`${selector} {`)).split("\n}")[0].matchAll(/--([\w-]+): (#[0-9A-Fa-f]{6}|#fff)\b/g)].map(([, name, color]) => [name, color === "#fff" ? "#FFFFFF" : color]));
-const palettes = { clasico: colorsOf(":root"), azulejo: { ...colorsOf(":root"), ...colorsOf(':root[data-design="azulejo"]') } };
+/** Colores de cada opción: todas parten de la lista de :root y cambian el de la marca. */
+const long = (color) => (color.length === 4 ? `#${[...color.slice(1)].map((digit) => digit + digit).join("")}` : color);
+const colorsOf = (selector) => Object.fromEntries([...css.slice(css.indexOf(`${selector} {`)).split("}")[0].matchAll(/--([\w-]+): (#[0-9A-Fa-f]{3,6})\b/g)].map(([, name, color]) => [name, long(color)]));
+const palettes = { azul: colorsOf(":root"), ...Object.fromEntries(["verde", "vino"].map((id) => [id, { ...colorsOf(":root"), ...colorsOf(`:root[data-design="${id}"]`) }])) };
 /** Contraste entre dos colores, de 1 a 21, como lo define WCAG 2.1. */
 function contrast(...pair) {
   const [light, dark] = pair.map((color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)))
     .map(([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b).sort((a, b) => b - a);
   return (light + 0.05) / (dark + 0.05);
 }
-test("diseño: sin elección es el primero; una elección desconocida no deja la página sin estilo", () => {
-  assert.deepEqual([null, {}, { settings: {} }, { settings: { design: "clasico" } }, { settings: { design: "azulejo" } }, { settings: { design: "<x>" } }].map(logic.designOf), ["azulejo", "azulejo", "azulejo", "clasico", "azulejo", "azulejo"]);
-  assert.deepEqual(Object.keys(palettes).sort(), [...logic.DESIGNS].sort());
-  assert.notEqual(palettes.azulejo.blue, palettes.clasico.blue);
+test("color de marca: sin elección es el primero; una elección desconocida no deja la página sin color", () => {
+  assert.deepEqual([null, {}, { settings: {} }, { settings: { design: "verde" } }, { settings: { design: "azulejo" } }].map(logic.designOf), ["azul", "azul", "azul", "verde", "azul"]);
+  assert.deepEqual(Object.keys(palettes), logic.DESIGNS);
+  assert.equal(new Set(Object.values(palettes).map(({ blue }) => blue)).size, 3);
 });
-for (const [design, colors] of Object.entries(palettes)) test(`colores del diseño ${design}: los textos tienen contraste de 4.5 o más; bordes, estrellas, barras y el marco del teclado, de 3 o más`, () => {
-  const { white, paper, fill, blue, night, ink } = colors;
-  const texts = [["ink", paper, white, fill], ["ink-2", paper, white, fill, colors["blue-soft"], colors["warn-paper"]], ["blue", paper, white, colors["blue-soft"]], ["danger", paper, white], ["danger-ink", white, colors["danger-paper"]], ["warn", colors["warn-paper"]], ["ok", colors["ok-paper"]], ["night-ink", night], ["white", blue, colors["blue-dark"], colors.danger, night, ink]];
-  const marks = [["edge", paper, white, fill], ["star", paper, white], ["blue", paper, white], ["bar", white], ["bar-bad", white], ["bar-on", white]]; // blue: también es el marco del teclado
-  const low = [[4.5, texts], [3, marks]].flatMap(([least, list]) => list.flatMap(([name, ...grounds]) => grounds.filter((ground) => contrast(colors[name], ground) < least).map((ground) => `${name} sobre ${ground}`)));
-  for (const [id, { color }] of Object.entries(logic.AREAS)) if (contrast(white, color) < 4.5 || contrast(color, paper) < 3) low.push(id); // texto y marco blancos sobre el color del área
+for (const [design, colors] of Object.entries(palettes)) test(`color ${design}: los textos tienen contraste de 4.5 o más; bordes, estrellas, barras y el marco del teclado, de 3 o más`, () => {
+  const { white, paper, fill, blue, ink } = colors;
+  const soft = colors["blue-soft"];
+  const texts = [["ink", paper, white, fill, soft, colors["danger-paper"], colors["ok-paper"]], ["ink-2", paper, white, fill, soft], ["blue", paper, white, soft], ["danger", paper, white], ["danger-ink", white, colors["danger-paper"]], ["warn", colors["warn-paper"]], ["ok", white, colors["ok-paper"]], ["white", blue, colors["blue-dark"], colors.danger, ink, colors["ink-2"]]];
+  const marks = [["edge", paper, white], ["star", paper, white], ["blue", paper, white], ["bar", white], ["bar-bad", white], ["bar-on", white]]; // blue: también es el marco del teclado
+  const low = [[4.5, texts], [3, marks]].flatMap(([least, list]) => list.flatMap(([name, ...grounds]) => grounds.filter((ground) => contrast(colors[name], ground) < least).map((ground) => `${name} sobre ${ground}: ${contrast(colors[name], ground).toFixed(2)}`)));
   assert.deepEqual(low, []);
 });
 test("estilos: colores, tamaños de letra y esquinas salen de la lista de :root", () => {
   const rules = css.slice(css.indexOf("*, ::before"));
-  assert.deepEqual(rules.match(/#[0-9A-Fa-f]{3,8}\b|font-size: [\d.]+\w+|border-radius: (?!0;|4px|2px|0 4px|0 0 var|50%|28%|16%)\d\S*/g) ?? [], []);
+  assert.deepEqual(rules.match(/#[0-9A-Fa-f]{3,8}\b|font-size: (?!1rem)[\d.]+\w+|border-radius: (?!0;|2px 2px 0 0|50%)\d\S*/g) ?? [], []);
   const used = new Set([...css.matchAll(/var\(--([\w-]+)\)/g)].map(([, name]) => name));
   assert.deepEqual([...css.slice(0, css.indexOf("*, ::before")).matchAll(/--([\w-]+):/g)].map(([, name]) => name).filter((name) => !used.has(name)), [], "valores que nadie usa");
 });

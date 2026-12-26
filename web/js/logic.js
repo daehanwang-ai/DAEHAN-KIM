@@ -292,8 +292,8 @@ export function cleanPortal(raw) {
 }
 /** Teléfono del servicio médico, que el propietario escribe junto a los de las áreas. */
 export const medicalOf = (raw) => text(raw?.settings?.medical, LIMITS.phone);
-/** Diseños que el propietario puede elegir (css/app.css). El primero es el que se ve mientras no elija. */
-export const DESIGNS = ["azulejo", "clasico"];
+/** Color de marca que el propietario puede elegir (css/app.css). El primero es el que se ve mientras no elija. */
+export const DESIGNS = ["azul", "verde", "vino"];
 export const designOf = (raw) => (DESIGNS.includes(raw?.settings?.design) ? raw.settings.design : DESIGNS[0]);
 /** Opciones de una encuesta, una por renglón y sin repetir. */
 export const readOptions = (raw) => raw.split(/\r?\n/).map((line) => line.trim().slice(0, LIMITS.option)).filter((line, i, all) => line && all.findIndex((other) => plain(other) === plain(line)) === i);
