@@ -7,6 +7,7 @@ import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 const FILE_BYTES = 900_000;
 const KEY_ROUNDS = 100_000;
 const LATE_MARGIN = 5 * 60e3;
+const RECHECK = 10 * 60e3; // cada cuánto se vuelve a preguntar lo que otra persona u otro teléfono pudo cambiar
 
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
 const utf8 = (text) => new TextEncoder().encode(text);
@@ -21,7 +22,7 @@ export async function loginOf(number, password, { subtle } = globalThis.crypto) 
  * [config]: apiKey, projectId, authDomain, databaseId y, solo en pruebas, emulators { firestore, auth }.
  * [storage]: memoria del equipo { get, set, remove }. [files]: caché de archivos { get, set }.
  */
-export function createBackend({ config, storage, files, fetch, now = Date.now, crypto = globalThis.crypto }) {
+export function createBackend({ config, storage, files, fetch, now = () => Date.now(), crypto = globalThis.crypto }) {
   const { apiKey, projectId, authDomain, databaseId, emulators } = config;
   const identity = emulators ? `${emulators.auth}/identitytoolkit.googleapis.com` : "https://identitytoolkit.googleapis.com";
   const secureToken = emulators ? `${emulators.auth}/securetoken.googleapis.com` : "https://securetoken.googleapis.com";
@@ -64,18 +65,21 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     const login = await loginOf(number, password, crypto);
     const account = (await open.get(`login/${login}`)).data;
     if (!account) throw new Problem("login");
-    storage.set("me", { number, key: account.key, login, checked: today(), ...profileOf(account) });
+    storage.set("me", { number, key: account.key, login, checkedAt: now(), ...profileOf(account) });
   }
-  /** ¿La cuenta sigue vigente? Se pregunta una vez al día, y de paso trae el departamento si cambió; un envío lo comprueba siempre el servidor. */
+  /** ¿Se preguntó hace poco? [at]: hora de este equipo. */
+  const isRecent = (at) => Math.abs(now() - at) < RECHECK;
+  /** ¿La cuenta sigue vigente? De paso trae el departamento si el propietario lo cambió; un envío lo comprueba siempre el servidor. */
   async function checkMe(isForced = false) {
     const session = me();
     if (!session) return false;
-    if (!isForced && session.checked === today()) return true;
+    if (!isForced && isRecent(session.checkedAt)) return true;
     const account = (await open.get(`login/${session.login}`)).data;
-    if (account) storage.set("me", { ...session, ...profileOf(account), checked: today() }); else signOut();
+    if (me()?.login !== session.login) return me() !== null; // mientras tanto salió o entró otra persona
+    if (account) storage.set("me", { ...session, ...profileOf(account), checkedAt: now() }); else signOut();
     return account !== null;
   }
-  const signOut = () => ["me", "votes", "rides", "extra", "asked"].forEach(storage.remove);
+  const signOut = () => ["me", "votes", "rides", "ridesAt", "extra", "asked"].forEach(storage.remove);
 
   const sentOf = (rows) => rows.map((row) => ({ slot: row.id, ...row.data }));
   /** Lo que la persona ha enviado, de lo más nuevo a lo más antiguo. */
@@ -83,12 +87,12 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     const session = me();
     return session ? sentOf(await open.list(`personal/${session.key}/sent`, { orderBy: "createdAt", descending: true, limit })) : [];
   }
-  /** Solo lo de hoy: los identificadores empiezan con la fecha, así que basta leer del día en adelante. */
-  async function mySentToday() {
+  /** Lo enviado desde [day]: los identificadores empiezan con la fecha, así que basta leer de ahí en adelante. */
+  async function mySentFrom(day) {
     const session = me();
     if (!session) return [];
     const path = `personal/${session.key}/sent`;
-    return sentOf(await open.list(path, { after: open.nameOf(`${path}/${dayOf(serverNow())}`) }));
+    return sentOf(await open.list(path, { after: open.nameOf(`${path}/${day}`) }));
   }
 
   /** Guarda un envío y gasta el recibo de hoy. Si ya había uno: Problem("used"). */
@@ -280,6 +284,15 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
 
   /** Cuántos VOC no ha contestado nadie: una sola lectura, para avisar en el panel cuando llega otro. */
   const countNewVoc = (area) => panel.count(`areas/${area}/voc`, ["status", "EQUAL", "new"]);
+  /** Lo que el panel de un área revisa solo: VOC sin contestar, VOC que la persona reabrió y el último aviso del propietario. Tres lecturas. */
+  async function lookAt(area) {
+    const [fresh, reopened, notices] = await Promise.all([
+      countNewVoc(area),
+      panel.count(`areas/${area}/voc`, [["status", "EQUAL", "progress"], ["verdict", "EQUAL", "no"]]),
+      panel.list(`areas/${area}/notices`, { orderBy: "createdAt", descending: true, limit: 1 }),
+    ]);
+    return { fresh, reopened, notice: notices[0]?.id ?? "" };
+  }
   /** El encargado abrió el VOC: quien lo mandó ve que ya lo leyeron. */
   const markSeen = (voc) => panel.commit([panel.merge(`areas/${voc.area}/voc/${voc.id}`, { seenAt: SERVER_TIME })]);
   const replyVoc = (voc, { status, reply, due = "", photo = null }) => panel.commit([
@@ -434,13 +447,13 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   const readVocAuthor = async (voc) => (await panel.get(`receipts/${voc.receipt}`)).data?.number ?? null;
   const saveAreas = (areas, medical) => changePortal("settings", () => ({ areas, medical }));
   const saveDesign = (design) => changePortal("settings", () => ({ design }));
-  const people = createPeople({ open, panel, storage, files, crypto, sha256, random, loginOf, me, checkMe, sign, changePortal, serverNow });
+  const people = createPeople({ open, panel, storage, files, crypto, sha256, random, loginOf, me, checkMe, sign, changePortal, serverNow, now, isRecent });
 
   return {
     serverNow, openPortal, readFile,
-    me, signIn, checkMe, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocs, readVocPhoto, myVote, vote, countVotes, countDishes, judgeVoc,
+    me, signIn, checkMe, signOut, mySent, mySentFrom, sendRating, sendVoc, sendCheer, readVoc, readVocs, readVocPhoto, myVote, vote, countVotes, countDishes, judgeVoc,
     admin, signInAdmin, signOutAdmin, isAdminValid,
-    countTags, forgetCounts, listRatings, listVoc, listCheers, countNewVoc, markSeen, replyVoc, removeSent,
+    countTags, forgetCounts, listRatings, listVoc, listCheers, countNewVoc, lookAt, markSeen, replyVoc, removeSent,
     publish, changePost, removePost, showCheer, saveRow, removeRow, saveDish, removeDish, readDishes, readCatalog, saveCatalog, listNotices, sendNotice, markRead, removeNotice,
     listAccess, listPasswords, setPassword, removePassword, changeOwnerPassword, saveAreas, saveDesign,
     readVocAuthor, ...people,

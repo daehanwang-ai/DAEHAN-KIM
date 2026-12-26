@@ -9,8 +9,8 @@ import { deptName } from "./gente.js";
 import { translate } from "./idioma.js";
 import { addDays, cleanNumber, clockOf, dayOf, dayTitle, isNumber, momentTitle, movePeriod, periodTitle, toCsv } from "./logic.js";
 import { compareWork, countByDept, readWorked } from "./padron.js";
-import { countExtra, loadPortal, useStore } from "./store.js";
-import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Segments, Select, toast, useAction, useLoad } from "./ui.js";
+import { countExtra, loadPortal, useStore, useWatch } from "./store.js";
+import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Segments, Select, toast, useAction, useLoad, useReturn } from "./ui.js";
 
 const nameOf = ({ day, start, end }, today) => `${dayTitle(day, today)}, ${start} a ${end}`;
 
@@ -28,7 +28,9 @@ function ExtraDays({ isOwner, base }) {
   const { busy, problem, run } = useAction();
   const coming = extra.filter(({ day }) => day >= today);
   useEffect(() => { loadPortal(); }, []);
-  useEffect(() => { for (const { id } of coming) countExtra(id); }, [coming.length]);
+  const count = () => { for (const { id } of coming) countExtra(id); };
+  useEffect(count, [coming.length]);
+  useWatch(count, 65e3);
   const cancel = async () => {
     const { id, at: _, ...event } = cancelling;
     if (!(await run(async () => { await api.saveExtra([{ ...event, id, cancelled: !event.cancelled }]); await loadPortal(); }))) { setCancelling(null); toast(event.cancelled ? "El día vuelve a estar disponible" : "Día cancelado. Los inscritos lo ven en su calendario."); }
@@ -86,6 +88,7 @@ const RESULTS = { both: ["Se inscribió y trabajó", "good"], absent: ["Se inscr
 function ExtraDay({ id, isOwner, base }) {
   const { today, depts } = useStore();
   const day = useLoad(async () => { const [event, people] = await Promise.all([api.readExtra(id), api.listSigned(id)]); return event && { event, people }; }, []);
+  useReturn(day.reload);
   const [show, setShow] = useState("all");
   const [dept, setDept] = useState("");
   const [isMarking, setMarking] = useState(false);
@@ -107,7 +110,7 @@ function ExtraDay({ id, isOwner, base }) {
         <div class="stats"><div class="stat"><p class="stat-label">Inscritos</p><p class="stat-value">${total}</p></div>${event.need > 0 && html`<div class=${`stat ${total < event.need ? "late" : ""}`}><p class="stat-label">Se necesitan</p><p class="stat-value">${event.need}</p></div>`}<div class="stat"><p class="stat-label">Horas por persona</p><p class="stat-value">${hoursOf(event)}</p></div>
           ${isChecked && html`<div class="stat"><p class="stat-label">Trabajaron</p><p class="stat-value">${event.worked.length}</p></div><div class=${`stat ${count("absent") ? "late" : ""}`}><p class="stat-label">No llegaron</p><p class="stat-value">${count("absent")}</p></div><div class="stat"><p class="stat-label">Sin inscribirse</p><p class="stat-value">${count("extra")}</p></div>`}</div>
         ${byDept.length > 0 && html`<div class="table-scroll"><table class="by-dept"><thead><tr><th>Departamento</th><th class="num">Inscritos</th></tr></thead><tbody>${byDept.map(([name, people]) => html`<tr key=${name}><th scope="row">${name}</th><td class="num">${people}</td></tr>`)}<tr><th scope="row"><strong>Total</strong></th><td class="num"><strong>${total}</strong></td></tr></tbody></table></div>`}</section>
-      <section class="box"><div class="section-head"><h2>Lista</h2><div class="buttons"><button type="button" class="button small" onClick=${() => setMarking(true)}>${isChecked ? "Corregir asistencia" : "Comparar con asistencia"}</button><button type="button" class="button outline small" onClick=${download}><${Icon} name="download" />Descargar</button>${isOwner && html`<button type="button" class="button outline small" onClick=${() => setAdds(true)}>Agregar persona</button>`}</div></div>
+      <section class="box"><div class="section-head"><h2>Lista</h2><div class="buttons"><button type="button" class="link" onClick=${day.reload}><${Icon} name="refresh" />Actualizar</button><button type="button" class="button small" onClick=${() => setMarking(true)}>${isChecked ? "Corregir asistencia" : "Comparar con asistencia"}</button><button type="button" class="button outline small" onClick=${download}><${Icon} name="download" />Descargar</button>${isOwner && html`<button type="button" class="button outline small" onClick=${() => setAdds(true)}>Agregar persona</button>`}</div></div>
         ${isChecked && html`<${Segments} label="Resultado" options=${[["all", `Todos (${rows.length})`], ["both", `Trabajaron (${count("both")})`], ["absent", `No llegaron (${count("absent")})`], ["extra", `Sin inscribirse (${count("extra")})`]]} value=${show} onChange=${setShow} />`}
         ${byDept.length > 1 && html`<${Select} label="Departamento" options=${[["", "Todos"], ...byDept.map(([name]) => [name, name])]} value=${dept} onChange=${setDept} />`}
         <${ProblemText}>${problem}<//>

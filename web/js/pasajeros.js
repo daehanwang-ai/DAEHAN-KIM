@@ -7,7 +7,7 @@ import { isRiding, phoneTitle, telOf, whatsappOf } from "./gente.js";
 import { translate } from "./idioma.js";
 import { addDays, dayTitle, routeName, routeTimes, toCsv } from "./logic.js";
 import { loadPortal, useStore } from "./store.js";
-import { Await, Empty, Icon, ProblemText, saveFile, toast, useAction, useLoad } from "./ui.js";
+import { Await, Empty, Icon, ProblemText, saveFile, toast, useAction, useLoad, useReturn } from "./ui.js";
 
 const REASONS = ["No contesta", "Enfermedad", "Llegó por su cuenta", "Permiso o vacaciones", "Se le hizo tarde", "Ya no trabaja aquí"];
 const missingText = ({ name }, route) => `Hola, ${name}. Te escribimos de transporte: hoy no subiste al camión (${route}). ¿Todo bien?`;
@@ -19,7 +19,10 @@ export function Passengers() {
   const [open, setOpen] = useState(null); // ruta abierta
   useEffect(() => { loadPortal(); }, []);
   const routes = liveRoutes(today);
-  const counts = useLoad(async () => Object.fromEntries(await Promise.all(routes.map(async ({ id }) => [id, (await Promise.all(["week", day].map((when) => api.countRiders(id, when)))).reduce((a, b) => a + b, 0)]))), [day, routes.length]);
+  const extras = data.extra.filter((each) => each.day === day);
+  const whens = extras.length && extras.every(({ cancelled }) => cancelled) ? ["week"] : ["week", day]; // si el tiempo extra se canceló, nadie espera ese camión
+  const counts = useLoad(async () => Object.fromEntries(await Promise.all(routes.map(async ({ id }) => [id, (await Promise.all(whens.map((when) => api.countRiders(id, when)))).reduce((a, b) => a + b, 0)]))), [day, routes.length, whens.length]);
+  useReturn(counts.reload);
   const exporting = useAction();
   const month = day.slice(0, 7);
   const download = () => exporting.run(async () => {
@@ -28,27 +31,29 @@ export function Passengers() {
     saveFile(new Blob([toCsv([["Fecha", "Ruta", "Número de empleado", "Nombre", "Parada", "Motivo"].map((title) => translate(title)), ...rows])], { type: "text/csv;charset=utf-8" }), `semex-no-subieron-${month}.csv`);
   }, "No se pudo preparar el archivo.");
   return html`<section class="box"><div class="section-head"><h2>Pasajeros</h2><div class="period-nav"><button type="button" class="icon-button" onClick=${() => setDay(addDays(day, -1))}><${Icon} name="previous" label="Día anterior" /></button><strong>${dayTitle(day, today)}</strong><button type="button" class="icon-button" disabled=${day >= addDays(today, 14)} onClick=${() => setDay(addDays(day, 1))}><${Icon} name="next" label="Día siguiente" /></button></div></div>
+    ${extras.map((event) => html`<p key=${event.id} class="meta"><span>${`Tiempo extra, ${event.start} a ${event.end}`}</span>${event.cancelled && html`<span class="badge bad">Cancelado</span>`}</p>`)}
     ${!routes.length && html`<${Empty} title="Primero publica las rutas" />`}
     <ul class="rows publications">${routes.map((post) => {
       const runs = isRunning(data, post.id, day, today);
       return html`<li key=${post.id} class="record"><div><strong>${routeName(post)}</strong><p class="hint">${routeTimes({ ...post, shift: "" })}${counts.data && `, ${counts.data[post.id]} ${counts.data[post.id] === 1 ? "inscrito" : "inscritos"}`}</p>${!runs && html`<p><span class="badge bad">Ese día no pasa</span></p>`}</div>
         <div class="buttons"><button type="button" class="button outline small" aria-label=${`${open === post.id ? "Cerrar" : "Ver"} lista de ${routeName(post)}`} aria-expanded=${open === post.id ? "true" : "false"} onClick=${() => setOpen(open === post.id ? null : post.id)}>${open === post.id ? "Cerrar lista" : "Ver lista"}</button></div>
-        ${open === post.id && html`<div class="roster"><${Boarding} key=${`${post.id}${day}`} post=${post} day=${day} /></div>`}</li>`;
+        ${open === post.id && html`<div class="roster"><${Boarding} key=${`${post.id}${whens}`} post=${post} day=${day} whens=${whens} /></div>`}</li>`;
     })}</ul>
     ${routes.length > 0 && html`<div class="buttons"><button type="button" class="link" disabled=${exporting.busy} onClick=${download}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar los que no subieron este mes"}</button></div>`}<${ProblemText}>${exporting.problem}<//></section>`;
 }
 
 /** Lista de una ruta en un día: se marca quién subió y se guarda una vez. */
-function Boarding({ post, day }) {
+function Boarding({ post, day, whens }) {
   const { today } = useStore();
   const [aboard, setAboard] = useState(null); // números de quienes subieron
   const [notes, setNotes] = useState({});
   const list = useLoad(async () => {
-    const [riders, saved] = await Promise.all([api.listRiders(post.id, ["week", day]), api.readBoarding(day, post.id)]);
-    setAboard(new Set(saved?.aboard ?? []));
-    setNotes(Object.fromEntries((saved?.missing ?? []).map(({ number, note }) => [number, note])));
+    const [riders, saved] = await Promise.all([api.listRiders(post.id, whens), api.readBoarding(day, post.id)]);
+    setAboard((marked) => marked ?? new Set(saved?.aboard ?? [])); // al actualizar no se pierde lo que ya se marcó
+    setNotes((old) => ({ ...Object.fromEntries((saved?.missing ?? []).map(({ number, note }) => [number, note])), ...old }));
     return { riders: [...new Map(riders.map((rider) => [rider.number, rider])).values()], saved }; // quien va toda la semana y además ese día sale una vez
   }, []);
+  useReturn(list.reload);
   const { busy, problem, run } = useAction();
   const order = (stop) => { const i = post.stops.findIndex(({ name }) => name === stop); return i < 0 ? 999 : i; };
   return html`<${Await} of=${list}>${({ riders, saved }) => {
@@ -63,7 +68,7 @@ function Boarding({ post, day }) {
     };
     const told = away.length > 0 && html`<p class="hint"><span>Avisaron que no suben: <span class="text">${away.map(({ name }) => name).join(", ")}</span></span></p>`;
     if (!expected.length) return html`<${Empty} title="Nadie inscrito para ese día" />${told}`;
-    return html`<div class="buttons"><button type="button" class="button outline small" onClick=${() => setAboard(new Set(expected.map(({ number }) => number)))}>Subieron todos</button><span class="hint">${aboard.size} de ${expected.length}</span></div>
+    return html`<div class="buttons"><button type="button" class="button outline small" onClick=${() => setAboard(new Set(expected.map(({ number }) => number)))}>Subieron todos</button><span class="hint">${aboard.size} de ${expected.length}</span><button type="button" class="link" onClick=${list.reload}><${Icon} name="refresh" />Actualizar</button></div>
       ${[...new Set(expected.map(({ stop }) => stop))].map((stop) => html`<div key=${stop}><h3 class="text">${[post.stops[order(stop)]?.time, stop].filter(Boolean).join(" ")}</h3><ul>${expected.filter((rider) => rider.stop === stop).map((rider) => html`<li key=${rider.number}><label class="check"><input type="checkbox" checked=${aboard.has(rider.number)} onChange=${() => toggle(rider.number)} /><span class="text">${rider.name}</span></label></li>`)}</ul></div>`)}
       ${told}
       <${ProblemText}>${problem}<//><div class="buttons"><button type="button" class="button" disabled=${busy} onClick=${() => save()}>${busy ? "Guardando" : "Guardar quién subió"}</button></div>

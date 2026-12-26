@@ -71,6 +71,12 @@ const isHome = (page) => see(page.getByRole("heading", { name: "Esta semana" }))
 const service = (page, name) => page.locator(".signs a", { hasText: name });
 /** Como si la persona cerrara y volviera a abrir la pantalla del teléfono: la página busca lo nuevo en ese momento. */
 const lookAgain = (page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+/** Regresa a la página después de [minutes], sin recargarla. */
+const comeBack = (page, minutes) => page.evaluate((later) => {
+  const opened = Date.now();
+  Date.now = () => opened + later * 60e3;
+  document.dispatchEvent(new Event("visibilitychange"));
+}, minutes);
 /** La ventana pequeña que aparece sola. */
 const popOf = (page, text) => page.locator(".pop", { hasText: text });
 const closePop = async (page) => { await press(page.locator(".pop"), "Cerrar"); };
@@ -771,7 +777,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(sent, "Reabrir VOC");
       await see(sent.getByText("Lo reabriste porque no quedó resuelto."));
       await see(sent.locator('[aria-current="step"]', { hasText: "En proceso" }));
-      await reload(vendor);
+      await lookAgain(vendor); // sin recargar
+      await see(vendor.getByText("Reabrieron un VOC de Comedor"));
       await see(vendor.locator(".inbox-item .badge", { hasText: "Reabierto" }));
       await vendor.locator(".inbox-item").click();
       await see(dialog(vendor).getByText("Hoy también estaban mojadas"));
@@ -817,6 +824,10 @@ for (let round = 1; round <= ROUNDS; round++) {
     });
 
     await t.test("reporte urgente: sale primero en el panel y el empleado ve la fecha estimada", async () => {
+      await go(owner, "#/admin/owner/accesos");
+      const waiting = owner.locator('.tabs a[href$="/resumen"] .dot');
+      await see(owner.locator(".settings-list"));
+      assert.equal(await waiting.count(), 0);
       const worker = await open("/#/a/mantenimiento");
       await login(worker, "7002", "clave-7002");
       await press(worker, "Escribir un VOC");
@@ -827,6 +838,9 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(worker), "Enviar VOC");
       await see(dialog(worker).getByText("VOC recibido"));
       await press(dialog(worker), "Listo");
+      await comeBack(owner, 1); // el propietario se entera en cualquier pantalla de su panel
+      await see(owner.getByText("Llegó un VOC nuevo de Mantenimiento"));
+      await see(waiting.getByText("1"));
       await go(owner, "#/admin/mantenimiento/voc");
       await see(owner.locator(".inbox-item .badge", { hasText: "Urgente" }));
       await owner.locator(".inbox-item").click();
@@ -927,7 +941,9 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.ok(notice < await top(employee.locator(".rate-box")) && notice < await top(employee.locator(".route")));
     });
 
-    await t.test("aviso del propietario: lo ve solo el área elegida y se sabe quién lo leyó", async () => {
+    await t.test("aviso del propietario: le llega al área elegida sin recargar y se sabe quién lo leyó", async () => {
+      await go(vendor, "#/admin/comedor/voc");
+      await see(vendor.getByText("No hay VOC pendientes"));
       await go(owner, "#/admin/owner/avisos");
       await press(owner, "Para proveedores");
       await press(owner, "Nuevo aviso");
@@ -936,10 +952,15 @@ for (let round = 1; round <= ROUNDS; round++) {
       await dialog(owner).getByLabel("Mensaje").fill("Tengan listas las bitácoras.");
       await press(dialog(owner), "Enviar aviso");
       await see(owner.getByText("Comedor: sin leer"));
-      await reload(vendor);
+      await lookAgain(vendor);
+      await see(vendor.getByText("Nuevo aviso de Servicios Generales"));
+      const unread = vendor.locator('.tabs a[href$="/resumen"] .dot');
+      await see(unread.getByText("1"));
+      await go(vendor, "#/admin/comedor/resumen");
       await see(vendor.getByText("Auditoría el lunes"));
       await press(vendor, "Marcar como leído");
       await see(vendor.getByText("No tienes avisos nuevos."));
+      await unread.waitFor({ state: "detached" });
       await go(bus, "#/admin/transporte/resumen");
       await reload(bus);
       await see(bus.locator(".stat"));
@@ -1088,9 +1109,56 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(employee), "Inscribirme");
       await see(row(employee).getByText(/^2 inscritos/));
 
+      const second = await open("/#/extra"); // otro teléfono de la misma persona: ya sabe que se inscribió
+      await login(second, "451", "clave-0451");
+      await see(row(second).getByRole("button", { name: /^Inscrito el/ }));
+      await second.context().close();
+
+      const change = async (start) => {
+        await press(owner, /^Editar el/);
+        await dialog(owner).getByLabel("Empieza").fill(start);
+        await press(dialog(owner), "Guardar");
+        await see(owner.getByText("Cambios guardados"));
+        await dialog(owner).waitFor({ state: "detached" });
+      };
+      await change("07:00"); // a quien ya se inscribió se le avisa en una ventana
+      await comeBack(employee, 1);
+      const pop = popOf(employee, "Cambió el horario de tu tiempo extra");
+      await see(pop.getByText(/07:00 a 16:00/));
+      await closePop(employee);
+      await pop.waitFor({ state: "detached" });
+      await reload(employee);
+      await see(row(employee).or(employee.locator(".agenda li", { hasText: "07:00 a 16:00" })));
+      assert.equal(await employee.locator(".pop").count(), 0, "una sola vez");
+      await press(owner, /^Cancelar el/);
+      await press(dialog(owner), "Cancelar el día");
+      await see(owner.locator(".publications .badge", { hasText: "Cancelado" }));
+      await comeBack(employee, 1);
+      await see(popOf(employee, "Se canceló tu tiempo extra"));
+      await checkAccessibility(employee, "aviso de tiempo extra cancelado");
+      await closePop(employee);
+      await press(owner, /^Reactivar el/);
+      await press(dialog(owner), "Reactivar");
+      await owner.locator(".publications .badge", { hasText: "Cancelado" }).waitFor({ state: "detached" });
+      await change("08:00");
+      await comeBack(employee, 1);
+      await see(popOf(employee, "Sí habrá tiempo extra").getByText(/08:00 a 16:00/));
+      await closePop(employee);
+
       const other = await open("/#/extra"); // es de otro departamento
       await login(other, "7002", "clave-7002");
       await see(row(other).getByText("Otro depto."));
+      const move = async (dept) => {
+        await go(owner, "#/admin/owner/empleados");
+        await press(owner, "Editar 7002");
+        await dialog(owner).getByLabel("Departamento").selectOption({ label: dept });
+        await press(dialog(owner), "Guardar");
+        await dialog(owner).waitFor({ state: "detached" });
+      };
+      await move("Manufactura"); // el propietario corrige su departamento y ya se puede inscribir, sin volver a entrar
+      await comeBack(other, 11);
+      await see(row(other).getByRole("button", { name: /^Inscribirme/ }));
+      await move("Almacén");
       await other.context().close();
     });
 
@@ -1124,6 +1192,17 @@ for (let round = 1; round <= ROUNDS; round++) {
       const csv = fs.readFileSync(await download.path(), "utf8");
       assert.match(csv, /"7010","Marta Lima","Manufactura",.*"Se inscribió y trabajó"/);
       assert.match(csv, /"9001","Hugo Mora",.*"Trabajó sin inscribirse"/);
+    });
+
+    await t.test("el propietario quita a alguien de la lista y esa persona se entera", async () => {
+      await go(owner, "#/admin/owner/extra");
+      await owner.getByRole("link", { name: /^Ver lista del/ }).click();
+      await press(owner, "Quitar a Marta Lima");
+      await see(owner.getByText("7010 ya no está en la lista"));
+      await comeBack(worker, 11);
+      await see(popOf(worker, "Ya no estás en la lista de tiempo extra"));
+      await closePop(worker);
+      await see(worker.locator(".agenda li", { hasText: "08:00 a 16:00" }).getByRole("button", { name: /^Inscribirme/ }));
     });
 
     await t.test("camión: la persona se inscribe, avisa el día que no sube y transporte llama a quien no llegó", async () => {
@@ -1320,31 +1399,26 @@ for (let round = 1; round <= ROUNDS; round++) {
     });
 
     await t.test("página que quedó abierta: al volver trae lo nuevo, después de una hora también la versión nueva, y no borra lo que se escribía", async () => {
-      const comeBack = (minutes) => employee.evaluate((later) => {
-        const opened = Date.now();
-        Date.now = () => opened + later * 60e3;
-        document.dispatchEvent(new Event("visibilitychange"));
-      }, minutes);
       const isSamePage = () => employee.evaluate(() => globalThis.notReloaded === true);
       await go(employee, "#/buscar");
       await see(employee.getByRole("searchbox"));
       await employee.evaluate(() => { globalThis.notReloaded = true; });
       assert.equal(await employee.evaluate(() => document.documentElement.dataset.design), "vino"); // el propietario ya eligió otro
-      await comeBack(4);
+      await comeBack(employee, 4);
       await see(employee.locator('html[data-design="azul"] .search'));
       assert.equal(await isSamePage(), true);
       await employee.getByRole("searchbox").fill("flan");
-      await comeBack(90);
+      await comeBack(employee, 90);
       await employee.waitForTimeout(600);
       assert.equal(await isSamePage(), true, "con algo escrito no se recarga");
       assert.equal(await employee.getByRole("searchbox").inputValue(), "flan");
       await employee.getByRole("searchbox").fill("");
       await employee.context().setOffline(true);
-      await comeBack(90);
+      await comeBack(employee, 90);
       await employee.waitForTimeout(600);
       assert.equal(await isSamePage(), true, "sin conexión se queda lo que ya se veía");
       await employee.context().setOffline(false);
-      await Promise.all([employee.waitForEvent("load"), comeBack(90)]);
+      await Promise.all([employee.waitForEvent("load"), comeBack(employee, 90)]);
       await see(employee.getByRole("searchbox"));
       assert.equal(await isSamePage(), false);
     });

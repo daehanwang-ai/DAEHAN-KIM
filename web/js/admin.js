@@ -15,7 +15,7 @@ import { Owner } from "./owner.js";
 import { Passengers } from "./pasajeros.js";
 import { Publications } from "./publish.js";
 import { RulesPanel } from "./reglas.js";
-import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
+import { activeAreas, areaOf, loadPortal, useStore, useWatch } from "./store.js";
 import { Translate, TranslateDraft } from "./traducir.js";
 import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, LanguageButton, ProblemText, saveFile, Segments, StarRow, StatusBadge, Title, toast, useAction, useLoad } from "./ui.js";
 
@@ -87,23 +87,20 @@ export function Shell({ title, tabs, tab, base, back, onLeave, children }) {
 }
 
 const WATCH = 60e3;
-/** Avisa cuando entra otro VOC sin que haya que recargar: cada minuto pregunta cuántos hay sin contestar (una lectura). */
-function useNewVocs(area, onNew) {
+/** Avisa sin que haya que recargar: llegó un VOC, la persona reabrió uno o Servicios Generales mandó un aviso. */
+function useNews(area, { onVoc, onNotice }) {
   const known = useRef(null);
-  useEffect(() => {
-    let isGone = false;
-    const look = async () => {
-      const count = await api.countNewVoc(area.id).catch(() => null);
-      if (isGone || count === null) return;
-      if (known.current !== null && count > known.current) { toast(`Llegó un VOC nuevo de ${translate(area.name)}`); onNew(); }
-      known.current = count;
-    };
-    look();
-    const timer = setInterval(() => { if (document.visibilityState === "visible") look(); }, WATCH);
-    const back = () => { if (document.visibilityState === "visible") look(); };
-    document.addEventListener("visibilitychange", back);
-    return () => { isGone = true; clearInterval(timer); document.removeEventListener("visibilitychange", back); };
-  }, [area.id]);
+  useWatch(async (isGone) => {
+    const now = await api.lookAt(area.id).catch(() => null);
+    if (!now || isGone()) return;
+    const old = known.current ?? now;
+    known.current = now;
+    if (now.fresh > old.fresh) toast(`Llegó un VOC nuevo de ${translate(area.name)}`);
+    if (now.reopened > old.reopened) toast(`Reabrieron un VOC de ${translate(area.name)}`);
+    if (now.notice > old.notice) toast("Nuevo aviso de Servicios Generales");
+    if (now.fresh !== old.fresh || now.reopened !== old.reopened) onVoc();
+    if (now.notice !== old.notice) onNotice();
+  }, WATCH);
 }
 
 function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
@@ -111,13 +108,18 @@ function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
   const area = areaOf(id);
   const pending = useLoad(async () => (await Promise.all(["new", "progress"].map((status) => api.listVoc(id, "status", status)))).flat(), []);
   useEffect(() => { if (["denied", "expired"].includes(pending.error?.code)) onDenied(); }, [pending.error]);
-  useNewVocs(area, () => pending.reload());
-  const own = { transporte: [["pasajeros", "Pasajeros"]], nomina: [["extra", "Tiempo extra"], ["reglas", "Reglamento"]], comedor: [["platillos", "Platillos"]], mro: [["materiales", "Materiales"]] }[id] ?? [];
+  const notices = useLoad(() => api.listNotices(id), []);
+  const [questions, setQuestions] = useState(0); // las que el reglamento no contestó
+  const countQuestions = () => (id === "nomina" ? api.countQuestions().then(setQuestions, () => {}) : undefined);
+  useEffect(() => { countQuestions(); }, []);
+  useNews(area, { onVoc: () => pending.reload(), onNotice: () => notices.reload() });
+  const own = { transporte: [["pasajeros", "Pasajeros"]], nomina: [["extra", "Tiempo extra"], ["reglas", "Reglamento", questions]], comedor: [["platillos", "Platillos"]], mro: [["materiales", "Materiales"]] }[id] ?? [];
   const service = area.on || id !== "nomina" ? [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["publicar", "Publicar"], ["vivo", "En vivo"], ["opiniones", "Opiniones"]] : [];
   const tabs = id === "nomina" ? [...own, ...service] : [...service.slice(0, 3), ...own, ...service.slice(3)];
+  if (!isOwner) tabs[0] = [tabs[0][0], tabs[0][1], notices.data?.filter(({ readAt }) => !readAt).length]; // los avisos sin leer están en la primera pestaña
   const now = tabs.some(([each]) => each === tab) ? tab : tabs[0][0];
   return html`<${Shell} title=${area.name} tabs=${tabs} tab=${now} base=${`#/admin/${id}`} back=${isOwner ? "#/admin/owner" : null} onLeave=${onLeave}>
-    ${now === tabs[0][0] && html`<${Notices} area=${area} isOwner=${isOwner} />`}
+    ${now === tabs[0][0] && html`<${Notices} notices=${notices} isOwner=${isOwner} />`}
     ${now === "voc" ? html`<${VocInbox} area=${area} pending=${pending} isOwner=${isOwner} />`
       : now === "opiniones" ? html`<${Opinions} area=${area} isOwner=${isOwner} />`
       : now === "vivo" ? html`<${LivePanel} area=${area} />`
@@ -125,16 +127,15 @@ function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
       : now === "materiales" ? html`<${MaterialsPanel} />`
       : now === "pasajeros" ? html`<${Passengers} />`
       : now === "extra" ? html`<${ExtraPanel} item=${item} base="#/admin/nomina/extra" />`
-      : now === "reglas" ? html`<${RulesPanel} />`
+      : now === "reglas" ? html`<${RulesPanel} onQuestions=${countQuestions} />`
       : now === "publicar" ? html`<${Publications} area=${area} />`
       : html`<${Dashboard} area=${area} pending=${pending} />`}
   <//>`;
 }
 
 // ---------------------------------------------------------------- Avisos del propietario
-function Notices({ area, isOwner }) {
+function Notices({ notices, isOwner }) {
   const [showsAll, setShowsAll] = useState(false);
-  const notices = useLoad(() => api.listNotices(area.id), [area.id]);
   const { today } = useStore();
   const { busy, run } = useAction();
   if (!notices.data?.length) return null;

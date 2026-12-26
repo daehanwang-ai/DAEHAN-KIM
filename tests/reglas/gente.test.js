@@ -124,9 +124,19 @@ test("tiempo extra: la persona se inscribe y se arrepiente; todos ven el total y
   await two.joinExtra(event, "yes");
   assert.equal((await device().countVotes("general", `extra-${id}`, ["yes"])).yes, 2, "el total lo ve cualquiera");
   assert.deepEqual((await hr.listSigned(id)).map(({ number, name, dept, state }) => [number, name, dept, state]).sort(), [["4001", "Ana López", "manufactura", "yes"], ["4002", "Beto Ruiz", "logistica", "yes"]]);
-  const again = await enter("4001");
+  let late = 0;
+  const again = device({ now: () => Date.now() + late });
+  await again.openPortal();
+  await again.signIn("4001", ana.password);
   await again.loadExtra([event]);
   assert.equal(again.myExtra(id), "yes", "en otro teléfono sabe que ya se inscribió");
+  await site.owner.joinExtraFor("4001", id, "no");
+  await again.loadExtra([event]);
+  assert.equal(again.myExtra(id), "yes", "no pregunta a cada momento");
+  late = 11 * 60e3;
+  await again.loadExtra([event]);
+  assert.equal(again.myExtra(id), "no", "el propietario lo quitó de la lista y su teléfono se entera");
+  await one.joinExtra(event, "yes");
   const bus = await site.vendor("transporte");
   for (const [who, name] of [[intruder, "público"], [bus.direct, "otra área"]]) {
     await denied(who.list(`extra/${id}/people`), `${name}: nombres`);
@@ -183,8 +193,9 @@ test("asistencia: RH marca quién trabajó y no puede cambiar nada más; al camb
   assert.deepEqual((await bus.listRiders("ruta1", ["week", extra().day])).map(({ number, name, when }) => [number, name, when]), [["4020", "Ana Actualizada", extra().day]]);
   await site.owner.saveExtra([{ id, ...extra({ need: 30 }) }]);
   assert.deepEqual([(await site.owner.readExtra(id)).worked.length, (await device().openPortal()).extra[id].need], [1, 30], "corregir el día conserva la asistencia");
-  await phone.checkMe(true);
-  await phone.joinExtra({ id, day: extra().day }, "no"); // al arrepentirse también deja su lugar en el camión
+  const other = await enter("4020");
+  assert.deepEqual(Object.keys(await other.readRides([extra().day])), [extra().day], "en otro teléfono también ve su camión de ese día");
+  await phone.joinExtra({ id, day: extra().day }, "no"); // al arrepentirse también deja su lugar en el camión. El teléfono todavía no sabía que cambió de departamento
   assert.deepEqual(await bus.listRiders("ruta1", [extra().day]), []);
   await site.owner.removeExtra(id);
   assert.deepEqual([await site.owner.readExtra(id), (await device().openPortal()).extra[id]], [null, undefined]);
@@ -211,8 +222,10 @@ test("camión: la persona se inscribe, avisa qué día no sube y se da de baja; 
   assert.deepEqual([rider.number, rider.name, rider.phone, rider.stop, rider.skip], ["5001", "Ana López", "4421234567", "Alameda", [addDays(today, 1)]], "los días que ya pasaron no se guardan");
   assert.equal(await bus.countRiders("ruta1", "week"), 1);
   assert.deepEqual((await (await enter("5001")).readRides()).week.stop, "Alameda", "en otro teléfono también");
+  await phone.saveRide(addDays(today, 6), { route: "ruta1", stop: "Alameda", days: [], skip: [] });
   await phone.saveProfile({ phone: "4429998877" });
-  assert.equal((await bus.listRiders("ruta1", ["week"]))[0].phone, "4429998877", "transporte ve el celular nuevo");
+  assert.deepEqual((await bus.listRiders("ruta1", ["week", addDays(today, 6)])).map(({ phone: cell }) => cell), ["4429998877", "4429998877"], "transporte ve el celular nuevo, también el día suelto");
+  await phone.leaveRide(addDays(today, 6));
   const food = await site.vendor("comedor");
   for (const [who, name] of [[intruder, "público"], [food.direct, "comedor"], [hr.direct, "RH"]]) {
     await denied(who.list("bus"), `${name}: pasajeros`);

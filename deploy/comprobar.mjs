@@ -58,7 +58,7 @@ if (config) {
     created.push(`areas/${AREA}/ratings/${id}`, `receipts/${rating.receipt}`, `personal/${phone.me().key}/sent/${slot}`);
   });
   await check("같은 날 두 번째 별점은 막힙니다", () => mustFail(() => phone.sendRating(AREA, { stars: 1, option: "", aspect: "trato", comment: "" }), ["used"]));
-  await check("담당자가 남긴 처리 예정일과 해결 답변이 VOC를 보낸 휴대폰에 도착합니다", async () => {
+  await check("담당자의 처리 예정일과 해결 답변이 VOC를 보낸 휴대폰에 도착하고, 재접수는 담당자에게 집계됩니다", async () => {
     const day = dayOf(phone.serverNow());
     const id = await phone.sendVoc(AREA, { topic: "otro", place: "", text: "설치 점검용 글입니다. 잠시 뒤 자동으로 지워집니다.", contact: "", photo: null });
     const path = `areas/${AREA}/voc/${id}`;
@@ -68,6 +68,9 @@ if (config) {
       const seen = (await phone.readVocs([{ id, area: AREA }])).get(id); // lo mismo que consulta el teléfono para abrir la ventana de aviso
       if (Object.entries(change).some(([name, value]) => seen[name] !== value)) throw new Error(`휴대폰에는 ${seen.status} 상태로 보입니다`);
     }
+    await phone.judgeVoc(AREA, id, false);
+    created.push(`stubs/${(await server.get(path)).data.proof}`);
+    if (await server.count(`areas/${AREA}/voc`, [["status", "EQUAL", "progress"], ["verdict", "EQUAL", "no"]]) < 1) throw new Error("재접수가 집계되지 않습니다"); // la misma cuenta que hace el panel; con dos condiciones
   });
   await check("투표는 한 사람당 한 표만 셉니다", async () => {
     const ballot = `prueba-${NUMBER.toLowerCase()}`;

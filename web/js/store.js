@@ -1,10 +1,10 @@
 // Lo que comparten las pantallas: portal, calendario, lo enviado hoy y las respuestas que van llegando.
-import { useEffect, useState } from "./html.js";
+import { useEffect, useRef, useState } from "./html.js";
 import { cleanAgenda } from "./agenda.js";
 import { api } from "./api.js";
 import { deptsOf, joinOf } from "./gente.js";
 import { changeLanguage } from "./idioma.js";
-import { AREA_IDS, AREAS, cleanPortal, dayOf, DESIGNS, designOf, medicalOf } from "./logic.js";
+import { addDays, AREA_IDS, AREAS, cleanPortal, dayOf, DESIGNS, designOf, medicalOf } from "./logic.js";
 
 const state = {
   areas: null, master: [], extra: [], depts: [], join: "open", rulesAt: 0, medical: "", design: DESIGNS[0], error: null, today: null, sent: [],
@@ -52,6 +52,7 @@ export async function loadPortal() {
     const design = designOf(portal);
     dress(design);
     change({ areas: cleanPortal(portal), ...cleanAgenda(portal), depts: deptsOf(portal), join: joinOf(portal), rulesAt: Number(portal.nomina?.rulesAt) || 0, medical: medicalOf(portal), design, error: null, today: dayOf(api.serverNow()) });
+    loadSigned();
   } catch (error) {
     if (!state.areas) change({ error });
   }
@@ -82,6 +83,28 @@ export function keepFresh() {
   });
 }
 
+/**
+ * Repite [look] mientras la página está a la vista: al abrir, cada [every] milisegundos (tres veces más espaciado si nadie la toca)
+ * y al regresar a ella. [look] recibe una función que dice si ya se salió de esa pantalla. Devuelve cómo repetirlo en ese momento.
+ */
+export function useWatch(look, every) {
+  const latest = useRef(look);
+  const isGone = useRef(false);
+  latest.current = look;
+  const turn = () => latest.current(() => isGone.current);
+  useEffect(() => {
+    let at = Date.now();
+    const repeat = () => { at = Date.now(); turn(); };
+    const isSeen = () => document.visibilityState === "visible";
+    const back = () => { if (isSeen()) repeat(); };
+    turn();
+    const timer = setInterval(() => { if (isSeen() && (Date.now() - touchedAt < IDLE || Date.now() - at > 2.5 * every)) repeat(); }, every);
+    document.addEventListener("visibilitychange", back);
+    return () => { isGone.current = true; clearInterval(timer); document.removeEventListener("visibilitychange", back); };
+  }, []);
+  return turn;
+}
+
 /** Datos de un área: los fijos más el nombre y las publicaciones que vienen del portal. */
 export const areaOf = (id) => ({ menus: [], ...AREAS[id], ...state.areas[id], id });
 export const activeAreas = () => AREA_IDS.filter((id) => state.areas[id].on).map(areaOf);
@@ -105,43 +128,77 @@ export async function loadVocs() {
   try {
     const found = await api.readVocs(waiting.map(([id, { area }]) => ({ id, area })));
     const rows = waiting.filter(([id]) => found.get(id)).map(([id, item]) => ({ id, ...found.get(id), area: item.area, item }));
-    const news = rows.filter(({ updatedAt = 0, seenAt = 0, item }) => updatedAt > item.at || (!updatedAt && seenAt > (item.seenAt ?? 0)));
+    const news = rows.filter(({ updatedAt = 0, seenAt = 0, verdict, item }) => verdict !== "yes" && (updatedAt > item.at || (!updatedAt && seenAt > (item.seenAt ?? 0))));
     const vocs = new Map(rows.map(({ item: _, ...voc }) => [voc.id, voc]));
     if (JSON.stringify([...vocs]) !== JSON.stringify([...state.vocs]) || news.length !== state.news.length) change({ vocs, news });
   } catch { /* sin red: se intentará otra vez en unos segundos */ }
 }
-export async function loadMine() {
+/** [isNew]: la persona acaba de entrar en este teléfono; también se busca lo que mandó desde otro en las últimas dos semanas. */
+export async function loadMine(isNew = false) {
   if (!api.me()) return change({ sent: [], news: [], vocs: new Map() });
   try {
     if (!(await api.checkMe())) return leave(true);
-    const sent = await api.mySentToday();
-    change({ sent });
+    const today = dayOf(api.serverNow());
+    const recent = await api.mySentFrom(isNew ? addDays(today, -14) : today);
+    change({ sent: recent.filter(({ slot }) => slot.startsWith(today)) });
+    loadSigned();
     const known = readMemory(VOCS);
-    for (const { kind, item, area } of sent) if (kind === "voc" && !known[item]) writeMemory(VOCS, { ...readMemory(VOCS), [item]: { area, at: 0, seenAt: 0, open: true } }); // lo mandó desde otro teléfono
+    for (const { kind, item, area } of recent) if (kind === "voc" && !known[item]) writeMemory(VOCS, { ...readMemory(VOCS), [item]: { area, at: 0, seenAt: 0, open: true } }); // lo mandó desde otro teléfono
     await loadVocs();
   } catch { /* sin red: se intentará al volver */ }
   return undefined;
 }
 export function entered() {
   change({ ended: false });
-  return loadMine();
+  return loadMine(true);
 }
 /** Cierra la sesión de este teléfono. [ended]: no la cerró la persona, su cuenta cambió o se eliminó. */
 export function leave(ended = false) {
   api.signOut();
   writeMemory(VOCS, {});
+  writeMemory(TERMS, {});
   change({ sent: [], news: [], vocs: new Map(), rides: null, ended });
 }
 export const sentToday = (kind, areaId) => state.sent.find((item) => item.kind === kind && (kind === "voc" || item.area === areaId));
 
+const coming = () => state.extra.filter(({ day }) => day >= state.today);
 /** Rutas y días en que la persona se inscribió al camión. */
-export async function loadRides() { change({ rides: await api.readRides() }); return true; }
+export async function loadRides() { change({ rides: await api.readRides(coming().filter(({ bus }) => bus).map(({ day }) => day)) }); return true; }
 /** Cuántas personas se inscribieron a un día de tiempo extra. Se vuelve a contar después de un minuto o si la persona cambió su respuesta. */
 export async function countExtra(id, isForced = false) {
   const known = state.counts[id];
   if (!isForced && known && Date.now() - known.at < 60e3) return;
   state.counts[id] = { at: Date.now(), people: known?.people ?? null };
   try { change({ counts: { ...state.counts, [id]: { at: Date.now(), people: (await api.countVotes("general", `extra-${id}`, ["yes"])).yes } } }); } catch { /* el renglón se ve sin el total */ }
+}
+
+// ---------------------------------------------------------------- Tiempo extra de la persona: lo que cambió desde la última vez que lo vio
+const TERMS = "semex-horario"; // { día: el horario que la persona vio }
+const termsOf = ({ day, start, end, cancelled }) => (cancelled ? "cancelled" : `${day} ${start} ${end}`);
+/** Pregunta a qué días está inscrita: pudo hacerlo en otro teléfono, o el propietario pudo corregir la lista. */
+async function loadSigned() {
+  if (!api.me() || !coming().length) return;
+  try { await api.loadExtra(coming()); } catch { return; } // sin red queda lo que ya se sabía
+  const seen = readMemory(TERMS);
+  const unseen = coming().filter(({ id, cancelled }) => api.myExtra(id) === "yes" && !seen[id] && !cancelled);
+  if (unseen.length) writeMemory(TERMS, { ...seen, ...Object.fromEntries(unseen.map((event) => [event.id, termsOf(event)])) });
+  change({});
+}
+/** La persona ya sabe cómo quedó ese día: se inscribió, canceló o cerró el aviso. */
+export function sawExtra(event) {
+  const { [event.id]: _, ...others } = readMemory(TERMS);
+  const kept = Object.entries(others).filter(([id]) => state.extra.some((each) => each.id === id));
+  writeMemory(TERMS, Object.fromEntries(api.myExtra(event.id) === "yes" ? [...kept, [event.id, termsOf(event)]] : kept));
+  change({});
+}
+/** El primer día que cambió sin que la persona lo hiciera: { event, what }. what: "cancelled", "back" (se reactivó), "hours" o "out" (la quitaron de la lista). */
+export function changedExtra() {
+  const seen = readMemory(TERMS);
+  for (const event of coming()) {
+    const [last, now] = [seen[event.id], termsOf(event)];
+    if (api.myExtra(event.id) !== "yes") { if (last && !event.cancelled) return { event, what: "out" }; } else if (last ? last !== now : event.cancelled) return { event, what: event.cancelled ? "cancelled" : last === "cancelled" ? "back" : "hours" };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- Avisos que se abren solos

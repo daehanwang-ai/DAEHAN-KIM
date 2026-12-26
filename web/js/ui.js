@@ -35,6 +35,18 @@ export function useLoad(load, deps) {
   return { data, error, loading: !isReady && !error, reload: () => run(true), setData: (next) => { turn.current++; setState({ key, data: next, isReady: true }); } };
 }
 
+/** Al regresar a la página después de un minuto o más, repite [reload]: mientras tanto otras personas pudieron cambiar lo que se ve. */
+export function useReturn(reload) {
+  const latest = useRef(reload);
+  latest.current = reload;
+  useEffect(() => {
+    let seenAt = Date.now();
+    const look = () => { const isAway = document.visibilityState !== "visible"; if (!isAway && Date.now() - seenAt > 60e3) latest.current(); seenAt = Date.now(); };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+}
+
 /** Ejecuta una acción sin permitir dobles toques: { busy, problem, run }. run devuelve null si salió bien, o el error. */
 export function useAction() {
   const [state, setState] = useState({ busy: false, problem: null });

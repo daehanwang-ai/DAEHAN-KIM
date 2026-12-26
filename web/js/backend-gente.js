@@ -9,7 +9,7 @@ const GATES = 8; // copias de la llave del reglamento: así muchos teléfonos la
 const QUESTIONS = 5; // preguntas sin respuesta que una persona puede dejar al día
 
 export function createPeople(core) {
-  const { open, panel, storage, files, crypto, sha256, random, loginOf, me, sign, changePortal, serverNow } = core;
+  const { open, panel, storage, files, crypto, sha256, random, loginOf, me, sign, changePortal, serverNow, now, isRecent } = core;
   const today = () => dayOf(serverNow());
   const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   const profileOf = ({ name = "", phone = "", dept = "" }) => ({ name, phone, dept });
@@ -29,7 +29,7 @@ export function createPeople(core) {
       const saved = error.code === "offline" && (await open.get(`login/${login}`).catch(() => null))?.data; // la respuesta pudo perderse después de guardar
       if (saved?.key !== key) throw ["denied", "exists", "conflict"].includes(error.code) ? new Problem("taken") : error;
     }
-    storage.set("me", { number, key, login, checked: today(), ...profile });
+    storage.set("me", { number, key, login, checkedAt: now(), ...profile });
   }
   /** Completa los datos de una cuenta que creó el propietario, o cambia el celular. */
   async function saveProfile(change) {
@@ -43,8 +43,7 @@ export function createPeople(core) {
       throw new Problem(me() ? "conflict" : "stale");
     }
     storage.set("me", { ...me(), ...next });
-    const { week } = await readRides();
-    if (week) await saveRide("week", week); // transporte ve el celular nuevo
+    for (const [when, ride] of Object.entries(await readRides())) await saveRide(when, ride); // transporte ve el celular nuevo
   }
 
   // ------------------------------------------------------------ Tiempo extra
@@ -52,15 +51,25 @@ export function createPeople(core) {
   const remember = (event, state) => storage.set("votes", { ...storage.get("votes"), [extraVote(event)]: state });
   /** "yes", "no" o "" si la persona no ha contestado. */
   const myExtra = (event) => storage.get("votes")?.[extraVote(event)] ?? "";
-  /** En un teléfono nuevo: pregunta al servidor en cuáles ya se había inscrito. */
-  async function loadExtra(events) {
-    const session = me();
-    const unknown = events.filter(({ id }) => session && !myExtra(id));
-    if (!unknown.length || storage.get("extra")?.key === `${session.key}${unknown.map(({ id }) => id)}`) return;
-    const paths = await Promise.all(unknown.map(async ({ id }) => `extra/${id}/people/${await sha256(`${session.key}|extra/${id}`)}`));
+  let changes = 0; // sube cada vez que la persona cambia algo: lo que se preguntó antes de eso ya no vale
+  /** Lee [paths] si pasó un rato desde la última vez o si ahora se pregunta por otras cosas. null: no hizo falta, o la respuesta ya no vale. */
+  async function readMine(name, whats, pathOf) {
+    const { key } = me();
+    const asked = storage.get(name);
+    const about = `${key}${whats}`;
+    if (asked?.about === about && isRecent(asked.at)) return null;
+    const before = changes;
+    const paths = await Promise.all(whats.map(async (what) => pathOf(what, await sha256(`${key}|${what}`))));
     const found = await open.getMany(paths);
-    unknown.forEach(({ id }, i) => { if (found.has(paths[i])) remember(id, found.get(paths[i]).state); });
-    storage.set("extra", { key: `${session.key}${events.filter(({ id }) => !myExtra(id)).map(({ id }) => id)}` });
+    if (before !== changes || me()?.key !== key) return null;
+    storage.set(name, { about, at: now() });
+    return paths.map((path) => found.get(path) ?? null);
+  }
+  /** A qué días está inscrita la persona: pudo hacerlo en otro teléfono, o el propietario pudo corregir la lista. */
+  async function loadExtra(events) {
+    if (!me() || !events.length) return;
+    const rows = await readMine("extra", events.map(({ id }) => `extra/${id}`), (what, id) => `${what}/people/${id}`);
+    rows?.forEach((row, i) => remember(events[i].id, row?.state ?? ""));
   }
   /** Lo que se escribe para inscribir a [person]: su renglón en la lista de RH y el voto que cuenta en el total. */
   const extraWrites = (rest, { key, number, name, dept }, event, state) => async (vote) => [
@@ -68,22 +77,26 @@ export function createPeople(core) {
   ];
   /** [state]: "yes" o "no". [ride]: { route, stop } si ese día necesita camión. */
   async function joinExtra({ id, day }, state, ride = null) {
-    const person = me();
-    const rides = ride || (await readRides())[day] ? [{ about: `bus/${day}`, write: (bus) => (ride ? rideWrite(bus, day, { ...ride, days: [], skip: [] }) : open.remove(`bus/${bus}`)) }] : [];
-    await sign([{ about: extraVote(id), write: extraWrites(open, person, id, state) }, ...rides]);
+    const rides = ride || (await readRides([day]))[day] ? [{ about: `bus/${day}`, write: (bus) => (ride ? rideWrite(bus, day, { ...ride, days: [], skip: [] }) : open.remove(`bus/${bus}`)) }] : [];
+    await sign([{ about: extraVote(id), write: (vote) => extraWrites(open, me(), id, state)(vote) }, ...rides]); // me() se lee al escribir: al reintentar ya trae el departamento nuevo
+    changes++;
     remember(id, state);
     if (rides.length) rememberRide(day, ride);
   }
 
   // ------------------------------------------------------------ Camión
   const rideWrite = (id, when, { route, stop, days, skip }) => { const { number, name, phone, dept } = me(); return open.set(`bus/${id}`, { list: `${when}|${route}`, when, route, stop, days, skip, number, name, phone, dept, at: SERVER_TIME }); };
-  const rememberRide = (when, ride) => { const { [when]: _, ...others } = storage.get("rides") ?? {}; storage.set("rides", ride ? { ...others, [when]: ride } : others); };
-  /** Inscripciones de la persona: { week: { route, stop, days, skip }, "2027-01-10": {...} }. Al servidor se le pregunta una vez por teléfono. */
-  async function readRides() {
-    const session = me();
-    if (session && !storage.get("rides")) {
-      const { data } = await open.get(`bus/${await sha256(`${session.key}|bus/week`)}`);
-      storage.set("rides", data ? { week: { route: data.route, stop: data.stop, days: data.days, skip: data.skip } } : {});
+  const rememberRide = (when, ride) => { changes++; const { [when]: _, ...others } = storage.get("rides") ?? {}; storage.set("rides", ride ? { ...others, [when]: ride } : others); };
+  /** Inscripciones de la persona: { week: { route, stop, days, skip }, "2027-01-10": {...} }. [days]: fechas sueltas en que pudo pedir camión desde otro teléfono. */
+  async function readRides(days = []) {
+    const known = storage.get("rides");
+    if (!me()) return known ?? {};
+    const whens = [...new Set(["week", ...days, ...Object.keys(known ?? {}).filter((when) => when >= today())])];
+    try {
+      const rows = await readMine("ridesAt", whens.map((when) => `bus/${when}`), (_, id) => `bus/${id}`);
+      if (rows) storage.set("rides", Object.fromEntries(rows.flatMap((row, i) => (row ? [[whens[i], { route: row.route, stop: row.stop, days: row.days, skip: row.skip }]] : []))));
+    } catch (error) {
+      if (!known) throw error; // sin red se muestra lo último que se supo
     }
     return storage.get("rides") ?? {};
   }
@@ -151,6 +164,7 @@ export function createPeople(core) {
     await changePortal("nomina", () => ({ rulesAt: version }), [panel.set("catalog/reglas", { text, at: SERVER_TIME }), ...Array.from({ length: GATES }, (_, n) => panel.set(`gate/${n}`, { a, b, c, d, v: version }))]);
   }
   const listQuestions = async () => (await panel.list("asked", { orderBy: "at", descending: true, limit: 200 })).map(({ id, data }) => ({ id, ...data }));
+  const countQuestions = () => panel.count("asked");
   const removeQuestion = (id) => panel.commit([panel.remove(`asked/${id}`)]);
 
   // ------------------------------------------------------------ Panel: tiempo extra
@@ -273,7 +287,7 @@ export function createPeople(core) {
 
   return {
     signUp, saveProfile, myExtra, loadExtra, joinExtra, readRides, saveRide, leaveRide, readRules, leaveQuestion,
-    openRules, saveRules, listQuestions, removeQuestion, saveExtra, listExtra, readExtra, listSigned, removeExtra, saveWorked, joinExtraFor,
+    openRules, saveRules, listQuestions, countQuestions, removeQuestion, saveExtra, listExtra, readExtra, listSigned, removeExtra, saveWorked, joinExtraFor,
     listRiders, countRiders, readBoarding, saveBoarding, listBoarding,
     readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, newEmployeePassword, removePerson, saveJoin, saveDepts,
   };

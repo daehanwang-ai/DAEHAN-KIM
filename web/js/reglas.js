@@ -7,15 +7,17 @@ import { momentTitle, newId, plain } from "./logic.js";
 import { readDocx, readPdfText, splitRules } from "./reglas-texto.js";
 import { loadPortal, useStore } from "./store.js";
 import { TranslateInto } from "./traducir.js";
-import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, toast, useAction, useLoad } from "./ui.js";
+import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, toast, useAction, useLoad, useReturn } from "./ui.js";
 
 const PAGE = 20;
 const fresh = () => newId(Date.now(), crypto.getRandomValues(new Uint8Array(16)));
 
-export function RulesPanel() {
+/** [onQuestions]: cambió la lista de preguntas sin respuesta. */
+export function RulesPanel({ onQuestions }) {
   const { rulesAt, today } = useStore();
   const rules = useLoad(() => api.openRules(), []);
   const asked = useLoad(() => api.listQuestions(), []);
+  useReturn(asked.reload);
   const [editing, setEditing] = useState(null); // { entry, question } abierta
   const [isImporting, setImporting] = useState(false);
   const [isTesting, setTesting] = useState(false);
@@ -34,11 +36,11 @@ export function RulesPanel() {
     const words = plain(search).split(/\s+/).filter(Boolean);
     const found = entries.filter((entry) => words.every((word) => plain([entry.title, entry.titleKo, entry.text, entry.textKo].filter(Boolean).join(" ")).includes(word)));
     const sources = [...new Set(entries.map(({ source }) => source).filter(Boolean))];
-    const put = async (entry, question) => { if (await save(entries.some(({ id }) => id === entry.id) ? entries.map((old) => (old.id === entry.id ? entry : old)) : [entry, ...entries], "Guardado. El asistente ya contesta con esto.")) { setEditing(null); if (question) { await api.removeQuestion(question.id); asked.reload(); } } };
+    const put = async (entry, question) => { if (await save(entries.some(({ id }) => id === entry.id) ? entries.map((old) => (old.id === entry.id ? entry : old)) : [entry, ...entries], "Guardado. El asistente ya contesta con esto.")) { setEditing(null); if (question) { await api.removeQuestion(question.id); asked.reload(); onQuestions(); } } };
     return html`<section class="box"><div class="section-head"><h2>Reglamento del asistente</h2><div class="buttons"><button type="button" class="button small" onClick=${() => setImporting(true)}>Subir documento</button><button type="button" class="button outline small" onClick=${() => setEditing({ entry: null })}><${Icon} name="add" />Agregar pregunta</button>${entries.length > 0 && html`<button type="button" class="button outline small" onClick=${() => setTesting(true)}>Probar</button>`}</div></div>
         <p class="hint">${entries.length ? `${entries.length} ${entries.length === 1 ? "tema" : "temas"}${rulesAt ? `, actualizado ${momentTitle(rulesAt, today).toLowerCase()}` : ""}` : "El asistente contesta solo con lo que cargues aquí. Solo lo ven los empleados con cuenta."}</p><${ProblemText}>${problem}<//>
         ${sources.length > 0 && html`<ul class="rows">${sources.map((source) => { const ids = entries.filter((entry) => entry.source === source).map(({ id }) => id); return html`<li key=${source} class="record"><div><strong class="text">${source}</strong><p class="hint">${ids.length} ${ids.length === 1 ? "artículo" : "artículos"}</p></div><button type="button" class="link danger" aria-label=${`Quitar documento ${source}`} onClick=${() => setRemoving({ ids, name: source })}>Quitar documento</button></li>`; })}</ul>`}</section>
-      <section class="box"><h2>Preguntas sin respuesta</h2><${Await} of=${asked}>${(questions) => (questions.length ? html`<ul class="rows questions">${questions.map((question) => html`<li key=${question.id} class="record"><div><span class="text">${question.text}</span><p class="hint">${momentTitle(question.at, today)}</p></div><div class="buttons"><button type="button" class="button outline small" onClick=${() => setEditing({ entry: null, question })}>Contestar</button><button type="button" class="link danger" disabled=${isDropping} aria-label=${`Descartar: ${question.text}`} onClick=${() => drop(async () => { await api.removeQuestion(question.id); await asked.reload(); })}>Descartar</button></div></li>`)}</ul>` : html`<p class="hint">Aquí aparece lo que preguntan los empleados y el reglamento no contesta. No dice quién lo preguntó.</p>`)}<//></section>
+      <section class="box"><h2>Preguntas sin respuesta</h2><${Await} of=${asked}>${(questions) => (questions.length ? html`<ul class="rows questions">${questions.map((question) => html`<li key=${question.id} class="record"><div><span class="text">${question.text}</span><p class="hint">${momentTitle(question.at, today)}</p></div><div class="buttons"><button type="button" class="button outline small" onClick=${() => setEditing({ entry: null, question })}>Contestar</button><button type="button" class="link danger" disabled=${isDropping} aria-label=${`Descartar: ${question.text}`} onClick=${() => drop(async () => { await api.removeQuestion(question.id); await asked.reload(); onQuestions(); })}>Descartar</button></div></li>`)}</ul>` : html`<p class="hint">Aquí aparece lo que preguntan los empleados y el reglamento no contesta. No dice quién lo preguntó.</p>`)}<//></section>
       ${entries.length > 0 && html`<section class="box"><h2>Temas</h2><${Field} label="Buscar" type="search" value=${search} onInput=${(next) => { setSearch(next); setLimit(PAGE); }} />
         <ul class="rows topics">${found.slice(0, limit).map((entry) => html`<li key=${entry.id} class="record"><div><strong class="text">${entry.title}</strong><p class="text excerpt">${entry.text}</p></div><div class="buttons"><button type="button" class="button outline small" aria-label=${`Editar ${entry.title}`} onClick=${() => setEditing({ entry })}>Editar</button><button type="button" class="link danger" aria-label=${`Quitar ${entry.title}`} onClick=${() => setRemoving({ ids: [entry.id], name: entry.title })}>Quitar</button></div></li>`)}</ul>
         ${!found.length && html`<${Empty} title="Ningún tema coincide" />`}${found.length > limit && html`<div class="buttons"><button type="button" class="button outline" onClick=${() => setLimit(limit + PAGE)}>Ver más (${found.length - limit})</button></div>`}</section>`}

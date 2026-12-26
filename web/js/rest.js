@@ -92,7 +92,11 @@ export function createRest({ host, root, apiKey, fetch, getToken = () => null, h
     }
   }
 
-  const filterOf = ([field, op, value]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: encode(value) } });
+  const filterOf = (where) => {
+    if (Array.isArray(where[0])) return { compositeFilter: { op: "AND", filters: where.map(filterOf) } };
+    const [field, op, value] = where;
+    return { fieldFilter: { field: { fieldPath: field }, op, value: encode(value) } };
+  };
   const queryOf = (collection, { where, orderBy, descending, limit, after }) => ({
     from: [{ collectionId: collection }],
     ...(where && { where: filterOf(where) }),
@@ -115,7 +119,7 @@ export function createRest({ host, root, apiKey, fetch, getToken = () => null, h
       const results = await read("", "batchGet", { documents: paths.map(nameOf) });
       return new Map(results.filter(({ found }) => found).map(({ found }) => [found.name.slice(root.length + 1), decodeDocument(found).data]));
     },
-    /** Una condición como máximo: así nunca hace falta crear índices en Firebase. Sin orden, sale por identificador. */
+    /** [where]: una condición, o varias de igualdad. Así nunca hace falta crear índices en Firebase. Sin orden, sale por identificador. */
     async list(path, options = {}) {
       const [parent, collection] = split(path);
       const rows = await read(parent, "runQuery", { structuredQuery: queryOf(collection, options) });

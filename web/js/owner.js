@@ -1,6 +1,6 @@
 // Panel principal (1차 관리자): comparativo, contraseñas de cada área, código QR y ajustes. Lo demás está en su archivo:
 // anuncios.js (avisos), horas.js (tiempo extra), empleados.js y reglas.js (reglamento).
-import { html, useEffect, useState } from "./html.js";
+import { html, useEffect, useRef, useState } from "./html.js";
 import { countStars, PeriodBar, Shell } from "./admin.js";
 import { Announcements } from "./anuncios.js";
 import { api } from "./api.js";
@@ -14,7 +14,8 @@ import {
 import { Poster, qrPng, QrPicture } from "./qr.js";
 import { RulesPanel } from "./reglas.js";
 import { reportText } from "./reporte.js";
-import { activeAreas, areaOf, loadPortal, useStore } from "./store.js";
+import { translate } from "./idioma.js";
+import { activeAreas, areaOf, loadPortal, useStore, useWatch } from "./store.js";
 import { Await, Confirm, Dialog, Field, Icon, ProblemText, saveFile, toast, useAction, useLoad } from "./ui.js";
 
 const TABS = [["resumen", "Resumen"], ["avisos", "Avisos"], ["extra", "Tiempo extra"], ["empleados", "Empleados"], ["reglas", "Reglamento"], ["accesos", "Proveedores"], ["qr", "Código QR"], ["ajustes", "Ajustes"]];
@@ -23,13 +24,30 @@ const random = (size) => crypto.getRandomValues(new Uint8Array(size));
 const newPassword = () => randomText(random(8)).replace(/(.{4})/, "$1-");
 export const siteUrl = () => `${location.origin}${location.pathname}`;
 
+/** VOC sin contestar de todas las áreas y preguntas que el asistente no supo responder. Avisa cuando llega un VOC, en cualquier pantalla del panel. */
+function useWaiting() {
+  const [waiting, setWaiting] = useState({ voc: 0, questions: 0 });
+  const known = useRef(null);
+  const look = useWatch(async (isGone) => {
+    const areas = activeAreas();
+    const [questions, ...counts] = await Promise.all([api.countQuestions(), ...areas.map(({ id }) => api.countNewVoc(id))]).catch(() => []);
+    if (!counts.length || isGone()) return;
+    areas.forEach(({ id, name }, i) => { if (known.current && counts[i] > (known.current[id] ?? 0)) toast(`Llegó un VOC nuevo de ${translate(name)}`); });
+    known.current = Object.fromEntries(areas.map(({ id }, i) => [id, counts[i]]));
+    setWaiting({ voc: counts.reduce((sum, count) => sum + count, 0), questions });
+  }, 3 * 60e3);
+  return { ...waiting, look };
+}
+
 export function Owner({ tab: asked = "resumen", item, onLeave, onDenied }) {
   const [poster, setPoster] = useState(null);
+  const waiting = useWaiting();
   const tab = FORMER[asked] ?? asked;
+  const counts = { resumen: waiting.voc, reglas: waiting.questions };
   if (poster) return html`<${Poster} ...${poster} onClose=${() => setPoster(null)} />`;
-  return html`<${Shell} title="Servicios Generales" tabs=${TABS} tab=${tab} base="#/admin/owner" onLeave=${onLeave}>
+  return html`<${Shell} title="Servicios Generales" tabs=${TABS.map(([id, name]) => [id, name, counts[id]])} tab=${tab} base="#/admin/owner" onLeave=${onLeave}>
     ${tab === "accesos" ? html`<${Passwords} />` : tab === "avisos" ? html`<${Announcements} />` : tab === "qr" ? html`<${QrCodes} onPrint=${setPoster} />` : tab === "extra" ? html`<${ExtraPanel} item=${item} isOwner base="#/admin/owner/extra" />`
-      : tab === "empleados" ? html`<${People} />` : tab === "reglas" ? html`<${RulesPanel} />` : tab === "ajustes" ? html`<${Settings} />` : html`<${Comparison} onDenied=${onDenied} />`}
+      : tab === "empleados" ? html`<${People} />` : tab === "reglas" ? html`<${RulesPanel} onQuestions=${waiting.look} />` : tab === "ajustes" ? html`<${Settings} />` : html`<${Comparison} onDenied=${onDenied} />`}
   <//>`;
 }
 

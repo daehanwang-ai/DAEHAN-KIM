@@ -2,7 +2,7 @@
 import { html } from "./html.js";
 import { Attachments } from "./adjuntos.js";
 import { said, translate } from "./idioma.js";
-import { areaOf, closePop, useStore, wasClosed, watchVoc } from "./store.js";
+import { areaOf, changedExtra, closePop, sawExtra, useStore, wasClosed, watchVoc } from "./store.js";
 import { dayTitle, isLive, momentTitle, rangeTitle } from "./logic.js";
 import { Translate } from "./traducir.js";
 import { Empty, Icon, ShareLink, TitleBar } from "./ui.js";
@@ -22,7 +22,8 @@ export function NoticePage({ id }) {
     <${Attachments} post=${post} />${post.ack && html`<${Ack} area=${GENERAL} post=${post} />`}<div class="post-tools"><${Translate} text=${[title, text].filter(Boolean).join("\n")} /><${ShareLink} title=${title} hash=${`#/aviso/${post.id}`} /></div></section></div>`;
 }
 
-/** Una ventana a la vez: primero la respuesta de un VOC, después los avisos que piden abrirse solos. */
+const CHANGES = { cancelled: "Se canceló tu tiempo extra", back: "Sí habrá tiempo extra", hours: "Cambió el horario de tu tiempo extra", out: "Ya no estás en la lista de tiempo extra" };
+/** Una ventana a la vez: primero la respuesta de un VOC, después un cambio en el tiempo extra de la persona y al final los avisos que piden abrirse solos. */
 export function Pops() {
   const { news, master, today } = useStore();
   const [voc] = news;
@@ -31,6 +32,14 @@ export function Pops() {
     return html`<aside class="pop" role="region" aria-live="polite" aria-label="Respuesta a tu VOC"><header><div><strong>${newsOf(voc)}</strong><p class="hint">${areaOf(voc.area).name}</p></div><button type="button" class="icon-button" onClick=${close}><${Icon} name="close" label="Cerrar" /></button></header>
       <${VocSteps} voc=${voc} /><${DueDate} voc=${voc} />${voc.reply && html`<p class="text">${voc.reply}</p><${Translate} text=${voc.reply} />`}
       <div class="buttons wide"><a class="button" href="#/mis" onClick=${close}>${voc.status === "done" ? "Decir si quedó resuelto" : "Ver mi VOC"}</a><button type="button" class="button outline" onClick=${close}>Cerrar</button></div></aside>`;
+  }
+  const changed = changedExtra();
+  if (changed) {
+    const { event, what } = changed;
+    const close = () => sawExtra(event);
+    return html`<aside class="pop" role="region" aria-live="polite" aria-label="Cambio en tu tiempo extra"><header><div><strong>${CHANGES[what]}</strong><p class="hint">${`${dayTitle(event.day, today)}, ${event.start} a ${event.end}`}</p></div><button type="button" class="icon-button" onClick=${close}><${Icon} name="close" label="Cerrar" /></button></header>
+      ${what === "out" && html`<p>Si tienes dudas, pregunta en Servicios Generales.</p>`}
+      <div class="buttons wide"><a class="button" href="#/extra" onClick=${close}>Ver tiempo extra</a><button type="button" class="button outline" onClick=${close}>Cerrar</button></div></aside>`;
   }
   const post = master.find((each) => each.popup && isLive(each, today) && !wasClosed(each));
   if (!post) return null;

@@ -97,7 +97,8 @@ test("un solo envío al día por persona, también desde otro teléfono o en ven
   await hidden.sendVoc("comedor", voc);
   await assert.rejects(phone.sendVoc("transporte", { ...voc, topic: "retraso" }), problem("used"), "el VOC es uno al día en total");
   await phone.sendCheer("comedor", "¡Gracias!");
-  assert.deepEqual((await phone.mySentToday()).map(({ slot }) => slot.slice(11)).sort(), ["cheer_comedor", "rate_comedor", "rate_transporte", "voc"]);
+  assert.deepEqual((await phone.mySentFrom(dayOf(Date.now()))).map(({ slot }) => slot.slice(11)).sort(), ["cheer_comedor", "rate_comedor", "rate_transporte", "voc"]);
+  assert.deepEqual([(await phone.mySentFrom(addDays(dayOf(Date.now()), -14))).length, (await phone.mySentFrom(addDays(dayOf(Date.now()), 1))).length], [4, 0]);
   await assert.rejects(hidden.sendCheer("comedor", "¡Gracias otra vez!"), problem("used"));
 });
 
@@ -535,18 +536,19 @@ test("baja: la persona deja de entrar y de enviar en el acto, y su VOC se conser
   await site.owner.removePerson("2850"); // repetirlo no falla
 });
 
-test("sesión: se comprueba una vez al día; si la cuenta ya no vale, el teléfono sale", async () => {
-  let days = 0;
+test("sesión: se comprueba cada diez minutos; si la cuenta ya no vale, el teléfono sale", async () => {
+  let turns = 0;
   let asked = 0;
   await site.employee("2860");
-  const phone = device({ now: () => Date.now() + days * 86_400_000, fetch: (url, options) => { if (options.body.includes("/login/")) asked++; return fetch(url, options); } });
+  const phone = device({ now: () => Date.now() + turns * 11 * 60e3, fetch: (url, options) => { if (options.body.includes("/login/")) asked++; return fetch(url, options); } });
   await phone.signIn("2860", "clave-4829");
   asked = 0;
   assert.deepEqual([await phone.checkMe(), await phone.checkMe(), asked], [true, true, 0]);
-  days = 1;
-  assert.deepEqual([await phone.checkMe(), await phone.checkMe(), asked], [true, true, 1], "al día siguiente pregunta una sola vez y no pide la contraseña");
+  turns = 1;
+  await site.owner.savePeople([{ number: "2860", dept: "logistica" }]);
+  assert.deepEqual([await phone.checkMe(), await phone.checkMe(), asked, phone.me().dept], [true, true, 1, "logistica"], "pregunta una sola vez, no pide la contraseña y trae el departamento nuevo");
   await site.owner.removePerson("2860");
-  days = 2;
+  turns = 2;
   assert.equal(await phone.checkMe(), false);
   assert.equal(phone.me(), null);
 });

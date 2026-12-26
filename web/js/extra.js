@@ -8,7 +8,7 @@ import { LoginSheet, ProfileSheet } from "./identity.js";
 import { translate } from "./idioma.js";
 import { useNow } from "./live.js";
 import { dayTitle } from "./logic.js";
-import { countExtra, leave, loadPortal, useStore } from "./store.js";
+import { countExtra, leave, loadPortal, sawExtra, useStore } from "./store.js";
 import { Choices, Dialog, ProblemText, TitleBar, toast, useAction } from "./ui.js";
 
 /** Botón del renglón. Si ese día hay camión, primero pregunta si lo necesita. */
@@ -26,6 +26,7 @@ export function JoinExtra({ extra }) {
     if (error?.code === "refused") return loadPortal(); // cerraron las inscripciones o cambió su departamento: el renglón lo dice
     if (error) return undefined;
     setAsks("");
+    sawExtra(extra);
     toast(answer === "yes" ? `Inscripción guardada: ${translate(dayTitle(extra.day, today))}, ${extra.start} a ${extra.end}` : "Inscripción cancelada");
     return countExtra(extra.id, true);
   };

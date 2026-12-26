@@ -45,8 +45,8 @@ export function createFakeFirebase({ now = Date.now, journal = null, delay = 120
 
   function select(parent, { from, where, orderBy, limit, startAt }) {
     let rows = [...(collections.get(`${parent ? `${parent}/` : ""}${from[0].collectionId}`) ?? [])].map((path) => [path, documents.get(path)]);
-    if (where) {
-      const { field, op, value } = where.fieldFilter;
+    for (const filter of where ? where.compositeFilter?.filters ?? [where] : []) {
+      const { field, op, value } = filter.fieldFilter;
       const wanted = decode(value);
       rows = rows.filter(([, document]) => {
         const own = dataOf(document)[field.fieldPath];

@@ -35,7 +35,7 @@ function Day({ day, items, today, isChosen, onChoose }) {
   const signed = (item) => item.type === "extra" && api.myExtra(item.id) === "yes";
   return html`<button type="button" class=${`day ${isRed ? "red" : ""} ${day < today ? "past" : ""} ${day === today ? "today" : ""}`} aria-pressed=${isChosen ? "true" : "false"} aria-current=${day === today ? "date" : undefined} onClick=${() => onChoose(isChosen ? null : day)}>
     <span class="hidden">${dayTitle(day, today)}${marks.length ? `: ${marks.length} ${marks.length === 1 ? "aviso" : "avisos"}` : ""}</span><span class="date" aria-hidden="true">${Number(day.slice(8))}</span>
-    ${marks.slice(0, marks.length > 3 ? 2 : 3).map((item) => html`<span key=${item.id} class=${`mark ${item.type}`} aria-hidden="true">${signed(item) ? "✓ " : ""}${markOf(item)}</span>`)}${marks.length > 3 && html`<span class="mark" aria-hidden="true">+${marks.length - 2}</span>`}</button>`;
+    ${marks.slice(0, marks.length > 3 ? 2 : 3).map((item) => html`<span key=${item.id} class=${`mark ${item.type}`} aria-hidden="true">${signed(item) ? "✓ Extra" : markOf(item)}</span>`)}${marks.length > 3 && html`<span class="mark" aria-hidden="true">+${marks.length - 2}</span>`}</button>`;
 }
 const Names = () => NAMES.map((name) => html`<span key=${name} class=${`week-names ${name === "Dom" ? "red" : ""}`} aria-hidden="true">${name}</span>`);
 
