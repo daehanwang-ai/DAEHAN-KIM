@@ -4,7 +4,7 @@ import { cleanAgenda } from "./agenda.js";
 import { api } from "./api.js";
 import { deptsOf, joinOf } from "./gente.js";
 import { changeLanguage } from "./idioma.js";
-import { addDays, AREA_IDS, AREAS, cleanPortal, dayOf, DESIGNS, designOf, medicalOf } from "./logic.js";
+import { addDays, AREA_IDS, AREAS, cleanPortal, dayOf, DESIGNS, designOf, isLive, medicalOf } from "./logic.js";
 
 const state = {
   areas: null, master: [], extra: [], depts: [], join: "open", rulesAt: 0, medical: "", design: DESIGNS[0], error: null, today: null, sent: [],
@@ -53,6 +53,7 @@ export async function loadPortal() {
     dress(design);
     change({ areas: cleanPortal(portal), ...cleanAgenda(portal), depts: deptsOf(portal), join: joinOf(portal), rulesAt: Number(portal.nomina?.rulesAt) || 0, medical: medicalOf(portal), design, error: null, today: dayOf(api.serverNow()) });
     loadSigned();
+    noteRides();
   } catch (error) {
     if (!state.areas) change({ error });
   }
@@ -158,13 +159,19 @@ export function leave(ended = false) {
   api.signOut();
   writeMemory(VOCS, {});
   writeMemory(TERMS, {});
+  writeMemory(RIDES, {});
   change({ sent: [], news: [], vocs: new Map(), rides: null, ended });
 }
 export const sentToday = (kind, areaId) => state.sent.find((item) => item.kind === kind && (kind === "voc" || item.area === areaId));
 
 const coming = () => state.extra.filter(({ day }) => day >= state.today);
 /** Rutas y días en que la persona se inscribió al camión. */
-export async function loadRides() { change({ rides: await api.readRides(coming().filter(({ bus }) => bus).map(({ day }) => day)) }); return true; }
+export async function loadRides() {
+  const rides = await api.readRides(coming().filter(({ bus }) => bus).map(({ day }) => day));
+  noteRides();
+  change({ rides });
+  return true;
+}
 /** Cuántas personas se inscribieron a un día de tiempo extra. Se vuelve a contar después de un minuto o si la persona cambió su respuesta. */
 export async function countExtra(id, isForced = false) {
   const known = state.counts[id];
@@ -198,6 +205,32 @@ export function changedExtra() {
   for (const event of coming()) {
     const [last, now] = [seen[event.id], termsOf(event)];
     if (api.myExtra(event.id) !== "yes") { if (last && !event.cancelled) return { event, what: "out" }; } else if (last ? last !== now : event.cancelled) return { event, what: event.cancelled ? "cancelled" : last === "cancelled" ? "back" : "hours" };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- Camión de la persona: lo que transporte cambió desde la última vez que lo vio
+const RIDES = "semex-mi-camion"; // { "week" o una fecha: { route, stop, time } }
+const timeOf = ({ route, stop }) => areaOf("transporte").posts.find((post) => post.id === route && isLive(post, state.today))?.stops.find(({ name }) => name === stop)?.time ?? "";
+const myRides = () => (areaOf("transporte").on ? Object.entries(api.knownRides()).filter(([when]) => when === "week" || when >= state.today) : []);
+const isSameStop = (one, other) => one?.route === other.route && one.stop === other.stop;
+/** Anota a qué hora pasa por la parada que la persona acaba de elegir; las que ya estaban anotadas no se tocan. */
+function noteRides() {
+  const seen = readMemory(RIDES);
+  const fresh = myRides().filter(([when, ride]) => !isSameStop(seen[when], ride) && timeOf(ride));
+  if (fresh.length) writeMemory(RIDES, { ...seen, ...Object.fromEntries(fresh.map(([when, { route, stop }]) => [when, { route, stop, time: timeOf({ route, stop }) }])) });
+}
+/** La persona cerró el aviso: ya sabe cómo quedó. */
+export function sawRides() {
+  writeMemory(RIDES, Object.fromEntries(myRides().map(([when, { route, stop }]) => [when, { route, stop, time: timeOf({ route, stop }) }])));
+  change({});
+}
+/** Lo primero que cambió transporte en su parada: { stop, before, time }. Sin [time], la ruta o la parada ya no está publicada. */
+export function changedRide() {
+  const seen = readMemory(RIDES);
+  for (const [when, ride] of myRides()) {
+    const [time, last] = [timeOf(ride), isSameStop(seen[when], ride) ? seen[when].time : ""];
+    if (seen[when] && isSameStop(seen[when], ride) ? last !== time : !time) return { stop: ride.stop, before: last, time };
   }
   return null;
 }

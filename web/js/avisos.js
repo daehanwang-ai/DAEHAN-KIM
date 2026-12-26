@@ -2,7 +2,7 @@
 import { html } from "./html.js";
 import { Attachments } from "./adjuntos.js";
 import { said, translate } from "./idioma.js";
-import { areaOf, changedExtra, closePop, sawExtra, useStore, wasClosed, watchVoc } from "./store.js";
+import { areaOf, changedExtra, changedRide, closePop, sawExtra, sawRides, useStore, wasClosed, watchVoc } from "./store.js";
 import { dayTitle, isLive, momentTitle, rangeTitle } from "./logic.js";
 import { Translate } from "./traducir.js";
 import { Empty, Icon, ShareLink, TitleBar } from "./ui.js";
@@ -23,7 +23,7 @@ export function NoticePage({ id }) {
 }
 
 const CHANGES = { cancelled: "Se canceló tu tiempo extra", back: "Sí habrá tiempo extra", hours: "Cambió el horario de tu tiempo extra", out: "Ya no estás en la lista de tiempo extra" };
-/** Una ventana a la vez: primero la respuesta de un VOC, después un cambio en el tiempo extra de la persona y al final los avisos que piden abrirse solos. */
+/** Una ventana a la vez: primero la respuesta de un VOC, después un cambio en el tiempo extra o en el camión de la persona y al final los avisos que piden abrirse solos. */
 export function Pops() {
   const { news, master, today } = useStore();
   const [voc] = news;
@@ -40,6 +40,13 @@ export function Pops() {
     return html`<aside class="pop" role="region" aria-live="polite" aria-label="Cambio en tu tiempo extra"><header><div><strong>${CHANGES[what]}</strong><p class="hint">${`${dayTitle(event.day, today)}, ${event.start} a ${event.end}`}</p></div><button type="button" class="icon-button" onClick=${close}><${Icon} name="close" label="Cerrar" /></button></header>
       ${what === "out" && html`<p>Si tienes dudas, pregunta en Servicios Generales.</p>`}
       <div class="buttons wide"><a class="button" href="#/extra" onClick=${close}>Ver tiempo extra</a><button type="button" class="button outline" onClick=${close}>Cerrar</button></div></aside>`;
+  }
+  const ride = changedRide();
+  if (ride) {
+    const { stop, before, time } = ride;
+    return html`<aside class="pop" role="region" aria-live="polite" aria-label="Cambio en tu camión"><header><div><strong>${time ? "Cambió la hora de tu camión" : "Cambió tu parada de camión"}</strong><p class="hint text">${stop}</p></div><button type="button" class="icon-button" onClick=${sawRides}><${Icon} name="close" label="Cerrar" /></button></header>
+      <p>${!time ? "La ruta o la parada que elegiste ya no está. Elige otra para que te esperen." : before ? `Ahora pasa a las ${time}. Antes: ${before}.` : `Ahora pasa a las ${time}.`}</p>
+      <div class="buttons wide"><a class="button" href="#/a/transporte" onClick=${sawRides}>${time ? "Ver ruta" : "Elegir parada"}</a><button type="button" class="button outline" onClick=${sawRides}>Cerrar</button></div></aside>`;
   }
   const post = master.find((each) => each.popup && isLive(each, today) && !wasClosed(each));
   if (!post) return null;

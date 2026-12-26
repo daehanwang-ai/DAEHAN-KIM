@@ -64,7 +64,7 @@ export function MyRide() {
   const skip = (day) => save("week", { ...week, skip: week.skip.includes(day) ? week.skip.filter((other) => other !== day) : [...week.skip, day] }, week.skip.includes(day) ? "Listo, te esperan ese día" : "Avisado: ese día no subes");
   if (!routes.length && !week) return null; // todavía no hay a qué inscribirse
   return html`<section class="block"><h2>Mi camión</h2>
-    ${!rides && api.me() ? html`<${Await} of=${loading}>${() => null}<//>` : week ? html`<div><strong>${post ? routeName(post) : "Tu ruta ya no está publicada"}</strong><p class="text">${[time, week.stop].filter(Boolean).join(" ")}</p></div>
+    ${!rides && api.me() ? html`<${Await} of=${loading}>${() => null}<//>` : week ? html`<div><strong>${post ? routeName(post) : "Tu ruta ya no está publicada"}</strong><p class="text">${[time, week.stop].filter(Boolean).join(" ")}</p>${post && !time && html`<p class="hint">Esa parada ya no está en la ruta. Elige otra.</p>`}</div>
         ${post && html`<fieldset class="choices"><legend>Toca el día que no vas a subir</legend><div class="chips">${rideDays(week, today, 5).map((day) => {
           const runs = isRunning(data, week.route, day, today);
           return html`<button type="button" key=${day} class="chip" disabled=${busy || !runs} aria-pressed=${runs && !week.skip.includes(day) ? "true" : "false"} onClick=${() => skip(day)}>${dayTitle(day, today)}${!runs ? ": sin camión" : week.skip.includes(day) ? ": no subo" : ""}</button>`;

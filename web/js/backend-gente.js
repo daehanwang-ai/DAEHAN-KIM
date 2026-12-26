@@ -87,6 +87,8 @@ export function createPeople(core) {
   // ------------------------------------------------------------ Camión
   const rideWrite = (id, when, { route, stop, days, skip }) => { const { number, name, phone, dept } = me(); return open.set(`bus/${id}`, { list: `${when}|${route}`, when, route, stop, days, skip, number, name, phone, dept, at: SERVER_TIME }); };
   const rememberRide = (when, ride) => { changes++; const { [when]: _, ...others } = storage.get("rides") ?? {}; storage.set("rides", ride ? { ...others, [when]: ride } : others); };
+  /** Lo que este teléfono ya sabe de sus inscripciones, sin preguntar. */
+  const knownRides = () => (me() ? storage.get("rides") ?? {} : {});
   /** Inscripciones de la persona: { week: { route, stop, days, skip }, "2027-01-10": {...} }. [days]: fechas sueltas en que pudo pedir camión desde otro teléfono. */
   async function readRides(days = []) {
     const known = storage.get("rides");
@@ -193,6 +195,7 @@ export function createPeople(core) {
     if (!person.key) throw new Problem("missing", `El número ${number} no tiene cuenta.`);
     if (!person.name || !person.dept) throw new Problem("missing", `Falta el nombre o el departamento de ${number}. Complétalo en Empleados.`);
     await sign([{ about: extraVote(event), write: extraWrites(panel, person, event, state) }], { rest: panel, person });
+    if (state === "no") await panel.commit([panel.remove(`bus/${await sha256(`${person.key}|bus/${(await readExtra(event)).day}`)}`)]); // transporte ya no lo espera ese día
   }
 
   // ------------------------------------------------------------ Panel: pasajeros
@@ -286,7 +289,7 @@ export function createPeople(core) {
   const saveDepts = (depts) => changePortal("settings", () => ({ depts }));
 
   return {
-    signUp, saveProfile, myExtra, loadExtra, joinExtra, readRides, saveRide, leaveRide, readRules, leaveQuestion,
+    signUp, saveProfile, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, readRules, leaveQuestion,
     openRules, saveRules, listQuestions, countQuestions, removeQuestion, saveExtra, listExtra, readExtra, listSigned, removeExtra, saveWorked, joinExtraFor,
     listRiders, countRiders, readBoarding, saveBoarding, listBoarding,
     readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, newEmployeePassword, removePerson, saveJoin, saveDepts,

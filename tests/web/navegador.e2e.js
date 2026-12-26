@@ -1121,6 +1121,10 @@ for (let round = 1; round <= ROUNDS; round++) {
         await see(owner.getByText("Cambios guardados"));
         await dialog(owner).waitFor({ state: "detached" });
       };
+      await press(owner, /^Editar el/);
+      await see(dialog(owner).getByText("Ya hay inscritos. Para cambiar la fecha, cancela este día y abre otro."));
+      assert.equal(await dialog(owner).getByRole("button", { name: "Mes siguiente" }).count(), 0, "se inscribieron para ese día, no para otro");
+      await press(dialog(owner), "Cerrar");
       await change("07:00"); // a quien ya se inscribió se le avisa en una ventana
       await comeBack(employee, 1);
       const pop = popOf(employee, "Cambió el horario de tu tiempo extra");
@@ -1239,6 +1243,33 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(bus, "Día siguiente"); // la lista sigue abierta y muestra la de ese día
       await see(route.getByText("Nadie inscrito para ese día"));
       await see(route.getByText("Avisaron que no suben: Ana Ruiz"));
+    });
+
+    await t.test("cambio de horario del camión: una ventana le avisa a quien se inscribió, y si su parada ya no está le pide elegir otra", async () => {
+      await go(bus, "#/admin/transporte/publicar");
+      const correct = async (label, value) => {
+        await press(bus, "Editar Ruta 1 Centro, Turno 1");
+        const form = bus.getByRole("form", { name: "Editar Ruta 1 Centro, Turno 1" });
+        await form.getByLabel(label).fill(value);
+        await press(form, "Guardar");
+        await form.waitFor({ state: "detached" });
+        await comeBack(employee, 4);
+      };
+      await correct("Hora de la parada 1", "05:40");
+      await see(popOf(employee, "Cambió la hora de tu camión").getByText("Ahora pasa a las 05:40. Antes: 05:45."));
+      await checkAccessibility(employee, "aviso de cambio de horario");
+      await closePop(employee);
+      await reload(employee);
+      await see(employee.locator(".block", { hasText: "Mi camión" }).getByText("05:40 Alameda Hidalgo"));
+      assert.equal(await employee.locator(".pop").count(), 0, "una sola vez");
+      await correct("Nombre de la parada 1", "Alameda Norte");
+      await see(popOf(employee, "Cambió tu parada de camión").getByText(/Elige otra para que te esperen/));
+      await closePop(employee);
+      await see(employee.locator(".block", { hasText: "Mi camión" }).getByText("Esa parada ya no está en la ruta. Elige otra."));
+      await correct("Nombre de la parada 1", "Alameda Hidalgo");
+      await closePop(employee);
+      await correct("Hora de la parada 1", "05:45");
+      await closePop(employee);
     });
 
     await t.test("día sin servicio: transporte lo publica y el empleado lo ve en su calendario y en su ruta", async () => {

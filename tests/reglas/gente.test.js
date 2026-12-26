@@ -204,11 +204,13 @@ test("asistencia: RH marca quién trabajó y no puede cambiar nada más; al camb
 test("baja: sale de los días de tiempo extra que vienen y del camión", async () => {
   const [id] = await site.owner.saveExtra([extra()]);
   const phone = await joined("4030");
-  await phone.joinExtra({ id, day: extra().day }, "yes");
+  const bus = await site.vendor("transporte");
+  await phone.joinExtra({ id, day: extra().day }, "yes", { route: "ruta9", stop: "Centro" });
   await phone.saveRide("week", { route: "ruta9", stop: "Centro", days: [1, 2], skip: [] });
+  assert.equal((await bus.listRiders("ruta9", ["week", extra().day])).length, 2);
   await site.owner.removePerson("4030", true);
   assert.equal((await device().countVotes("general", `extra-${id}`, ["yes"])).yes, 0);
-  assert.deepEqual(await (await site.vendor("transporte")).listRiders("ruta9", ["week"]), []);
+  assert.deepEqual(await bus.listRiders("ruta9", ["week", extra().day]), []);
   assert.equal(await phone.checkMe(true), false);
 });
 
@@ -241,6 +243,16 @@ test("camión: la persona se inscribe, avisa qué día no sube y se da de baja; 
   assert.deepEqual([await bus.listRiders("ruta1", ["week"]), await phone.readRides()], [[], {}]);
 });
 
+test("camión de tiempo extra: a quien sacan de la lista tampoco lo esperan ese día", async () => {
+  const [id] = await site.owner.saveExtra([extra()]);
+  const { day } = extra();
+  const bus = await site.vendor("transporte");
+  const phone = await joined("5010");
+  await phone.joinExtra({ id, day }, "yes", { route: "ruta5", stop: "Centro" });
+  assert.equal(await bus.countRiders("ruta5", day), 1);
+  await site.owner.joinExtraFor("5010", id, "no");
+  assert.equal(await bus.countRiders("ruta5", day), 0);
+});
 test("quién subió: lo guarda transporte por ruta y día, y se consulta por mes", async () => {
   const bus = await site.vendor("transporte");
   const list = { day: "2027-01-04", route: "ruta1", name: "Ruta 1", aboard: ["5001"], missing: [{ number: "5002", name: "Beto", note: "Enfermedad" }] };
