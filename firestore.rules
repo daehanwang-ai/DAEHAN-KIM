@@ -1,10 +1,12 @@
 rules_version = '2';
 
 // =============================================================================
-// SEMEX web · Reglas de seguridad de Firestore (v6)
+// SEMEX web · Reglas de seguridad de Firestore (v7)
 //
-// Empleados: su número y la contraseña que les asigna el propietario. El teléfono calcula con ambos una clave de
-//   256 bits (login); solo quien conoce la contraseña puede abrir login/{clave}, que entrega la llave de la persona.
+// Empleados: su número y una contraseña. El teléfono calcula con ambos una clave de 256 bits (login); solo quien
+//   conoce la contraseña puede abrir login/{clave}, que entrega la llave de la persona, su nombre y su departamento.
+// Registro: cada quien crea su cuenta una sola vez, o la crea el propietario. Si él lo decide, solo se registran los
+//   números de su lista (roster). Un número dado de baja (left) no se puede volver a registrar.
 //   Cada envío gasta un recibo (receipts) que depende de la llave, del día y del área: por eso cabe un solo envío por
 //   persona y día. La llave no cambia con la contraseña, así que tampoco cambian el historial ni ese límite.
 //   Al cambiar la contraseña o eliminar la cuenta, login/{clave} desaparece y los teléfonos anteriores ya no envían.
@@ -12,10 +14,13 @@ rules_version = '2';
 //   (el recibo lo dice), pero no una calificación, un ánimo ni un voto.
 // Votos (encuestas, "voy a comer", "me gustó", "enterado", reportes del camión): uno por persona y pregunta, que puede
 //   cambiar. El talón (stubs) demuestra quién vota y nadie lo puede leer; el voto que se cuenta solo dice qué eligió.
+// Tiempo extra: RH y el propietario ven quién se inscribió; los demás, solo cuántos (el total sale de los votos).
+// Camión: quien se inscribe acepta que transporte vea su nombre y su celular. Nadie más los ve.
+// Reglamento: se guarda cifrado. La llave está en gate y solo la recibe quien tiene cuenta, al firmar con su talón.
 // Paneles: una contraseña por área (cuenta de Firebase Authentication). access/{área} dice qué cuenta vale.
 //   Al cambiar la contraseña cambia la cuenta, y las sesiones anteriores dejan de servir en ese momento.
 // Propietario: access/owner, que solo escribe deploy/desplegar.sh. Reparte contraseñas y es el único que
-//   puede borrar envíos. También da de alta, cambia y elimina las cuentas de los empleados.
+//   puede borrar envíos. También corrige los datos de los empleados (nombre, celular, departamento) y elimina cuentas.
 //
 // Lo que no se permite aquí queda bloqueado. Pruebas: tests/reglas/reglas.test.js
 // =============================================================================
@@ -39,6 +44,7 @@ service cloud.firestore {
     }
     function isOwner() { return holds('owner'); }
     function manages(area) { return isArea(area) && (isOwner() || holds(area)); }
+    function portal() { return get(/databases/$(database)/documents/public/portal).data; }
 
     // ---------------------------------------------------------- Empleados
     function isHex(text) { return text is string && text.matches('^[0-9a-f]{64}$'); }
@@ -104,23 +110,167 @@ service cloud.firestore {
         && receipt(receiptOf(key, slot)).item == d.item;
     }
 
-    // Cuentas: las administra solo el propietario, que puede ver la contraseña vigente
+    // Cuentas: las administra el propietario, que puede ver la contraseña vigente. Cada persona crea la suya una sola vez
     match /accounts/{number} {
       allow read, delete: if isOwner();
-      allow create, update: if isOwner() && isAccount(number, request.resource.data);
+      allow create: if isAccount(number, request.resource.data) && (isOwner() || joins(number, request.resource.data));
+      allow update: if (isOwner() && isAccount(number, request.resource.data)) || isMirror(request.resource.data);
     }
+    function isNumber(number) { return number.matches('^[A-Z1-9][A-Z0-9]{1,11}$'); }
     function isAccount(number, d) {
-      return number.matches('^[A-Z1-9][A-Z0-9]{1,11}$')
-        && d.keys().hasOnly(['password', 'login', 'key', 'changedAt'])
+      return isNumber(number)
+        && d.keys().hasOnly(['password', 'login', 'key', 'changedAt', 'name', 'phone', 'dept', 'self'])
         && d.changedAt == request.time
         && d.password is string && d.password.size() >= 6 && d.password.size() <= 40
-        && isHex(d.login) && isHex(d.key);
+        && isHex(d.login) && isHex(d.key)
+        && isProfile(d);
+    }
+    function profileOf(d) { return [d.get('name', ''), d.get('phone', ''), d.get('dept', '')]; }
+    function isProfile(d) {
+      return d.get('name', '') is string && d.get('name', '').size() <= 60
+        && d.get('phone', '').matches('^([0-9]{10}|[+][0-9]{10,15})?$')
+        && d.get('dept', '').matches('^[a-z0-9]{0,20}$');
+    }
+    function isComplete(d) { return isProfile(d) && d.name.size() >= 2 && d.phone.size() >= 10 && d.dept.size() >= 1; }
+    function joins(number, d) {
+      let person = getAfter(/databases/$(database)/documents/login/$(d.login)).data;
+      return d.self == true && isComplete(d)
+        && person.number == number && person.key == d.key && profileOf(person) == profileOf(d)
+        && !exists(/databases/$(database)/documents/left/$(number))
+        && (portal().get('settings', {}).get('join', 'open') == 'open' || exists(/databases/$(database)/documents/roster/$(number)));
+    }
+    // La cuenta repite los datos que la persona guardó en su entrada
+    function isMirror(d) {
+      return d.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'dept'])
+        && profileOf(getAfter(/databases/$(database)/documents/login/$(resource.data.login)).data) == profileOf(d);
     }
     match /login/{id} {
       allow get: if isHex(id);
-      allow create, update: if isOwner() && isHex(id) && isHex(request.resource.data.key)
-        && request.resource.data.keys().hasOnly(['number', 'key']);
+      allow create: if isLogin(id, request.resource.data) && (isOwner() || isFirst(id, request.resource.data));
+      allow update: if isLogin(id, request.resource.data) && (isOwner() || isOwnChange(request.resource.data));
       allow delete: if isOwner() && isHex(id);
+    }
+    function isLogin(id, d) {
+      return isHex(id) && isHex(d.key) && d.keys().hasOnly(['number', 'key', 'name', 'phone', 'dept']) && isProfile(d);
+    }
+    // Entrada de una cuenta que se crea en esta misma operación
+    function isFirst(id, d) {
+      let account = /databases/$(database)/documents/accounts/$(d.number);
+      return !exists(account) && getAfter(account).data.login == id && getAfter(account).data.key == d.key;
+    }
+    // Quien conoce la clave de entrada completa sus datos: nombre y departamento una sola vez; el celular, cuando cambie
+    function isOwnChange(d) {
+      return d.number == resource.data.number && d.key == resource.data.key && isComplete(d)
+        && resource.data.get('name', '') in ['', d.name] && resource.data.get('dept', '') in ['', d.dept]
+        && profileOf(getAfter(/databases/$(database)/documents/accounts/$(d.number)).data) == profileOf(d);
+    }
+    // Lista del propietario con quienes todavía no se registran. Al registrarse, la persona sale de la lista
+    match /roster/{number} {
+      allow read: if isOwner();
+      allow create, update: if isOwner() && isNumber(number) && isProfile(request.resource.data)
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'dept']);
+      allow delete: if isOwner() || isJoining(number);
+    }
+    function isJoining(number) {
+      let account = /databases/$(database)/documents/accounts/$(number);
+      return !exists(account) && existsAfter(account);
+    }
+    match /left/{number} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner() && isNumber(number) && request.resource.data.keys().hasOnly(['at']);
+    }
+
+    // ---------------------------------------------------------- Tiempo extra
+    function isHr() { return isOwner() || holds('nomina'); }
+    match /extra/{event} {
+      allow read: if isHr();
+      allow create, delete: if isOwner() && isNewId(event);
+      allow update: if isOwner() || (isHr() && isAttendance(request.resource.data));
+
+      match /people/{id} {
+        allow get: if isHex(id); // solo la persona puede calcular su identificador
+        allow list: if isHr();
+        allow create: if isSignedUp(event, id, request.resource.data);
+        allow update: if isSignedUp(event, id, request.resource.data) || (isOwner() && onlyChanges(['name', 'dept']));
+        allow delete: if isOwner();
+      }
+    }
+    function onlyChanges(fields) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields); }
+    // Quiénes trabajaron de verdad: lo marca RH y no puede tocar nada más
+    function isAttendance(d) {
+      return onlyChanges(['worked', 'workedAt']) && d.workedAt == request.time && d.worked is list && d.worked.size() <= 5000;
+    }
+    // La persona se inscribe o se arrepiente mientras sigan abiertas las inscripciones. El propietario puede corregir después
+    function isSignedUp(event, id, d) {
+      let stub = freshStub(d.vote);
+      let person = get(/databases/$(database)/documents/login/$(stub.login)).data;
+      let extra = portal().extra[event];
+      return d.keys().hasOnly(['number', 'name', 'dept', 'state', 'vote', 'at'])
+        && d.at == request.time && stub.at == request.time
+        && stub.about == 'general/extra-' + event
+        && id == receiptOf(stub.key, 'extra/' + event)
+        && [d.number, d.name, d.dept] == [person.number, person.name, person.dept]
+        && getAfter(/databases/$(database)/documents/areas/general/votes/$(d.vote)).data.tag == 'extra-' + event + '|' + d.state
+        && (isOwner() || (request.time.toMillis() < extra.closes && extra.cancelled == false && (extra.depts.size() == 0 || d.dept in extra.depts)));
+    }
+
+    // ---------------------------------------------------------- Camión
+    match /bus/{id} {
+      allow get: if isHex(id); // solo la persona puede calcular su identificador
+      allow list: if manages('transporte');
+      allow create: if isRider(id, request.resource.data);
+      allow update: if isRider(id, request.resource.data) || (isOwner() && onlyChanges(['name', 'phone', 'dept']));
+      allow delete: if isOwner() || freshStub(id).at == request.time;
+    }
+    // when: "week", todas las semanas, o una fecha, por ejemplo un domingo de tiempo extra
+    function isRider(id, d) {
+      let stub = freshStub(id);
+      let person = get(/databases/$(database)/documents/login/$(stub.login)).data;
+      return d.keys().hasOnly(['list', 'when', 'route', 'stop', 'days', 'skip', 'number', 'name', 'phone', 'dept', 'at'])
+        && d.at == request.time && stub.at == request.time
+        && stub.about == 'bus/' + d.when
+        && d.when.matches('^(week|20[0-9]{2}-[0-9]{2}-[0-9]{2})$')
+        && d.route.matches('^[0-9a-z-]{1,40}$') && d.list == d.when + '|' + d.route
+        && d.stop is string && d.stop.size() >= 1 && d.stop.size() <= 80
+        && d.days is list && d.days.size() <= 7
+        && d.skip is list && d.skip.size() <= 60
+        && [d.number, d.name, d.phone, d.dept] == [person.number, person.name, person.phone, person.dept];
+    }
+    // Quién subió y quién no, por ruta y día
+    match /boarding/{id} {
+      allow read: if manages('transporte');
+      allow create, update: if manages('transporte') && isBoarding(id, request.resource.data);
+      allow delete: if isOwner();
+    }
+    function isBoarding(id, d) {
+      return id == d.day + '_' + d.route && d.month == d.day[0:7]
+        && d.keys().hasOnly(['day', 'month', 'route', 'name', 'aboard', 'missing', 'at'])
+        && d.at == request.time
+        && d.aboard is list && d.aboard.size() <= 300
+        && d.missing is list && d.missing.size() <= 300;
+    }
+
+    // ---------------------------------------------------------- Reglamento
+    // Quien firma con su talón recibe la llave: sumar 0 a un número no lo cambia, pero el servidor contesta cuánto vale
+    match /gate/{n} {
+      allow get: if isHr();
+      allow create, update: if (isHr() && request.resource.data.keys().hasOnly(['a', 'b', 'c', 'd', 'v'])) || opensGate(request.resource.data);
+    }
+    function opensGate(d) {
+      let stub = freshStub(d.by);
+      return onlyChanges(['by']) && stub.at == request.time && stub.about == 'gate/reglas';
+    }
+    // Preguntas que el reglamento no contestó. No dicen de quién son; cinco al día por persona
+    match /asked/{id} {
+      allow read, delete: if isHr();
+      allow create: if isQuestion(id, request.resource.data);
+    }
+    function isQuestion(id, d) {
+      let stub = freshStub(id);
+      return d.keys().hasOnly(['text', 'at']) && d.at == request.time
+        && d.text is string && d.text.size() >= 2 && d.text.size() <= 200
+        && stub.at == request.time
+        && stub.about.matches('^ask/' + today() + '/[0-4]$');
     }
 
     // ---------------------------------------------------------- Áreas
@@ -139,7 +289,7 @@ service cloud.firestore {
         allow list: if manages(area);
         allow create: if isArea(area) && isNewId(id) && isVoc(request.resource.data)
           && usesReceipt(request.resource.data, today() + '_voc', id);
-        allow update: if (manages(area) && isReply(request.resource.data)) || isVerdict(id, request.resource.data);
+        allow update: if (manages(area) && (isReply(request.resource.data) || isSeen(request.resource.data))) || isVerdict(id, request.resource.data);
         allow delete: if isOwner();
 
         match /photo/{n} { // 1: la que envió la persona. 2: la del trabajo terminado
@@ -237,12 +387,20 @@ service cloud.firestore {
     }
     function isVote(area, id, d) {
       let stub = freshStub(id);
+      let ballot = d.tag.split('[|]')[0];
       return d.keys().hasOnly(['tag', 'day'])
         && d.day == today()
         && d.tag is string && d.tag.matches('^[a-z0-9-]{1,60}[|][a-z0-9]{1,20}$')
         && stub.at == request.time
-        && stub.about == area + '/' + d.tag.split('[|]')[0];
+        && stub.about == area + '/' + ballot
+        && (!ballot.matches('^extra-.*$') || isListed(ballot[6:ballot.size()], stub.key, d.tag.split('[|]')[1]));
     }
+    // El total de tiempo extra que ven todos coincide con la lista de RH: no se escribe uno sin el otro
+    function isListed(event, key, choice) {
+      return getAfter(/databases/$(database)/documents/extra/$(event)/people/$(receiptOf(key, 'extra/' + event))).data.state == choice;
+    }
+    // El encargado abrió el VOC: la persona sabe que alguien ya lo leyó
+    function isSeen(d) { return onlyChanges(['seenAt']) && !('seenAt' in resource.data) && d.seenAt == request.time; }
     function isReply(d) {
       return d.diff(resource.data).affectedKeys().hasOnly(['status', 'reply', 'due', 'repliedAt', 'updatedAt', 'fixed'])
         && d.get('fixed', false) is bool
@@ -276,26 +434,29 @@ service cloud.firestore {
     function isMyPart(d) {
       return isArea(d.last) && holds(d.last)
         && d.diff(resource.data).affectedKeys().hasOnly([d.last, 'last'])
-        && d[d.last].keys().hasOnly(['posts', 'wall', 'board', 'dishes'])
+        && d[d.last].keys().hasOnly(['posts', 'wall', 'board', 'dishes', 'rulesAt'])
         && fits(d[d.last], 'posts', 40) && fits(d[d.last], 'wall', 12)
         && fits(d[d.last], 'board', 40) && fits(d[d.last], 'dishes', 200);
     }
     function fits(part, name, limit) { return part.get(name, []) is list && part.get(name, []).size() <= limit; }
-    // Materiales de MRO: la página lo descarga solo al buscar uno. Platillos de días pasados: solo para el comedor
+    // Materiales de MRO y reglamento (cifrado): la página los descarga al usarlos. Platillos de días pasados: solo para el comedor
     match /catalog/{name} {
-      allow get: if name == 'mro' || keeps(name);
+      allow get: if name in ['mro', 'reglas'] || keeps(name);
       allow create, update: if keeps(name) && isCatalog(request.resource.data);
       allow delete: if keeps(name);
     }
-    function keeps(name) { return (name == 'mro' && manages('mro')) || (name == 'platillos' && manages('comedor')); }
+    function keeps(name) {
+      return (name == 'mro' && manages('mro')) || (name == 'platillos' && manages('comedor')) || (name == 'reglas' && isHr());
+    }
     function isCatalog(d) {
       return d.keys().hasOnly(['text', 'at']) && d.at == request.time && d.text is string && d.text.size() <= 600000;
     }
     match /files/{id} {
       allow get: if true;
-      allow create: if manages(request.resource.data.area) && isNewId(id) && isFile(request.resource.data);
-      allow delete: if manages(resource.data.area);
+      allow create: if controls(request.resource.data.area) && isNewId(id) && isFile(request.resource.data);
+      allow delete: if controls(resource.data.area);
     }
+    function controls(part) { return part == 'master' ? isOwner() : manages(part); } // "master": avisos del propietario
     function isFile(d) {
       return d.keys().hasOnly(['area', 'type', 'data', 'createdAt'])
         && d.createdAt == request.time

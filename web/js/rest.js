@@ -5,12 +5,12 @@ import { Problem } from "./logic.js";
 /** Valor que el servidor sustituye por su propia hora. */
 export const SERVER_TIME = Symbol("SERVER_TIME");
 
-const toBase64 = (bytes) => {
+export const toBase64 = (bytes) => {
   let text = "";
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(text);
 };
-const fromBase64 = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (letter) => letter.charCodeAt(0));
+export const fromBase64 = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (letter) => letter.charCodeAt(0));
 
 export function encode(value) {
   if (value === null) return { nullValue: null };
@@ -37,6 +37,9 @@ export function decode(value) {
 }
 const decodeFields = (fields = {}) => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, decode(value)]));
 const decodeDocument = ({ name, fields, updateTime }) => ({ id: name.slice(name.lastIndexOf("/") + 1), name, updateTime, data: decodeFields(fields) });
+
+/** Los números que contestó el servidor a la última escritura hecha con signFor(). */
+export const numbersIn = ({ writeResults }) => writeResults.at(-1).transformResults.map(decode);
 
 const CODES = {
   PERMISSION_DENIED: "denied", ALREADY_EXISTS: "exists", FAILED_PRECONDITION: "conflict", NOT_FOUND: "missing", ABORTED: "busy",
@@ -134,6 +137,11 @@ export function createRest({ host, root, apiKey, fetch, getToken = () => null, h
       currentDocument: updateTime ? { updateTime } : { exists: true },
     }),
     remove: (path) => ({ delete: nameOf(path) }),
+    /** Suma 0 a cada número de [fields]: no lo cambia, pero la respuesta de commit() trae cuánto vale (numbersIn). Sirve para entregar un dato solo a quien firma. */
+    signFor: (path, data, fields) => ({
+      update: { name: nameOf(path), fields: encodeFields(data) }, updateMask: { fieldPaths: Object.keys(data) }, currentDocument: { exists: true },
+      updateTransforms: fields.map((fieldPath) => ({ fieldPath, increment: { integerValue: "0" } })),
+    }),
   };
 
   function update(path, data) {

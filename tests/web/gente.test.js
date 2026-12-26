@@ -1,0 +1,79 @@
+// Registro, departamentos, camión y listas de personas. Ejecutar: npm run logica
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as gente from "../../web/js/gente.js";
+import * as padron from "../../web/js/padron.js";
+
+const depts = gente.deptsOf(undefined);
+
+test("celular: distintas formas de escribirlo son el mismo; el de Corea también vale", () => {
+  for (const [raw, clean] of [["442 123 4567", "4421234567"], ["(442) 123-4567", "4421234567"], ["+52 442 123 4567", "4421234567"], ["+52 1 442 123 4567", "4421234567"], ["044 442 123 4567", "4421234567"], ["010-1234-5678", "+821012345678"], ["+82 10 1234 5678", "+821012345678"], ["+1 210 555 0100", "+12105550100"]]) assert.equal(gente.cleanPhone(raw), clean, raw);
+  for (const bad of ["", "123", "442 123 456", "teléfono", "442 123 45678"]) assert.equal(gente.isPhone(gente.cleanPhone(bad)), false, bad);
+  assert.equal(gente.phoneTitle("4421234567"), "442 123 4567");
+  assert.equal(gente.phoneTitle("+821012345678"), "+821012345678");
+  assert.deepEqual([gente.telOf("4421234567"), gente.telOf("+821012345678")], ["tel:+524421234567", "tel:+821012345678"]);
+  assert.equal(gente.whatsappOf("4421234567", "Hola, ¿todo bien?"), "https://wa.me/524421234567?text=Hola%2C%20%C2%BFtodo%20bien%3F");
+});
+
+test("registro: dice qué dato falta y en qué campo", () => {
+  const person = { name: "Ana López", number: "7001", phone: "4421234567", dept: "manufactura", password: "clave-7001" };
+  assert.equal(gente.personProblem(person, depts), null);
+  const field = (change) => gente.personProblem({ ...person, ...change }, depts)?.field;
+  assert.deepEqual([{ name: " " }, { name: "7001" }, { number: "" }, { phone: "442" }, { dept: "" }, { dept: "ventas" }, { password: "123" }, { password: "7001" }].map(field), ["name", "name", "number", "phone", "dept", "dept", "password", "password"]);
+  assert.equal(gente.personProblem({ ...person, name: "김대한" }, depts), null);
+  assert.equal(gente.cleanName("  ana   lópez "), "ana lópez");
+});
+
+test("departamentos: los de fábrica, los que edita el propietario y uno que ya no existe", () => {
+  assert.deepEqual(depts.map(({ id }) => id), ["manufactura", "hr", "logistica", "otro"]);
+  const saved = gente.deptsOf({ settings: { depts: [{ id: "calidad", name: "Calidad" }, { id: "hr", name: "RH" }, { id: "Mal id", name: "x" }, { id: "vacio", name: " " }] } });
+  assert.deepEqual(saved, [{ id: "calidad", name: "Calidad" }, { id: "hr", name: "RH" }]);
+  assert.equal(gente.deptName(saved, "hr"), "RH");
+  assert.equal(gente.deptName(saved, "manufactura"), "Sin departamento");
+  assert.equal(gente.joinOf({ settings: { join: "list" } }), "list");
+  assert.equal(gente.joinOf({}), "open");
+});
+
+test("camión: quién se espera ese día", () => {
+  const rider = { days: [1, 2, 3, 4, 5], skip: ["2027-01-06"] };
+  assert.deepEqual(["2027-01-04", "2027-01-06", "2027-01-10"].map((day) => gente.isRiding(rider, day)), [true, false, false]);
+  assert.deepEqual(gente.rideDays(rider, "2027-01-07", 4), ["2027-01-07", "2027-01-08", "2027-01-11", "2027-01-12"], "los siguientes días que le toca");
+});
+
+test("lista de personas: columnas en cualquier orden, encabezados en español o coreano, y departamentos nuevos", () => {
+  const read = (raw) => padron.readPeople(raw, depts);
+  const own = read("No. empleado\tNombre\tDepartamento\tCelular\tContraseña\n00451\tAna López\tManufactura\t442 123 4567\tclave-1a\n452\tJuan Pérez\tlogistica\t\t\n453\tKim\tCalidad\t\t\n454\tEva\tCALIDAD\t123\t\n");
+  assert.deepEqual(own.rows, [
+    { number: "451", name: "Ana López", dept: "manufactura", phone: "4421234567", password: "clave-1a" }, { number: "452", name: "Juan Pérez", dept: "logistica", phone: "", password: "" }, { number: "453", name: "Kim", dept: "Calidad", phone: "", password: "" },
+  ]);
+  assert.deepEqual(own.newDepts, ["Calidad"]);
+  assert.deepEqual(own.wrong.map(({ line, problem }) => [line, problem]), [[5, "El celular no es válido."]]);
+  assert.deepEqual([own.withPassword, own.waiting], [1, 2], "sin contraseña: la persona se registra sola");
+  const korean = read("부서,이름,사번\r\n제조,김대한,7001\r\n");
+  assert.deepEqual(korean.rows, [{ number: "7001", name: "김대한", dept: "manufactura", phone: "", password: "" }]);
+  assert.deepEqual(read("451\tclave-1a\n452\tclave-2b").rows.map(({ number, password }) => [number, password]), [["451", "clave-1a"], ["452", "clave-2b"]], "la lista de antes, con dos columnas, sigue sirviendo");
+  assert.deepEqual(read("Número de empleado,Contraseña\r\n7098,\r\n").rows, [{ number: "7098", name: "", dept: "", phone: "", password: "" }]);
+  assert.deepEqual(read("451\n452").rows.length, 2, "una sola columna de números");
+  assert.deepEqual(read("Nombre\tDepartamento\nAna\tHR").wrong[0].problem, "Falta la columna del número de empleado.");
+});
+
+test("lista de personas: lo que se descarga se vuelve a subir igual, también después de pasar por Excel", () => {
+  const people = [
+    { number: "451", name: "Ana \"La jefa\" López", dept: "manufactura", phone: "4421234567", password: "004821" }, { number: "A77", name: "=SUMA(1)", dept: "hr", phone: "+821012345678", password: "=clave1" }, { number: "460", name: "", dept: "", phone: "", password: "" },
+  ];
+  const file = padron.peopleCsv(people, depts);
+  assert.ok(file.startsWith("\ufeff\"Número de empleado\",\"Nombre\",\"Departamento\",\"Celular\",\"Contraseña\"\r\n"));
+  assert.ok(file.includes('"=""004821"""') && file.includes('"=""4421234567"""'), "Excel no le quita los ceros ni pone el celular en notación científica");
+  const { rows, wrong } = padron.readPeople(file, depts);
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(rows, people);
+});
+
+test("tiempo extra: cuenta por departamento y compara inscritos con quienes trabajaron", () => {
+  const people = [["1001", "Ana", "manufactura", "yes"], ["1002", "Beto", "manufactura", "yes"], ["1003", "Caro", "logistica", "yes"], ["1004", "Dan", "hr", "no"], ["1005", "Eva", "borrado", "yes"]].map(([number, name, dept, state]) => ({ number, name, dept, state }));
+  assert.deepEqual(padron.countByDept(people, depts), [["Manufactura", 2], ["Logística", 1], ["Sin departamento", 1]]);
+  const worked = padron.readWorked("Número\tNombre\n1001\tAna\n01002\n1009\tZoe\n1009\nno\n");
+  assert.deepEqual(worked, { rows: [{ number: "1001", name: "Ana" }, { number: "1002", name: "" }, { number: "1009", name: "Zoe" }], wrong: [{ line: 6, text: "no" }] });
+  const result = padron.compareWork(people, worked.rows);
+  assert.deepEqual(result.map(({ number, name, result: each }) => [number, name, each]), [["1001", "Ana", "both"], ["1002", "Beto", "both"], ["1003", "Caro", "absent"], ["1005", "Eva", "absent"], ["1009", "Zoe", "extra"]]);
+});

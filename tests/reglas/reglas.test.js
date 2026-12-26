@@ -38,11 +38,11 @@ test("instalación: crea propietario y portal", async () => {
   assert.throws(() => deploy("crear", "corta"), { status: 2 });
 });
 
-test("cuentas: las crea solo el propietario, valida los datos y repetir la lista no cambia nada", async () => {
+test("cuentas: el propietario las crea, valida los datos y repetir la lista no cambia nada; un proveedor no puede", async () => {
   const rows = [{ number: "700", password: "clave-0700" }, { number: "AB12", password: "clave-ab12" }];
   await assert.rejects(device().signIn("700", "clave-0700"), problem("login"));
-  assert.deepEqual(await site.owner.saveAccounts(rows), { created: 2, changed: 0, same: 0 });
-  assert.deepEqual(await site.owner.saveAccounts([...rows, { number: "701", password: "clave-0701" }]), { created: 1, changed: 0, same: 2 });
+  assert.deepEqual(await site.owner.savePeople(rows), { created: 2, changed: 0, same: 0, waiting: 0 });
+  assert.deepEqual(await site.owner.savePeople([...rows, { number: "701", password: "clave-0701" }]), { created: 1, changed: 0, same: 2, waiting: 0 });
   const phone = device();
   await phone.signIn("700", "clave-0700");
   assert.equal((await site.owner.readAccount("700")).password, "clave-0700", "el propietario ve la contraseña vigente");
@@ -168,16 +168,12 @@ test("anonimato: lo que ve el proveedor no trae número, llave ni nada que una d
   }
 });
 
-test("lista de empleados sin contraseña: a las cuentas nuevas se les asigna una y las demás conservan la suya", async () => {
-  await site.owner.saveAccounts([{ number: "8101", password: "clave-8101" }]);
-  const result = await site.owner.saveAccounts([{ number: "8101", password: "" }, { number: "8102", password: "" }]);
-  assert.deepEqual(result, { created: 1, changed: 0, same: 1 });
+test("lista de empleados sin contraseña: quien ya tiene cuenta la conserva y los demás quedan pendientes de registrarse", async () => {
+  await site.owner.savePeople([{ number: "8101", password: "clave-8101" }]);
+  assert.deepEqual(await site.owner.savePeople([{ number: "8101", password: "" }, { number: "8102", password: "", name: "Ana" }]), { created: 0, changed: 0, same: 1, waiting: 1 });
   assert.equal((await site.owner.readAccount("8101")).password, "clave-8101");
-  const { password } = await site.owner.readAccount("8102");
-  assert.match(password, /^[1-9]\d{7}$/);
-  const phone = device();
-  await phone.signIn("8102", password);
-  assert.equal(phone.me().number, "8102");
+  assert.equal(await site.owner.readAccount("8102"), null);
+  assert.deepEqual((await site.owner.listPeople()).filter(({ number }) => ["8101", "8102"].includes(number)).map(({ number, name, isWaiting }) => [number, name, isWaiting]), [["8101", "", undefined], ["8102", "Ana", true]]);
 });
 
 test("VOC: foto con límite, respuesta solo del área y sin tocar lo que escribió el empleado", async () => {
@@ -200,6 +196,12 @@ test("VOC: foto con límite, respuesta solo del área y sin tocar lo que escribi
   await denied(vendor.replyVoc(seen, { status: "new", reply: "Volver a nuevo" }));
   await denied(vendor.direct.commit([server.merge(path, { text: "Todo perfecto", status: "progress", reply: "Gracias", due: "", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })]), "cambiar el texto");
   await denied(vendor.replyVoc(seen, { status: "progress", reply: "", due: "pronto" }), "fecha imposible");
+  assert.equal((await phone.readVoc("comedor", item)).seenAt, undefined);
+  await denied(rival.markSeen(seen), "leído por otra área");
+  await denied(intruder.commit([server.merge(path, { seenAt: SERVER_TIME })]), "leído por el público");
+  await vendor.markSeen(seen);
+  assert.ok((await phone.readVoc("comedor", item)).seenAt > 0, "la persona sabe que ya lo leyeron");
+  await denied(vendor.markSeen(seen), "la hora en que se leyó no cambia");
   await vendor.replyVoc(seen, { status: "progress", reply: "Lo revisamos hoy.", due: "2026-12-30" });
   const first = await phone.readVoc("comedor", item);
   assert.deepEqual([first.status, first.reply, first.due, first.urgent], ["progress", "Lo revisamos hoy.", "2026-12-30", false]);
@@ -251,7 +253,7 @@ test("directo: no se puede votar sin cuenta, dos veces, por otra persona ni con 
   await intruder.commit(await ballot());
   const [, vote] = await ballot({ tag: "post-2|o2" });
   await denied(intruder.commit([vote]), "cambiar el voto de alguien sin conocer su llave");
-  await site.owner.removeAccount("2810");
+  await site.owner.removePerson("2810");
   await denied(intruder.commit(await ballot({ tag: "post-2|o2" })), "cuenta dada de baja");
   assert.deepEqual(await site.owner.countVotes("comedor", "post-2", ["o1", "o2"]), { o1: 1, o2: 0 });
 });
@@ -261,17 +263,17 @@ test("VOC resuelto: solo quien lo envió lo confirma o lo reabre; el proveedor n
   const vendor = await site.vendor("comedor");
   const item = await phone.sendVoc("comedor", voc);
   const read = () => phone.readVoc("comedor", item);
-  await assert.rejects(phone.judgeVoc("comedor", item, true), problem("stale"), "todavía no está resuelto");
+  await assert.rejects(phone.judgeVoc("comedor", item, true), problem("refused"), "todavía no está resuelto");
   await vendor.replyVoc({ ...(await read()), area: "comedor" }, { status: "done", reply: "Ya quedó", photo: bytes(1000) });
   assert.equal((await phone.readVocPhoto("comedor", item, 2)).size, 1000, "foto del trabajo terminado");
-  await assert.rejects(other.judgeVoc("comedor", item, true), problem("stale"), "otra persona");
+  await assert.rejects(other.judgeVoc("comedor", item, true), problem("refused"), "otra persona");
   for (const [who, name] of [[intruder, "público"], [vendor.direct, "proveedor"], [site.owner.direct, "propietario"]]) {
     await denied(who.commit([server.merge(`areas/comedor/voc/${item}`, { verdict: "yes", again: "", status: "done", proof: "a".repeat(64), verdictAt: SERVER_TIME })]), name);
   }
   await phone.judgeVoc("comedor", item, false, "Sigue fría");
   const open = await read();
   assert.deepEqual([open.status, open.verdict, open.again], ["progress", "no", "Sigue fría"]);
-  await assert.rejects(phone.judgeVoc("comedor", item, true), problem("stale"), "ya está abierto otra vez");
+  await assert.rejects(phone.judgeVoc("comedor", item, true), problem("refused"), "ya está abierto otra vez");
   await vendor.replyVoc({ ...open, area: "comedor" }, { status: "done", reply: "Se cambió la mesa caliente" });
   await phone.judgeVoc("comedor", item, true);
   const closed = await read();
@@ -508,8 +510,8 @@ test("contraseña del propietario: se cambia con la actual y se puede reponer de
 test("contraseña nueva: el teléfono anterior deja de enviar; con la nueva sigue el historial y el límite diario", async () => {
   const phone = await site.employee("2800", "clave-7391");
   await phone.sendRating("comedor", good);
-  await denied((await site.vendor("comedor")).saveAccounts([{ number: "2800", password: "clave-5551" }]));
-  assert.deepEqual(await site.owner.saveAccounts([{ number: "2800", password: "clave-5551" }]), { created: 0, changed: 1, same: 0 });
+  await denied((await site.vendor("comedor")).savePeople([{ number: "2800", password: "clave-5551" }]));
+  assert.deepEqual(await site.owner.savePeople([{ number: "2800", password: "clave-5551" }]), { created: 0, changed: 1, same: 0, waiting: 0 });
   await assert.rejects(phone.sendRating("transporte", { stars: 5, option: "entrada", aspect: "", comment: "" }), problem("stale"));
   await assert.rejects(device().signIn("2800", "clave-7391"), problem("login"), "la contraseña anterior ya no sirve");
   const renewed = device();
@@ -524,13 +526,13 @@ test("baja: la persona deja de entrar y de enviar en el acto, y su VOC se conser
   const phone = await site.employee("2850");
   const item = await phone.sendVoc("comedor", voc);
   const { login } = phone.me();
-  await site.owner.removeAccount("2850");
+  await site.owner.removePerson("2850");
   await assert.rejects(phone.sendRating("comedor", good), problem("stale"));
   await assert.rejects(device().signIn("2850", "clave-4829"), problem("login"));
   assert.deepEqual([await site.owner.readAccount("2850"), (await server.get(`login/${login}`)).data], [null, null]);
   const [kept] = (await site.owner.listVoc("comedor", "status", "new")).filter(({ id: other }) => other === item);
   assert.equal(await site.owner.readVocAuthor(kept), "2850");
-  await site.owner.removeAccount("2850"); // repetirlo no falla
+  await site.owner.removePerson("2850"); // repetirlo no falla
 });
 
 test("sesión: se comprueba una vez al día; si la cuenta ya no vale, el teléfono sale", async () => {
@@ -543,7 +545,7 @@ test("sesión: se comprueba una vez al día; si la cuenta ya no vale, el teléfo
   assert.deepEqual([await phone.checkMe(), await phone.checkMe(), asked], [true, true, 0]);
   days = 1;
   assert.deepEqual([await phone.checkMe(), await phone.checkMe(), asked], [true, true, 1], "al día siguiente pregunta una sola vez y no pide la contraseña");
-  await site.owner.removeAccount("2860");
+  await site.owner.removePerson("2860");
   days = 2;
   assert.equal(await phone.checkMe(), false);
   assert.equal(phone.me(), null);

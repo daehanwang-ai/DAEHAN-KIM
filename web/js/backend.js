@@ -1,11 +1,11 @@
 // Único archivo que conoce Firebase. El resto de la página usa las funciones que devuelve createBackend().
 // La versión de demostración (demo/backend.js) ofrece las mismas funciones con datos de ejemplo.
-import { addDays, AREA_IDS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, Problem, randomDigits, ratingTags, slotOf } from "./logic.js";
+import { createPeople } from "./backend-gente.js";
+import { addDays, AREA_IDS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, Problem, ratingTags, slotOf } from "./logic.js";
 import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 
 const FILE_BYTES = 900_000;
 const KEY_ROUNDS = 100_000;
-const ACCOUNT_BATCH = 50;
 const LATE_MARGIN = 5 * 60e3;
 
 const hex = (buffer) => Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -58,23 +58,24 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   const me = () => storage.get("me");
   const today = () => dayOf(serverNow());
 
+  const profileOf = ({ name = "", phone = "", dept = "" }) => ({ name, phone, dept });
   /** Queda guardado en el teléfono: no se vuelve a pedir mientras la cuenta siga igual. */
   async function signIn(number, password) {
     const login = await loginOf(number, password, crypto);
     const account = (await open.get(`login/${login}`)).data;
     if (!account) throw new Problem("login");
-    storage.set("me", { number, key: account.key, login, checked: today() });
+    storage.set("me", { number, key: account.key, login, checked: today(), ...profileOf(account) });
   }
-  /** ¿La cuenta sigue vigente? Se pregunta una vez al día; un envío lo comprueba siempre el servidor. */
-  async function checkMe() {
+  /** ¿La cuenta sigue vigente? Se pregunta una vez al día, y de paso trae el departamento si cambió; un envío lo comprueba siempre el servidor. */
+  async function checkMe(isForced = false) {
     const session = me();
     if (!session) return false;
-    if (session.checked === today()) return true;
-    const isValid = (await open.get(`login/${session.login}`)).data !== null;
-    if (isValid) storage.set("me", { ...session, checked: today() }); else signOut();
-    return isValid;
+    if (!isForced && session.checked === today()) return true;
+    const account = (await open.get(`login/${session.login}`)).data;
+    if (account) storage.set("me", { ...session, ...profileOf(account), checked: today() }); else signOut();
+    return account !== null;
   }
-  const signOut = () => { storage.remove("me"); storage.remove("votes"); };
+  const signOut = () => ["me", "votes", "rides", "extra", "asked"].forEach(storage.remove);
 
   const sentOf = (rows) => rows.map((row) => ({ slot: row.id, ...row.data }));
   /** Lo que la persona ha enviado, de lo más nuevo a lo más antiguo. */
@@ -138,6 +139,11 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     const { data } = await open.get(`areas/${area}/voc/${id}`);
     return data && { id, area, ...data };
   }
+  /** Varios VOC en una sola petición, para vigilar su respuesta: Map de identificador a datos. [items]: { id, area }. */
+  async function readVocs(items) {
+    const found = await open.getMany(items.map(({ id, area }) => `areas/${area}/voc/${id}`));
+    return new Map(items.map(({ id, area }) => [id, found.get(`areas/${area}/voc/${id}`) ?? null]));
+  }
   /** [n]: 1, la que envió la persona; 2, la del trabajo terminado. */
   async function readVocPhoto(area, id, n = 1) {
     const { data } = await open.get(`areas/${area}/voc/${id}/photo/${n}`);
@@ -146,23 +152,31 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   }
 
   // ------------------------------------------------------------ Votos: uno por persona y pregunta, y se puede cambiar
-  /** Escribe con el talón que demuestra quién es la persona. [about]: de qué se trata. */
-  async function sign(about, write, isRetry = false) {
-    const session = me();
-    if (!session) throw new Problem("stale");
-    const id = await sha256(`${session.key}|${about}`);
+  /**
+   * Escribe con el talón que demuestra quién es la persona. [items]: { about: de qué se trata, write: (talón) => lo que se guarda }.
+   * [person] y [rest]: cuando el propietario lo hace en nombre de alguien. Devuelve la respuesta del servidor.
+   */
+  async function sign(items, { rest = open, person = me() } = {}, isRetry = false) {
+    if (!person) throw new Problem("stale");
+    const { key, login, number } = person;
+    const writes = [];
+    for (const { about, write } of items) {
+      const id = await sha256(`${key}|${about}`);
+      writes.push(rest.set(`stubs/${id}`, { key, login, number, about, at: SERVER_TIME }), ...[await write(id)].flat());
+    }
     try {
-      await open.commit([open.set(`stubs/${id}`, { key: session.key, login: session.login, number: session.number, about, at: SERVER_TIME }), write(id)]);
+      return await rest.commit(writes);
     } catch (error) {
       if (error.code !== "denied") throw error;
-      if (isRetry) throw new Problem("stale");
+      if (isRetry) throw new Problem(rest === open && !(await checkMe(true).catch(() => true)) ? "stale" : "refused");
       await openPortal(); // pudo cambiar el día a medianoche
-      await sign(about, write, true);
+      if (rest === open) await checkMe(true); // o el propietario cambió su departamento
+      return sign(items, rest === open ? {} : { rest, person }, true);
     }
   }
   const myVote = (area, ballot) => storage.get("votes")?.[`${area}/${ballot}`] ?? "";
   async function vote(area, ballot, choice) {
-    await sign(`${area}/${ballot}`, (id) => open.set(`areas/${area}/votes/${id}`, { tag: `${ballot}|${choice}`, day: today() }));
+    await sign([{ about: `${area}/${ballot}`, write: (id) => open.set(`areas/${area}/votes/${id}`, { tag: `${ballot}|${choice}`, day: today() }) }]);
     const { [`${area}/${ballot}`]: _, ...others } = storage.get("votes") ?? {};
     storage.set("votes", Object.fromEntries([...Object.entries(others).slice(-200), [`${area}/${ballot}`, choice]]));
   }
@@ -182,8 +196,8 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     return rows;
   }
   /** La persona dice si su VOC quedó resuelto. Si no, se vuelve a abrir. */
-  const judgeVoc = (area, id, isSolved, again = "") => sign(`voc/${id}`, (proof) =>
-    open.merge(`areas/${area}/voc/${id}`, { verdict: isSolved ? "yes" : "no", again: isSolved ? "" : again.trim(), status: isSolved ? "done" : "progress", proof, verdictAt: SERVER_TIME }));
+  const judgeVoc = (area, id, isSolved, again = "") => sign([{ about: `voc/${id}`, write: (proof) =>
+    open.merge(`areas/${area}/voc/${id}`, { verdict: isSolved ? "yes" : "no", again: isSolved ? "" : again.trim(), status: isSolved ? "done" : "progress", proof, verdictAt: SERVER_TIME }) }]);
 
   // ------------------------------------------------------------ Sesión del panel
   const admin = () => storage.get("admin");
@@ -264,6 +278,10 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   const listVoc = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/voc`, { where: [field, "EQUAL", value], limit: 1000 }));
   const listCheers = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/cheers`, { where: [field, "EQUAL", value], limit: 1000 }));
 
+  /** Cuántos VOC no ha contestado nadie: una sola lectura, para avisar en el panel cuando llega otro. */
+  const countNewVoc = (area) => panel.count(`areas/${area}/voc`, ["status", "EQUAL", "new"]);
+  /** El encargado abrió el VOC: quien lo mandó ve que ya lo leyeron. */
+  const markSeen = (voc) => panel.commit([panel.merge(`areas/${voc.area}/voc/${voc.id}`, { seenAt: SERVER_TIME })]);
   const replyVoc = (voc, { status, reply, due = "", photo = null }) => panel.commit([
     panel.merge(`areas/${voc.area}/voc/${voc.id}`, { status, reply: reply.trim(), due, ...(photo && { fixed: true }), updatedAt: SERVER_TIME, ...(!voc.repliedAt && { repliedAt: SERVER_TIME }) }),
     ...(photo ? [panel.set(`areas/${voc.area}/voc/${voc.id}/photo/2`, { data: photo })] : []),
@@ -274,14 +292,14 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
   }
 
   // ------------------------------------------------------------ Publicaciones
-  /** Cambia la parte de un área en el portal. Si otro equipo guardó al mismo tiempo, lee de nuevo y repite. */
-  async function changePortal(key, change) {
+  /** Cambia una parte del portal. Si otro equipo guardó al mismo tiempo, lee de nuevo y repite. [more]: lo que se guarda en la misma operación. */
+  async function changePortal(key, change, more = []) {
     for (let attempt = 0; ; attempt++) {
       const portal = await panel.get("public/portal");
       const old = portal.data?.[key] ?? {};
       const data = { [key]: { ...old, ...change(old) }, ...(key !== "settings" && { last: key }) };
       try {
-        await panel.commit([portal.data ? panel.merge("public/portal", data, portal.updateTime) : panel.create("public/portal", data)]);
+        await panel.commit([portal.data ? panel.merge("public/portal", data, portal.updateTime) : panel.create("public/portal", data), ...more]);
         return;
       } catch (error) {
         if (attempt === 15 || !["conflict", "busy", "exists"].includes(error.code)) throw error;
@@ -412,51 +430,20 @@ export function createBackend({ config, storage, files, fetch, now = Date.now, c
     saveAdmin(OWNER, reply.body);
   }
 
-  /** { password, login, key, changedAt } o null. */
-  const readAccount = async (number) => (await panel.get(`accounts/${number}`)).data;
-  const listAccounts = async (limit, after) => (await panel.list("accounts", { limit, after })).map(({ id, name, data }) => ({ number: id, name, ...data }));
-  const countAccounts = () => panel.count("accounts");
-  /** Crea cuentas o cambia su contraseña. [rows]: { number, password }; con password "" se asigna sola a las cuentas nuevas. Repetir la misma lista no cambia nada. Devuelve { created, changed, same }. */
-  async function saveAccounts(rows, onProgress = () => {}) {
-    const result = { created: 0, changed: 0, same: 0 };
-    for (let i = 0; i < rows.length; i += ACCOUNT_BATCH) {
-      const batch = rows.slice(i, i + ACCOUNT_BATCH);
-      const saved = await panel.getMany(batch.map(({ number }) => `accounts/${number}`));
-      const writes = await Promise.all(batch.map(async ({ number, password: chosen }) => {
-        const old = saved.get(`accounts/${number}`);
-        const password = chosen || old?.password || randomDigits(random(8)); // sin contraseña en la lista: conserva la suya o recibe una
-        if (old?.password === password) { result.same++; return []; }
-        result[old ? "changed" : "created"]++;
-        const login = await loginOf(number, password, crypto);
-        const key = old?.key ?? hex(random(32)); // conserva el historial de la persona
-        return [
-          panel.set(`accounts/${number}`, { password, login, key, changedAt: SERVER_TIME }), panel.set(`login/${login}`, { number, key }),
-          ...(old ? [panel.remove(`login/${old.login}`)] : []),
-        ];
-      }));
-      if (writes.flat().length) await panel.commit(writes.flat());
-      onProgress(i + batch.length);
-    }
-    return result;
-  }
-  /** La persona deja de entrar y de enviar en ese momento. Lo que ya envió se conserva en los paneles. */
-  async function removeAccount(number) {
-    const account = await readAccount(number);
-    if (account) await panel.commit([panel.remove(`login/${account.login}`), panel.remove(`accounts/${number}`)]);
-  }
   /** Número de quien escribió un VOC. Solo lo puede leer el propietario. */
   const readVocAuthor = async (voc) => (await panel.get(`receipts/${voc.receipt}`)).data?.number ?? null;
-  const saveAreas = (areas, medical) => changePortal("settings", (settings) => ({ ...settings, areas, medical }));
-  const saveDesign = (design) => changePortal("settings", (settings) => ({ ...settings, design }));
+  const saveAreas = (areas, medical) => changePortal("settings", () => ({ areas, medical }));
+  const saveDesign = (design) => changePortal("settings", () => ({ design }));
+  const people = createPeople({ open, panel, storage, files, crypto, sha256, random, loginOf, me, checkMe, sign, changePortal, serverNow });
 
   return {
     serverNow, openPortal, readFile,
-    me, signIn, checkMe, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocPhoto, myVote, vote, countVotes, countDishes, judgeVoc,
+    me, signIn, checkMe, signOut, mySent, mySentToday, sendRating, sendVoc, sendCheer, readVoc, readVocs, readVocPhoto, myVote, vote, countVotes, countDishes, judgeVoc,
     admin, signInAdmin, signOutAdmin, isAdminValid,
-    countTags, forgetCounts, listRatings, listVoc, listCheers, replyVoc, removeSent,
+    countTags, forgetCounts, listRatings, listVoc, listCheers, countNewVoc, markSeen, replyVoc, removeSent,
     publish, changePost, removePost, showCheer, saveRow, removeRow, saveDish, removeDish, readDishes, readCatalog, saveCatalog, listNotices, sendNotice, markRead, removeNotice,
     listAccess, listPasswords, setPassword, removePassword, changeOwnerPassword, saveAreas, saveDesign,
-    readAccount, listAccounts, countAccounts, saveAccounts, removeAccount, readVocAuthor,
+    readVocAuthor, ...people,
   };
 }
 

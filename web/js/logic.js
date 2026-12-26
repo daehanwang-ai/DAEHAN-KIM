@@ -10,13 +10,14 @@ const NOTICE = ["notice", "Aviso"];
 const DOCUMENT = ["doc", "Documento"];
 const FOUND = ["found", "Objeto encontrado"];
 const POLL = ["poll", "Encuesta"];
+const CLOSED = ["closed", "Sin servicio"]; // un día en que el área no opera: sale en el calendario del inicio
 const OTHER = ["otro", "Otro"];
 const WINDOW = { title: "Atención ahora", example: "Ventanilla principal", daily: true, states: [["abierta", "Abierta", "good"], ["cerrada", "Cerrada", "bad"]] };
 
 /** Los identificadores (comedor, sabor...) se guardan en la base de datos: no cambiarlos. */
 export const AREAS = {
   comedor: {
-    name: "Comedor", hint: "Menú, sabor y servicio", color: "#C2410C", icon: "food", kinds: [MENU, NOTICE, POLL],
+    name: "Comedor", hint: "Menú, sabor y servicio", color: "#C2410C", icon: "food", kinds: [MENU, NOTICE, CLOSED, POLL],
     question: "¿Cómo estuvo tu comida hoy?", place: "Comedor o barra",
     options: [["desayuno", "Desayuno"], ["comida", "Comida"], ["cena", "Cena"]],
     menus: [["coreano", "Coreano"], ["mexicano", "Mexicano"]],
@@ -25,7 +26,7 @@ export const AREAS = {
     topics: [["sabor", "Sabor o cocción"], ["higiene", "Higiene"], ["atencion", "Atención"], ["cantidad", "Cantidad"], ["menu", "Sugerencia de menú"], ["instalaciones", "Instalaciones"], OTHER],
   },
   transporte: {
-    name: "Transporte", hint: "Rutas, paradas y horarios", color: "#0F766E", icon: "bus", kinds: [ROUTE, NOTICE, POLL, FOUND],
+    name: "Transporte", hint: "Rutas, paradas y horarios", color: "#0F766E", icon: "bus", kinds: [ROUTE, NOTICE, CLOSED, POLL, FOUND],
     question: "¿Cómo estuvo tu viaje hoy?", place: "Ruta o parada",
     options: [["entrada", "Ida al trabajo"], ["salida", "Regreso a casa"]],
     aspects: [["puntualidad", "Puntualidad"], ["operador", "Trato del operador"], ["manejo", "Forma de manejar"], ["comodidad", "Asientos y clima"], ["limpieza", "Limpieza"], ["cupo", "Cupo"]],
@@ -33,7 +34,7 @@ export const AREAS = {
     topics: [["retraso", "Retraso"], ["ruta", "Ruta u horario"], ["manejo", "Forma de manejar"], ["unidad", "Estado del camión"], ["perdido", "Objeto perdido"], OTHER],
   },
   limpieza: {
-    name: "Limpieza y baños", hint: "Baños, pasillos y áreas comunes", color: "#2F7D32", icon: "clean", kinds: [NOTICE, POLL, DOCUMENT],
+    name: "Limpieza y baños", hint: "Baños, pasillos y áreas comunes", color: "#2F7D32", icon: "clean", kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
     question: "¿Qué tan limpio estuvo hoy?", place: "Baño o zona",
     options: [["banos", "Baños"], ["comunes", "Áreas comunes"]],
     aspects: [["limpieza", "Limpieza"], ["insumos", "Papel y jabón"], ["olor", "Olor"], ["frecuencia", "Frecuencia"]],
@@ -41,7 +42,7 @@ export const AREAS = {
     topics: [["bano", "Baño sucio"], ["insumos", "Falta papel o jabón"], ["basura", "Basura"], ["olor", "Mal olor"], ["plagas", "Plagas"], OTHER],
   },
   mantenimiento: {
-    name: "Mantenimiento", hint: "Luz, agua, clima y reparaciones", color: "#92580C", icon: "tools", hasUrgent: true, kinds: [NOTICE, POLL, DOCUMENT],
+    name: "Mantenimiento", hint: "Luz, agua, clima y reparaciones", color: "#92580C", icon: "tools", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
     question: "¿Cómo te atendió mantenimiento?", place: "Lugar exacto",
     options: [],
     aspects: [["rapidez", "Rapidez"], ["calidad", "Calidad del trabajo"], ["trato", "Trato"]],
@@ -49,7 +50,7 @@ export const AREAS = {
     topics: [["luz", "Luz o electricidad"], ["agua", "Agua o fugas"], ["clima", "Clima"], ["mobiliario", "Puertas y muebles"], ["riesgo", "Riesgo de accidente"], OTHER],
   },
   dormitorio: {
-    name: "Dormitorio", hint: "Habitaciones y convivencia", color: "#4F46E5", icon: "bed", hasUrgent: true, kinds: [NOTICE, POLL, DOCUMENT],
+    name: "Dormitorio", hint: "Habitaciones y convivencia", color: "#4F46E5", icon: "bed", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
     question: "¿Cómo estuvo tu estancia hoy?", place: "Edificio y habitación",
     options: [],
     aspects: [["limpieza", "Limpieza"], ["ruido", "Ruido"], ["agua", "Agua y clima"], ["seguridad", "Seguridad"], ["muebles", "Muebles"]],
@@ -57,7 +58,7 @@ export const AREAS = {
     topics: [["mantenimiento", "Mantenimiento"], ["limpieza", "Limpieza"], ["agua", "Agua o clima"], ["convivencia", "Ruido o convivencia"], ["seguridad", "Seguridad"], OTHER],
   },
   vigilancia: {
-    name: "Vigilancia y accesos", hint: "Entradas, gafetes y estacionamiento", color: "#334155", icon: "shield", hasUrgent: true, kinds: [NOTICE, POLL, FOUND, DOCUMENT],
+    name: "Vigilancia y accesos", hint: "Entradas, gafetes y estacionamiento", color: "#334155", icon: "shield", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, FOUND, DOCUMENT],
     question: "¿Cómo te atendió vigilancia hoy?", place: "Acceso o caseta",
     options: [],
     aspects: [["trato", "Trato"], ["rapidez", "Rapidez"], ["orden", "Orden"]],
@@ -65,7 +66,7 @@ export const AREAS = {
     topics: [["gafete", "Gafete o acceso"], ["trato", "Trato"], ["estacionamiento", "Estacionamiento"], ["perdido", "Objeto perdido"], ["seguridad", "Seguridad"], OTHER],
   },
   mro: {
-    name: "MRO", hint: "Materiales, herramientas y consumibles", color: "#BE185D", icon: "box", kinds: [NOTICE, POLL, DOCUMENT],
+    name: "MRO", hint: "Materiales, herramientas y consumibles", color: "#BE185D", icon: "box", kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
     question: "¿Cómo te atendió MRO?", place: "Planta o código de material",
     options: [],
     aspects: [["entrega", "Tiempo de entrega"], ["existencia", "Existencia"], ["calidad", "Calidad"], ["atencion", "Atención"]],
@@ -73,7 +74,7 @@ export const AREAS = {
     topics: [["solicitud", "Solicitud de material"], ["retraso", "Entrega atrasada"], ["agotado", "Material agotado"], ["equivocado", "Material equivocado"], ["calidad", "Calidad"], OTHER],
   },
   nomina: {
-    name: "Nómina y relaciones laborales", hint: "Pagos, prestaciones y permisos", color: "#7E22CE", icon: "payroll", kinds: [NOTICE, POLL, DOCUMENT], off: true,
+    name: "Recursos Humanos", hint: "Pagos, prestaciones y permisos", color: "#7E22CE", icon: "payroll", kinds: [NOTICE, CLOSED, POLL, DOCUMENT], off: true,
     question: "¿Cómo te atendieron hoy?", place: "Área o turno",
     options: [],
     aspects: [["claridad", "Claridad"], ["rapidez", "Rapidez"], ["trato", "Trato"]],
@@ -81,7 +82,7 @@ export const AREAS = {
     topics: [["pagos", "Nómina o pagos"], ["extra", "Tiempo extra"], ["permisos", "Vacaciones o permisos"], ["prestaciones", "Prestaciones"], ["ambiente", "Ambiente laboral"], OTHER],
   },
   general: {
-    name: "Otros servicios", hint: "Lo que no encuentres arriba", color: "#1428A0", icon: "help", kinds: [NOTICE, POLL, DOCUMENT],
+    name: "Otros servicios", hint: "Lo que no encuentres arriba", color: "#1428A0", icon: "help", kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
     question: "¿Cómo te atendió Servicios Generales?", place: "Lugar",
     options: [],
     aspects: [["rapidez", "Rapidez"], ["trato", "Trato"], ["calidad", "Calidad"]],
@@ -117,6 +118,8 @@ export const addDays = (day, days) => new Date(utc(day).getTime() + days * DAY).
 export const mondayOf = (day) => addDays(day, -((utc(day).getUTCDay() + 6) % 7));
 export const monthOf = (day) => day.slice(0, 7);
 export const clockOf = (ms) => plant(ms).toISOString().slice(11, 16);
+/** De 0 (domingo) a 6 (sábado). */
+export const weekdayOf = (day) => utc(day).getUTCDay();
 /** "24 dic" */
 export const shortDay = (day) => `${Number(day.slice(8))} ${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)}`;
 
@@ -245,67 +248,21 @@ export function employeePasswordProblem(password, number) {
 /** Ocho cifras al azar: fáciles de dictar y de escribir. No empieza con 0 porque Excel lo quitaría. */
 export const randomDigits = (random) => Array.from(random, (byte, i) => (i ? byte % 10 : 1 + (byte % 9))).join("");
 
-/** Celdas de un renglón: separadas por tabulador (pegado), por coma o punto y coma (CSV) o por espacios. */
-function readCells(text) {
-  if (text.includes("\t")) return text.split("\t").map((cell) => cell.trim());
-  if (!/[;,]/.test(text)) return text.split(/\s+/);
-  const cells = [""];
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (char === '"' && quoted && text[i + 1] === '"') { cells[cells.length - 1] += '"'; i++; }
-    else if (char === '"') quoted = !quoted;
-    else if (!quoted && (char === "," || char === ";")) cells.push("");
-    else cells[cells.length - 1] += char;
-  }
-  return cells.map((cell) => cell.trim().replace(/^="(.*)"$/, "$1").replace(/^'(?=[=+\-@])/, ""));
-}
-/** Lista completa para editar en Excel y volver a subir. Una contraseña de puros números se protege: Excel le quitaría los ceros. */
-export function accountsCsv(accounts) {
-  const cell = (value) => `"${(/^[\d.,:/+\-eE]+$/.test(value) ? `="${value}"` : /^[=+\-@]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
-  return `\ufeff${[["Número de empleado", "Contraseña"], ...accounts.map(({ number, password }) => [number, password])].map((row, i) => (i ? `"${row[0]}",${cell(row[1])}` : row.map((name) => `"${name}"`).join(","))).join("\r\n")}\r\n`;
-}
-
-/**
- * Dos columnas de Excel: número y contraseña. Con la contraseña vacía ("") se asigna sola al guardar.
- * { rows, wrong: [{ line, text, problem }], blanks: personas sin contraseña en la lista, shared: personas con una contraseña repetida }
- */
-export function readAccounts(raw) {
-  const rows = new Map();
-  const wrong = [];
-  const lines = raw.split(/\r?\n/);
-  const isOnlyNumbers = lines.every((line) => !/[\t;,]|\S\s+\S/.test(line)); // una sola columna copiada de Excel
-  lines.forEach((source, i) => {
-    const text = source.trim();
-    if (!text || (i === 0 && !/\d/.test(text))) return; // renglón vacío o encabezado
-    const cells = readCells(/^\s/.test(source) ? text : source.trimEnd() + (/\t\s*$/.test(source) ? "\t" : ""));
-    if (!cells.some(Boolean)) return;
-    const number = cleanNumber(cells[0]);
-    const password = cells[1] ?? "";
-    const isBlank = !password && (cells.length > 1 || isOnlyNumbers);
-    const problem = !isNumber(number) ? "El número no es válido." : rows.has(number) ? "Este número está repetido." : isBlank ? null : employeePasswordProblem(password, number);
-    if (problem) wrong.push({ line: i + 1, text: cells[0], problem }); else rows.set(number, password);
-  });
-  const times = new Map();
-  for (const password of rows.values()) if (password) times.set(password, (times.get(password) ?? 0) + 1);
-  return {
-    rows: [...rows].map(([number, password]) => ({ number, password })), wrong, blanks: [...rows.values()].filter((password) => !password).length,
-    shared: [...times.values()].filter((n) => n > 1).reduce((sum, n) => sum + n, 0),
-  };
-}
-
 // ---------------------------------------------------------------- Publicaciones
 const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : "");
 const list = (value) => (Array.isArray(value) ? value : []);
-const isDay = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+export const isDay = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
 
 /** Lo publicado lo escriben los proveedores: aquí se descarta lo que no tenga la forma esperada. */
 export function cleanPost(raw) {
   if (!raw || typeof raw !== "object" || typeof raw.id !== "string") return null;
-  const kind = ["menu", "route", "notice", "doc", "found", "poll"].includes(raw.kind) ? raw.kind : "notice";
+  const kind = ["menu", "route", "notice", "doc", "found", "poll", "closed", "event", "off"].includes(raw.kind) ? raw.kind : "notice";
+  const day = isDay(raw.day) ? raw.day : ""; // fecha en el calendario: el día de la posada, no el día en que se publicó
   const options = kind === "poll" ? list(raw.options).map((option) => text(option, LIMITS.option).trim()).filter(Boolean).slice(0, LIMITS.options) : [];
-  if (!isDay(raw.from) || !isDay(raw.to) || (kind === "poll" && options.length < 2)) return null;
+  if (!isDay(raw.from) || !isDay(raw.to) || (kind === "poll" && options.length < 2) || (["closed", "event", "off"].includes(kind) && !day)) return null;
   return {
+    day, until: day && isDay(raw.until) && raw.until > day ? raw.until : day, time: cleanTime(text(raw.time, 5)), place: text(raw.place, LIMITS.place), titleKo: text(raw.titleKo, LIMITS.title), textKo: text(raw.textKo, LIMITS.post),
+    popup: raw.popup === true, nobus: raw.nobus === true, routes: list(raw.routes).filter((id) => typeof id === "string"),
     id: raw.id, kind, title: text(raw.title, LIMITS.title), text: text(raw.text, LIMITS.post), from: raw.from, to: raw.to,
     urgent: raw.urgent === true, ack: raw.ack === true, options, shift: text(raw.shift, 40), at: Number(raw.at) || 0,
     stops: list(raw.stops).filter((stop) => typeof stop?.time === "string" && typeof stop?.name === "string").slice(0, LIMITS.stops),
@@ -313,13 +270,15 @@ export function cleanPost(raw) {
     pdf: raw.pdf && list(raw.pdf.ids).length ? { name: text(raw.pdf.name, 120) || "documento.pdf", ids: raw.pdf.ids.filter((id) => typeof id === "string") } : null,
   };
 }
+const FORMER = { nomina: "Nómina y relaciones laborales" }; // nombre de fábrica que ya cambió: quien no lo editó ve el nuevo
+const areaName = (id, saved) => (saved && saved !== FORMER[id] ? saved : AREAS[id].name);
 export function cleanPortal(raw) {
   const settings = raw?.settings?.areas ?? {};
   const areas = {};
   for (const id of AREA_IDS) {
     areas[id] = {
       on: typeof settings[id]?.on === "boolean" ? settings[id].on : !AREAS[id].off,
-      name: text(settings[id]?.name, 40) || AREAS[id].name,
+      name: areaName(id, text(settings[id]?.name, 40)),
       phone: text(settings[id]?.phone, LIMITS.phone),
       posts: list(raw?.[id]?.posts).map(cleanPost).filter(Boolean).sort((a, b) => b.at - a.at),
       board: list(raw?.[id]?.board).filter((row) => typeof row?.id === "string" && typeof row?.name === "string").slice(0, LIMITS.board)
@@ -495,7 +454,7 @@ export function checkStops(rows) {
   return { stops: inTravelOrder(stops) };
 }
 
-const plain = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const plain = (value) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").toLowerCase();
 export function findRoutes(posts, search) {
   const words = plain(search).split(/\s+/).filter(Boolean);
   return posts.filter((post) => {
@@ -585,6 +544,8 @@ const MESSAGES = {
   expired: "Tu acceso terminó o la contraseña cambió. Vuelve a entrar.",
   quota: "El servicio llegó a su límite de hoy. Avisa a Servicios Generales.",
   conflict: "Alguien más guardó cambios al mismo tiempo. Inténtalo de nuevo.",
+  refused: "No se pudo guardar porque algo cambió mientras tanto. Revisa e inténtalo de nuevo.",
+  taken: "Este número ya tiene cuenta o todavía no está en la lista de Servicios Generales. Si ya te registraste, entra con tu contraseña.",
 };
 export const messageOf = (error, fallback = "No se pudo completar. Inténtalo de nuevo.") => MESSAGES[error?.code] ?? (error?.friendly ? error.message : fallback);
 export class Problem extends Error {

@@ -1,0 +1,280 @@
+// Segunda parte de backend.js: registro, datos de las personas, tiempo extra, camión y reglamento.
+// [core]: lo que presta backend.js: open y panel (sin sesión y con la del panel), sign, changePortal y lo demás
+import { addDays, dayOf, newId, Problem, randomDigits } from "./logic.js";
+import { fromBase64, numbersIn, SERVER_TIME, toBase64 } from "./rest.js";
+
+const ACCOUNT_BATCH = 50;
+const PAGE = 1000;
+const GATES = 8; // copias de la llave del reglamento: así muchos teléfonos la piden a la vez sin estorbarse
+const QUESTIONS = 5; // preguntas sin respuesta que una persona puede dejar al día
+
+export function createPeople(core) {
+  const { open, panel, storage, files, crypto, sha256, random, loginOf, me, sign, changePortal, serverNow } = core;
+  const today = () => dayOf(serverNow());
+  const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const profileOf = ({ name = "", phone = "", dept = "" }) => ({ name, phone, dept });
+
+  // ------------------------------------------------------------ Registro y datos de la persona
+  /** Crea la cuenta y deja la sesión abierta en este teléfono. */
+  async function signUp({ number, name, phone, dept, password }) {
+    const login = await loginOf(number, password, crypto);
+    const key = hex(random(32));
+    const profile = { name, phone, dept };
+    try {
+      await open.commit([
+        open.create(`accounts/${number}`, { password, login, key, self: true, ...profile, changedAt: SERVER_TIME }), open.create(`login/${login}`, { number, key, ...profile }),
+        open.remove(`roster/${number}`),
+      ]);
+    } catch (error) {
+      const saved = error.code === "offline" && (await open.get(`login/${login}`).catch(() => null))?.data; // la respuesta pudo perderse después de guardar
+      if (saved?.key !== key) throw ["denied", "exists", "conflict"].includes(error.code) ? new Problem("taken") : error;
+    }
+    storage.set("me", { number, key, login, checked: today(), ...profile });
+  }
+  /** Completa los datos de una cuenta que creó el propietario, o cambia el celular. */
+  async function saveProfile(change) {
+    const { login, number, ...old } = me();
+    const next = { ...profileOf(old), ...change };
+    try {
+      await open.commit([open.merge(`login/${login}`, next), open.merge(`accounts/${number}`, next)]);
+    } catch (error) {
+      if (error.code !== "denied" && error.code !== "missing") throw error;
+      await core.checkMe(true); // el propietario los cambió mientras tanto, o la cuenta ya no existe
+      throw new Problem(me() ? "conflict" : "stale");
+    }
+    storage.set("me", { ...me(), ...next });
+    const { week } = await readRides();
+    if (week) await saveRide("week", week); // transporte ve el celular nuevo
+  }
+
+  // ------------------------------------------------------------ Tiempo extra
+  const extraVote = (event) => `general/extra-${event}`;
+  const remember = (event, state) => storage.set("votes", { ...storage.get("votes"), [extraVote(event)]: state });
+  /** "yes", "no" o "" si la persona no ha contestado. */
+  const myExtra = (event) => storage.get("votes")?.[extraVote(event)] ?? "";
+  /** En un teléfono nuevo: pregunta al servidor en cuáles ya se había inscrito. */
+  async function loadExtra(events) {
+    const session = me();
+    const unknown = events.filter(({ id }) => session && !myExtra(id));
+    if (!unknown.length || storage.get("extra")?.key === `${session.key}${unknown.map(({ id }) => id)}`) return;
+    const paths = await Promise.all(unknown.map(async ({ id }) => `extra/${id}/people/${await sha256(`${session.key}|extra/${id}`)}`));
+    const found = await open.getMany(paths);
+    unknown.forEach(({ id }, i) => { if (found.has(paths[i])) remember(id, found.get(paths[i]).state); });
+    storage.set("extra", { key: `${session.key}${events.filter(({ id }) => !myExtra(id)).map(({ id }) => id)}` });
+  }
+  /** Lo que se escribe para inscribir a [person]: su renglón en la lista de RH y el voto que cuenta en el total. */
+  const extraWrites = (rest, { key, number, name, dept }, event, state) => async (vote) => [
+    rest.set(`extra/${event}/people/${await sha256(`${key}|extra/${event}`)}`, { number, name, dept, state, vote, at: SERVER_TIME }), rest.set(`areas/general/votes/${vote}`, { tag: `extra-${event}|${state}`, day: today() }),
+  ];
+  /** [state]: "yes" o "no". [ride]: { route, stop } si ese día necesita camión. */
+  async function joinExtra({ id, day }, state, ride = null) {
+    const person = me();
+    const rides = ride || (await readRides())[day] ? [{ about: `bus/${day}`, write: (bus) => (ride ? rideWrite(bus, day, { ...ride, days: [], skip: [] }) : open.remove(`bus/${bus}`)) }] : [];
+    await sign([{ about: extraVote(id), write: extraWrites(open, person, id, state) }, ...rides]);
+    remember(id, state);
+    if (rides.length) rememberRide(day, ride);
+  }
+
+  // ------------------------------------------------------------ Camión
+  const rideWrite = (id, when, { route, stop, days, skip }) => { const { number, name, phone, dept } = me(); return open.set(`bus/${id}`, { list: `${when}|${route}`, when, route, stop, days, skip, number, name, phone, dept, at: SERVER_TIME }); };
+  const rememberRide = (when, ride) => { const { [when]: _, ...others } = storage.get("rides") ?? {}; storage.set("rides", ride ? { ...others, [when]: ride } : others); };
+  /** Inscripciones de la persona: { week: { route, stop, days, skip }, "2027-01-10": {...} }. Al servidor se le pregunta una vez por teléfono. */
+  async function readRides() {
+    const session = me();
+    if (session && !storage.get("rides")) {
+      const { data } = await open.get(`bus/${await sha256(`${session.key}|bus/week`)}`);
+      storage.set("rides", data ? { week: { route: data.route, stop: data.stop, days: data.days, skip: data.skip } } : {});
+    }
+    return storage.get("rides") ?? {};
+  }
+  /** [when]: "week" o una fecha. */
+  async function saveRide(when, { route, stop, days, skip }) {
+    const ride = { route, stop, days, skip: skip.filter((day) => day >= today()) };
+    await sign([{ about: `bus/${when}`, write: (id) => rideWrite(id, when, ride) }]);
+    rememberRide(when, ride);
+  }
+  async function leaveRide(when) {
+    await sign([{ about: `bus/${when}`, write: (id) => open.remove(`bus/${id}`) }]);
+    rememberRide(when, null);
+  }
+
+  // ------------------------------------------------------------ Reglamento, cifrado
+  const seal = (key, use) => crypto.subtle.importKey("raw", key, "AES-GCM", false, [use]);
+  const keyOf = (numbers) => new Uint8Array(new Uint32Array(numbers).buffer);
+  async function unseal(numbers, packed) {
+    const bytes = fromBase64(packed);
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12) }, await seal(keyOf(numbers), "decrypt"), bytes.subarray(12))));
+  }
+  /** Lo que contesta el asistente: [{ id, title, text, ... }]. [version]: portal.nomina.rulesAt. Se descarga una vez por versión. */
+  async function readRules(version) {
+    if (!version) return [];
+    const saved = await files.get(`reglas-${version}`);
+    if (saved) return JSON.parse(await saved.text());
+    let numbers = null;
+    const gate = Math.floor(random(1)[0] / 256 * GATES);
+    for (let attempt = 0; !numbers; attempt++) {
+      try {
+        numbers = numbersIn(await sign([{ about: "gate/reglas", write: (by) => open.signFor(`gate/${gate}`, { by }, ["a", "b", "c", "d"]) }]));
+      } catch (error) {
+        if (attempt === 4 || !["busy", "conflict"].includes(error.code)) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 200 + Math.random() * 600 * (attempt + 1)));
+      }
+    }
+    const entries = await unseal(numbers, (await open.get("catalog/reglas")).data?.text ?? "");
+    await files.set(`reglas-${version}`, new Blob([JSON.stringify(entries)], { type: "application/json" }));
+    return entries;
+  }
+  /** Deja una pregunta que el reglamento no contestó, para que RH la agregue. No guarda de quién es. */
+  async function leaveQuestion(text) {
+    const asked = storage.get("asked");
+    const n = asked?.day === today() ? asked.n : 0;
+    if (!me() || n >= QUESTIONS) return;
+    storage.set("asked", { day: today(), n: n + 1 });
+    await sign([{ about: `ask/${today()}/${n}`, write: (id) => open.create(`asked/${id}`, { text: text.trim().slice(0, 200), at: SERVER_TIME }) }]).catch(() => {});
+  }
+  /** Para el panel de RH: el contenido completo, sin firmar. */
+  async function openRules() {
+    const [gate, saved] = await Promise.all([panel.get("gate/0"), panel.get("catalog/reglas")]);
+    if (!gate.data || !saved.data) return [];
+    const { a, b, c, d } = gate.data;
+    return unseal([a, b, c, d], saved.data.text);
+  }
+  /** Reemplaza todo el contenido. Cada vez cambia la llave: quien ya no tiene cuenta no puede leer lo nuevo. */
+  async function saveRules(entries) {
+    const version = Math.round(serverNow());
+    const numbers = [...new Uint32Array(random(16).buffer)];
+    const iv = random(12);
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await seal(keyOf(numbers), "encrypt"), new TextEncoder().encode(JSON.stringify(entries))));
+    const text = toBase64(Uint8Array.from([...iv, ...sealed]));
+    if (text.length > 600_000) throw new Problem("full", "El reglamento es demasiado largo. Quita artículos que no hagan falta para contestar preguntas.");
+    const [a, b, c, d] = numbers;
+    await changePortal("nomina", () => ({ rulesAt: version }), [panel.set("catalog/reglas", { text, at: SERVER_TIME }), ...Array.from({ length: GATES }, (_, n) => panel.set(`gate/${n}`, { a, b, c, d, v: version }))]);
+  }
+  const listQuestions = async () => (await panel.list("asked", { orderBy: "at", descending: true, limit: 200 })).map(({ id, data }) => ({ id, ...data }));
+  const removeQuestion = (id) => panel.commit([panel.remove(`asked/${id}`)]);
+
+  // ------------------------------------------------------------ Panel: tiempo extra
+  /** Guarda uno o varios días. Los que pasaron hace más de un mes salen de la página; su lista se conserva. Devuelve los identificadores. */
+  async function saveExtra(events) {
+    const at = Math.round(serverNow());
+    const rows = events.map(({ id = newId(serverNow(), random(16)), ...event }) => [id, { cancelled: false, ...event, at }]);
+    const known = new Set((await panel.getMany(rows.map(([id]) => `extra/${id}`))).keys());
+    await changePortal("extra", (old) => Object.fromEntries([...Object.entries(old).filter(([, { day }]) => day < addDays(today(), -31)).map(([id]) => [id, undefined]), ...rows]),
+      rows.map(([id, event]) => (known.has(`extra/${id}`) ? panel.merge : panel.create)(`extra/${id}`, { ...event, month: event.day.slice(0, 7) })));
+    return rows.map(([id]) => id);
+  }
+  const listExtra = async (month) => (await panel.list("extra", { where: ["month", "EQUAL", month], limit: 100 })).map(({ id, data }) => ({ id, worked: [], ...data }));
+  const readExtra = async (id) => { const { data } = await panel.get(`extra/${id}`); return data && { id, worked: [], ...data }; };
+  const listSigned = async (event) => (await panel.list(`extra/${event}/people`, { limit: 5000 })).map(({ id, data }) => ({ id, ...data }));
+  /** Borra el día y su lista. Si ya hay inscritos conviene cancelarlo: así se enteran. */
+  async function removeExtra(event) {
+    const people = await listSigned(event);
+    for (let i = 0; i < people.length; i += 200) await panel.commit(people.slice(i, i + 200).map(({ id }) => panel.remove(`extra/${event}/people/${id}`)));
+    await changePortal("extra", () => ({ [event]: undefined }), [panel.remove(`extra/${event}`)]);
+  }
+  const saveWorked = (event, worked) => panel.commit([panel.merge(`extra/${event}`, { worked, workedAt: SERVER_TIME })]);
+  /** El propietario inscribe o quita a alguien, también después del cierre. */
+  async function joinExtraFor(number, event, state) {
+    const person = { number, ...await readAccount(number) };
+    if (!person.key) throw new Problem("missing", `El número ${number} no tiene cuenta.`);
+    if (!person.name || !person.dept) throw new Problem("missing", `Falta el nombre o el departamento de ${number}. Complétalo en Empleados.`);
+    await sign([{ about: extraVote(event), write: extraWrites(panel, person, event, state) }], { rest: panel, person });
+  }
+
+  // ------------------------------------------------------------ Panel: pasajeros
+  const listRiders = async (route, whens) => (await Promise.all(whens.map((when) => panel.list("bus", { where: ["list", "EQUAL", `${when}|${route}`], limit: 500 })))).flat().map(({ id, data }) => ({ id, ...data }));
+  const countRiders = (route, when) => panel.count("bus", ["list", "EQUAL", `${when}|${route}`]);
+  const readBoarding = async (day, route) => (await panel.get(`boarding/${day}_${route}`)).data;
+  const saveBoarding = ({ day, route, name, aboard, missing }) => panel.commit([panel.set(`boarding/${day}_${route}`, { day, month: day.slice(0, 7), route, name, aboard, missing, at: SERVER_TIME })]);
+  const listBoarding = async (month) => (await panel.list("boarding", { where: ["month", "EQUAL", month], limit: 1000 })).map(({ data }) => data);
+
+  // ------------------------------------------------------------ Panel: empleados
+  /** { password, login, key, name, phone, dept, changedAt } o null. */
+  const readAccount = async (number) => (await panel.get(`accounts/${number}`)).data;
+  const countAccounts = () => panel.count("accounts");
+  async function listAll(collection) {
+    const rows = [];
+    for (let page = null; !page || page.length === PAGE;) { page = await panel.list(collection, { limit: PAGE, after: rows.at(-1)?.name }); rows.push(...page); }
+    return rows;
+  }
+  /** Todas las personas: con cuenta y las de la lista que todavía no se registran (isWaiting). */
+  async function listPeople() {
+    const [accounts, waiting] = await Promise.all([listAll("accounts"), listAll("roster")]);
+    const blank = { name: "", phone: "", dept: "", password: "" };
+    return [...accounts.map(({ id, data }) => ({ ...blank, ...data, number: id })), ...waiting.map(({ id, data }) => ({ ...blank, ...data, number: id, isWaiting: true }))];
+  }
+  const listLeft = async () => (await listAll("left")).map(({ id }) => id);
+  const allowAgain = (number) => panel.commit([panel.remove(`left/${number}`)]);
+
+  /** Donde también está escrito el departamento, el nombre o el celular: su inscripción al camión y los días de tiempo extra que vienen. */
+  async function copiesOf(key, { name, phone, dept }) {
+    const { data } = await panel.get("public/portal");
+    const events = Object.entries(data?.extra ?? {}).filter(([, { day }]) => day >= today());
+    const people = await Promise.all(events.map(async ([id]) => `extra/${id}/people/${await sha256(`${key}|extra/${id}`)}`));
+    const rides = await Promise.all(["week", ...events.map(([, { day }]) => day)].map(async (when) => `bus/${await sha256(`${key}|bus/${when}`)}`));
+    const found = await panel.getMany([...people, ...new Set(rides)]);
+    return [...found.keys()].map((path) => panel.merge(path, path.startsWith("bus/") ? { name, phone, dept } : { name, dept }));
+  }
+  /**
+   * Da de alta o corrige personas. [rows]: { number, name, phone, dept, password }; lo que venga vacío conserva lo que había.
+   * Sin cuenta y sin contraseña, la persona queda en la lista de quienes pueden registrarse. Repetir la misma lista no cambia nada.
+   * Devuelve { created, changed, same, waiting }.
+   */
+  async function savePeople(rows, onProgress = () => {}) {
+    const result = { created: 0, changed: 0, same: 0, waiting: 0 };
+    for (let i = 0; i < rows.length; i += ACCOUNT_BATCH) {
+      const batch = rows.slice(i, i + ACCOUNT_BATCH);
+      const saved = await panel.getMany(batch.flatMap(({ number }) => [`accounts/${number}`, `roster/${number}`, `left/${number}`]));
+      const writes = await Promise.all(batch.map(async (row) => {
+        const { number } = row;
+        const [old, waiting] = [saved.get(`accounts/${number}`), saved.get(`roster/${number}`)];
+        const before = old ?? waiting ?? {};
+        const profile = { name: row.name || before.name || "", phone: row.phone || before.phone || "", dept: row.dept || before.dept || "" };
+        const isSame = JSON.stringify(profileOf(before)) === JSON.stringify(profile);
+        const back = saved.has(`left/${number}`) ? [panel.remove(`left/${number}`)] : [];
+        if (!old && !row.password) {
+          if (waiting && isSame) { result.same++; return []; }
+          result.waiting++;
+          return [panel.set(`roster/${number}`, profile), ...back];
+        }
+        const password = row.password || old.password;
+        if (old?.password === password && isSame) { result.same++; return []; }
+        result[old ? "changed" : "created"]++;
+        const login = old?.password === password ? old.login : await loginOf(number, password, crypto);
+        const key = old?.key ?? hex(random(32)); // conserva el historial de la persona
+        return [
+          panel.set(`accounts/${number}`, { password, login, key, ...profile, ...(old?.self && { self: true }), changedAt: SERVER_TIME }), panel.set(`login/${login}`, { number, key, ...profile }), ...back,
+          ...(old && old.login !== login ? [panel.remove(`login/${old.login}`)] : []), ...(waiting ? [panel.remove(`roster/${number}`)] : []), ...(old && !isSame ? await copiesOf(key, profile) : []),
+        ];
+      }));
+      const all = writes.flat();
+      for (let n = 0; n < all.length; n += 400) await panel.commit(all.slice(n, n + 400));
+      onProgress(Math.min(i + batch.length, rows.length));
+    }
+    return result;
+  }
+  /** Contraseña nueva de ocho cifras para dictarla. */
+  const newEmployeePassword = () => randomDigits(random(8));
+  /** La persona deja de entrar y de enviar en ese momento. Lo que ya envió se conserva en los paneles. [isLeaving]: tampoco se puede volver a registrar. */
+  async function removePerson(number, isLeaving) {
+    const account = await readAccount(number);
+    const { data } = await panel.get("public/portal");
+    if (account?.name && account.dept) { // sale de los días de tiempo extra que vienen y del camión
+      const coming = Object.entries(data?.extra ?? {}).filter(([, { day }]) => day >= today()).map(([id]) => id);
+      const paths = await Promise.all(coming.map(async (id) => `extra/${id}/people/${await sha256(`${account.key}|extra/${id}`)}`));
+      const signed = await panel.getMany(paths);
+      for (const [i, id] of coming.entries()) if (signed.get(paths[i])?.state === "yes") await joinExtraFor(number, id, "no");
+      await panel.commit([panel.remove(`bus/${await sha256(`${account.key}|bus/week`)}`)]);
+    }
+    await panel.commit([...(account ? [panel.remove(`login/${account.login}`), panel.remove(`accounts/${number}`)] : []), panel.remove(`roster/${number}`), ...(isLeaving ? [panel.set(`left/${number}`, { at: SERVER_TIME })] : [])]);
+  }
+  const saveJoin = (join) => changePortal("settings", () => ({ join }));
+  const saveDepts = (depts) => changePortal("settings", () => ({ depts }));
+
+  return {
+    signUp, saveProfile, myExtra, loadExtra, joinExtra, readRides, saveRide, leaveRide, readRules, leaveQuestion,
+    openRules, saveRules, listQuestions, removeQuestion, saveExtra, listExtra, readExtra, listSigned, removeExtra, saveWorked, joinExtraFor,
+    listRiders, countRiders, readBoarding, saveBoarding, listBoarding,
+    readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, newEmployeePassword, removePerson, saveJoin, saveDepts,
+  };
+}
