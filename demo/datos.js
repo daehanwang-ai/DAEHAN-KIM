@@ -152,13 +152,15 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   }
   put(`areas/comedor/notices/${newId(now, bytes(16))}`, { title: "Auditoría de higiene", text: "El lunes a las 10:00 visitaremos la cocina y el almacén. Tengan a la mano las bitácoras de temperatura.", createdAt: SERVER_TIME }, now - 5 * 3600e3);
 
-  // Calendario: posada, descanso y dos domingos de tiempo extra
+  // Calendario: posada, descanso y tres domingos de tiempo extra; el que ya pasó tiene la asistencia comparada
   const sunday = addDays(mondayOf(today), today === addDays(mondayOf(today), 6) ? 13 : 6);
-  const extra = Object.fromEntries([[sunday, 40, [], 23], [addDays(sunday, 7), 25, ["manufactura", "logistica"], 9]].map(([day, need, depts, signed], n) => {
+  const extra = Object.fromEntries([[sunday, 40, [], 23], [addDays(sunday, 7), 25, ["manufactura", "logistica"], 9], [addDays(sunday, -7), 20, [], 18]].map(([day, need, depts, signed], n) => {
     const id = `0domingo${n}`.padEnd(25, "0");
-    const event = { day, start: "08:00", end: "16:00", need, depts, text: n ? "Solo línea 2 y embarques." : "", textKo: n ? "2라인과 출하 담당자만 해당합니다." : "", closes: closingOf(addDays(day, -1), "15:00"), bus: true, cancelled: false, at: now - 3 * 3600e3 };
-    put(`extra/${id}`, { ...event, month: day.slice(0, 7) });
-    for (const person of people.filter(({ dept }) => !depts.length || depts.includes(dept)).slice(1, signed + 1)) {
+    const event = { day, start: "08:00", end: "16:00", need, depts, text: n === 1 ? "Solo línea 2 y embarques." : "", textKo: n === 1 ? "2라인과 출하 담당자만 해당합니다." : "", closes: closingOf(addDays(day, -1), "15:00"), bus: true, cancelled: false, at: now - 3 * 3600e3 };
+    const team = people.filter(({ dept }) => !depts.length || depts.includes(dept)).slice(1, signed + 1);
+    const worked = [...team.slice(2).map(({ number }) => ({ number, name: "" })), { number: "70188", name: "Hugo Mora" }]; // faltaron dos y llegó uno sin inscribirse
+    put(`extra/${id}`, { ...event, month: day.slice(0, 7), ...(day < today && { worked, workedAt: SERVER_TIME }) }, now - 3 * 3600e3);
+    for (const person of team) {
       const vote = `extra-${n}-${person.number}`;
       put(`extra/${id}/people/${person.number}`, { number: person.number, name: person.name, dept: person.dept, state: "yes", vote, at: SERVER_TIME }, now - 2 * 3600e3);
       put(`areas/general/votes/${vote}`, { tag: `extra-${id}|yes`, day: today });
