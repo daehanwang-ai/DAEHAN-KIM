@@ -22,14 +22,16 @@ export function createFakeFirebase({ now = Date.now, journal = null, delay = 120
   function write(change, time) {
     if (change.delete) {
       collectionOf(pathOf(change.delete)).delete(pathOf(change.delete));
-      return documents.delete(pathOf(change.delete));
+      documents.delete(pathOf(change.delete));
+      return {};
     }
     const { update, updateMask, updateTransforms = [] } = change;
     const path = pathOf(update.name);
     const fields = updateMask ? { ...documents.get(path)?.fields, ...update.fields } : { ...update.fields };
-    for (const { fieldPath } of updateTransforms) fields[fieldPath] = { timestampValue: time };
+    for (const { fieldPath, increment } of updateTransforms) fields[fieldPath] = increment ? { integerValue: String(Number(fields[fieldPath]?.integerValue ?? 0) + Number(increment.integerValue)) } : { timestampValue: time };
     collectionOf(path).add(path);
-    return documents.set(path, { fields, updateTime: stamp() });
+    documents.set(path, { fields, updateTime: stamp() });
+    return { transformResults: updateTransforms.map(({ fieldPath }) => fields[fieldPath]) };
   }
   function commit(writes, time = new Date(now()).toISOString()) {
     for (const { update, currentDocument: need } of writes) {
@@ -38,8 +40,7 @@ export function createFakeFirebase({ now = Date.now, journal = null, delay = 120
       if (need?.exists === true && !old) return problem(404, "NOT_FOUND");
       if (need?.updateTime && old?.updateTime !== need.updateTime) return problem(400, "FAILED_PRECONDITION");
     }
-    for (const change of writes) write(change, time);
-    return reply(200, {});
+    return reply(200, { writeResults: writes.map((change) => write(change, time)) });
   }
 
   function select(parent, { from, where, orderBy, limit, startAt }) {

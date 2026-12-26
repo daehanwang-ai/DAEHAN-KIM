@@ -3,15 +3,16 @@
 :root {
   color-scheme: light;
   --ink: #222; --ink-2: #5C6066; --paper: #F2F3F5; --white: #fff; --fill: #ECEEF1; --line: #E3E5E8; --edge: #84888F;
-  --blue: #1428A0; --blue-dark: #0E1D78; --blue-soft: #EDF0FA; --focus: var(--blue);
+  --focus: var(--blue);
   --star: #C96A00; --ok: #1B6B3C; --ok-paper: #E8F4EC; --warn: #8A4B00; --warn-paper: #FFF4DE; --danger: #C62828; --danger-ink: #98201B; --danger-paper: #FDECEB;
   --bar: #3F6FD1; --bar-on: #1D418F; --bar-bad: #D4493F;
   --text-xs: .6875rem; --text-s: .8125rem; --text-m: .9375rem; --text-l: 1.0625rem; --text-xl: 1.25rem; --text-2xl: 1.625rem; --text-3xl: 2.25rem; --text-4xl: 3.5rem;
   --round-s: 3px; --round-m: 4px; --round-l: 10px; --round-full: 99px;
 }
-/* Color de marca que elige el propietario en Ajustes. El primero es el de arriba */
-:root[data-design="verde"] { --blue: #14603A; --blue-dark: #0D4528; --blue-soft: #E9F3ED; }
-:root[data-design="vino"] { --blue: #8C1D40; --blue-dark: #66142E; --blue-soft: #F8ECF0; }
+/* Color de marca. El propietario elige en Ajustes, donde cada muestra usa su propia lista */
+:root, [data-color="azul"] { --blue: #1428A0; --blue-dark: #0E1D78; --blue-soft: #EDF0FA; }
+:root[data-design="verde"], [data-color="verde"] { --blue: #14603A; --blue-dark: #0D4528; --blue-soft: #E9F3ED; }
+:root[data-design="vino"], [data-color="vino"] { --blue: #8C1D40; --blue-dark: #66142E; --blue-soft: #F8ECF0; }
 
 *, ::before, ::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -421,6 +422,8 @@ thead th { font-size: var(--text-s); font-weight: 600; background: var(--paper);
 /* Renglón del panel: datos a la izquierda y botones a la derecha */
 .record { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; padding: 10px 0; }
 .record > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.record .roster { grid-column: 1 / -1; display: grid; gap: 10px; padding: 12px; background: var(--paper); }
+.record select { min-height: 34px; padding: 3px 8px; border: 1px solid var(--edge); border-radius: var(--round-m); background: var(--white); font-size: var(--text-s); }
 .record.editing { grid-template-columns: minmax(0, 1fr); padding: 14px 0; }
 .editing form { scroll-margin-top: 16px; outline: 0; }
 /* Con Tab, el campo queda arriba de la barra fija de Guardar, también cuando la barra muestra un aviso */

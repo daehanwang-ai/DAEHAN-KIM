@@ -105,7 +105,7 @@ const css = fs.readFileSync(new URL("../../web/css/app.css", import.meta.url), "
 /** Colores de cada opción: todas parten de la lista de :root y cambian el de la marca. */
 const long = (color) => (color.length === 4 ? `#${[...color.slice(1)].map((digit) => digit + digit).join("")}` : color);
 const colorsOf = (selector) => Object.fromEntries([...css.slice(css.indexOf(`${selector} {`)).split("}")[0].matchAll(/--([\w-]+): (#[0-9A-Fa-f]{3,6})\b/g)].map(([, name, color]) => [name, long(color)]));
-const palettes = { azul: colorsOf(":root"), ...Object.fromEntries(["verde", "vino"].map((id) => [id, { ...colorsOf(":root"), ...colorsOf(`:root[data-design="${id}"]`) }])) };
+const palettes = Object.fromEntries([["azul", ':root, [data-color="azul"]'], ...["verde", "vino"].map((id) => [id, `:root[data-design="${id}"], [data-color="${id}"]`])].map(([id, selector]) => [id, { ...colorsOf(":root"), ...colorsOf(selector) }]));
 /** Contraste entre dos colores, de 1 a 21, como lo define WCAG 2.1. */
 function contrast(...pair) {
   const [light, dark] = pair.map((color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)))

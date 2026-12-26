@@ -9,9 +9,6 @@ import { switchLanguage } from "./store.js";
 export const Icon = ({ name, label }) => html`
   <svg class="icon" viewBox="0 0 24 24" role=${label ? "img" : "presentation"} aria-label=${label} aria-hidden=${label ? undefined : "true"}><path d=${ICONS[name] ?? ICONS.help} /></svg>`;
 
-/** Pictograma de un área, como en la señalización de una estación. */
-export const Sign = ({ area, size = "" }) => html`<span class=${`sign ${size}`} style=${{ "--area": area.color }}><${Icon} name=${area.icon} /></span>`;
-
 // ---------------------------------------------------------------- Datos y acciones
 /** Carga datos al montar y cuando cambian [deps]: { data, error, loading, reload }. Ignora respuestas atrasadas. */
 export function useLoad(load, deps) {
@@ -92,13 +89,15 @@ export function LanguageButton() {
 }
 
 let isFirstPage = true;
-/** Título de la página. Al cambiar de página recibe el cursor, para que el teclado y el lector de pantalla empiecen ahí. [name]: el de la pestaña. */
-export function Title({ name, children }) {
+/** Título de la página. Al cambiar de página recibe el cursor, para que el teclado y el lector de pantalla empiecen ahí. [name]: el de la pestaña. [isHidden]: solo para el lector. */
+export function Title({ name, isHidden, children }) {
   // Al dibujarse y no después: así no le quita el cursor a quien ya empezó a escribir
   const start = useCallback((heading) => { if (heading && !isFirstPage) heading.focus({ preventScroll: true }); if (heading) isFirstPage = false; }, []);
   useEffect(() => { document.title = [...[name ?? children].flat().filter(Boolean).map((part) => translate(part)), "SEMEX"].join(" - "); });
-  return html`<h1 ref=${start} tabindex="-1">${children}</h1>`;
+  return html`<h1 ref=${start} class=${isHidden ? "hidden" : undefined} tabindex="-1">${children}</h1>`;
 }
+/** Barra de una página interior: regresar y título. */
+export const TitleBar = ({ back = "#/", name, children }) => html`<div class="title-bar"><a class="icon-button" href=${back}><${Icon} name="back" label="Volver" /></a><${Title} name=${name}>${children}<//></div>`;
 
 export function Toasts() {
   const [message, setMessage] = useState(null);
@@ -126,16 +125,25 @@ export function ShareLink({ title, hash }) {
 export const ProblemText = ({ children }) => (children ? html`<p class="problem" role="alert"><${Icon} name="warning" /><span>${children}</span></p>` : null);
 
 let fieldCount = 0;
-export function Field({ label, hint, max, multiline, value, onInput, ...input }) {
+export function Field({ label, hint, max, multiline, value, onInput, isWrong, ...input }) {
   const id = useRef(null);
   id.current ??= `campo-${++fieldCount}`;
-  const props = { id: id.current, value, maxLength: max, onInput: (event) => onInput(event.target.value), "aria-describedby": hint || max ? `${id.current}-ayuda` : undefined, ...input };
+  const props = { id: id.current, value, maxLength: max, onInput: (event) => onInput(event.target.value), "aria-describedby": hint || max ? `${id.current}-ayuda` : undefined, "aria-invalid": isWrong ? "true" : undefined, ...input };
   const showsCount = max && (multiline || value.length > max * 0.8);
   return html`<div class="field">
     <label for=${id.current}>${label}</label>
     ${multiline ? html`<textarea rows="4" ...${props}></textarea>` : html`<input type="text" ...${props} />`}
     ${(hint || showsCount) && html`<p class="hint" id=${`${id.current}-ayuda`}><span>${hint}</span>${showsCount && html`<span class="count">${value.length} / ${max}</span>`}</p>`}
   </div>`;
+}
+
+/** [options]: [valor, texto]. Sin valor elegido muestra [empty]. */
+export function Select({ label, options, value, onChange, empty = "Elige", isWrong, ...input }) {
+  const id = useRef(null);
+  id.current ??= `campo-${++fieldCount}`;
+  return html`<div class="field"><label for=${id.current}>${label}</label>
+    <select id=${id.current} value=${value} aria-invalid=${isWrong ? "true" : undefined} onChange=${(event) => onChange(event.target.value)} ...${input}>${!options.some(([each]) => each === value) && html`<option value="">${empty}</option>`}
+      ${options.map(([each, text]) => html`<option key=${each} value=${each} selected=${each === value}>${text}</option>`)}</select></div>`;
 }
 
 /** Botones para elegir una opción. Con [optional], tocar la elegida la quita. */

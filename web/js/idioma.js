@@ -63,6 +63,9 @@ export function translate(text, isWhole = true) {
   return done.get(text);
 }
 
+/** De un texto escrito en los dos idiomas, el de la página; si falta, el otro. */
+export const said = (es, ko) => (language() === "ko" ? ko || es : es || ko);
+
 async function load(id) {
   if (id === "ko") readDictionary((await import("./ko.js")).default); else exact = null;
   document.documentElement.lang = id === "ko" ? "ko" : "es-MX";
