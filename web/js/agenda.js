@@ -41,9 +41,10 @@ export function holidayOf(day) {
 // ---------------------------------------------------------------- Qué pasa cada día
 const covers = ({ day, until }, date) => day <= date && date <= until;
 /** Publicaciones con fecha, del propietario ("") y de las áreas. Las que se programaron para después de [today] todavía no se ven. */
-const dated = ({ master, areas }, today) => [
+const published = ({ master, areas }, today) => [
   ...master.map((post) => ({ post, area: "" })), ...AREA_IDS.flatMap((area) => (areas[area]?.on || area === "general" ? areas[area]?.posts ?? [] : []).map((post) => ({ post, area }))),
-].filter(({ post }) => post.day && post.from <= today);
+].filter(({ post }) => post.from <= today);
+const dated = (data, today) => published(data, today).filter(({ post }) => post.day);
 
 /** Entre [from] y [to]: [{ id, type, day, until, area, post o extra }]. type: off, holiday, extra, event, closed o notice. */
 export function agendaOf(data, from, to, today) {
@@ -61,6 +62,9 @@ export function agendaOf(data, from, to, today) {
 export const onDay = (items, day) => items.filter((item) => covers(item, day)).sort((a, b) => Boolean(a.area) - Boolean(b.area));
 /** Avisos del propietario que no son de un día: vales, cambios de horario... */
 export const undated = (master, today) => master.filter((post) => !post.day && isLive(post, today));
+/** Los avisos sin fecha, de todos, puestos en el día en que se publicaron: así nada de lo que se avisa falta en el calendario. */
+export const postedOn = (data, from, to, today) => published(data, today).filter(({ post }) => post.kind === "notice" && !post.day && isLive(post, today) && post.from >= from && post.from <= to)
+  .map(({ post, area }) => ({ id: post.id, type: "notice", day: post.from, until: post.from, area, post }));
 /** ¿Pasa la ruta ese día? No, si hay descanso sin camiones o transporte avisó que no opera. */
 export const isRunning = (data, routeId, day, today) => !dated(data, today).some(({ post, area }) => covers(post, day) && (area ? area === "transporte" && post.kind === "closed" && (!post.routes.length || post.routes.includes(routeId)) : post.nobus));
 

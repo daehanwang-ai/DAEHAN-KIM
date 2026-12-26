@@ -1,5 +1,5 @@
 // Calendario: la semana en el inicio, el mes completo y los renglones con lo que pasa cada día.
-import { agendaOf, extraState, holidayOf, monthWeeks, onDay, undated, weekDays } from "./agenda.js";
+import { agendaOf, extraState, holidayOf, monthWeeks, onDay, postedOn, undated, weekDays } from "./agenda.js";
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { JoinExtra } from "./extra.js";
@@ -81,16 +81,17 @@ export function Week() {
   useEffect(() => { setMonday(mondayOf(today)); setChosen(null); }, [today]); // la página quedó abierta de un día para otro
   const days = weekDays(monday);
   const items = agendaOf(data, days[0], days[6], today);
+  const marks = [...items, ...postedOn(data, days[0], days[6], today)];
   const isCurrent = monday === mondayOf(today);
   const coming = agendaOf(data, today, addDays(today, 45), today);
   const general = undated(data.master, today).map(asItem); // los avisos sin fecha van primero
-  const shown = chosen ? onDay(items, chosen) : isCurrent ? [...general, ...coming].slice(0, SHOWN) : items;
+  const shown = chosen ? onDay(marks, chosen) : isCurrent ? [...general, ...coming].slice(0, SHOWN) : items;
   const move = (weeks) => { setMonday(weeks ? addDays(monday, 7 * weeks) : mondayOf(today)); setChosen(null); };
   const name = { "-7": "Semana pasada", 0: "Esta semana", 7: "Próxima semana" }[Math.round((Date.parse(monday) - Date.parse(mondayOf(today))) / 86_400_000)];
   return html`<section class="block cal" aria-label="Calendario de la semana">
     <div class="cal-head"><div>${name ? html`<h2>${name}</h2><small>${rangeTitle(days[0], days[6])}</small>` : html`<h2>${rangeTitle(days[0], days[6])}</h2>`}</div>
       ${!isCurrent && html`<button type="button" class="link" onClick=${() => move(0)}>Hoy</button>`}<button type="button" class="icon-button" onClick=${() => move(-1)}><${Icon} name="previous" label="Semana anterior" /></button><button type="button" class="icon-button" onClick=${() => move(1)}><${Icon} name="next" label="Semana siguiente" /></button></div>
-    <div class="week"><${Names} />${days.map((day) => html`<${Day} key=${day} day=${day} items=${items} today=${today} isChosen=${day === chosen} onChoose=${setChosen} />`)}</div>
+    <div class="week"><${Names} />${days.map((day) => html`<${Day} key=${day} day=${day} items=${marks} today=${today} isChosen=${day === chosen} onChoose=${setChosen} />`)}</div>
     ${chosen && html`<div class="section-head"><h3>${dayTitle(chosen, today)}</h3><button type="button" class="link" onClick=${() => setChosen(null)}>Ver todo</button></div><${Meals} day=${chosen} />`}
     ${shown.length ? html`<${Items} items=${shown} />` : html`<p class="hint">${chosen ? "Sin avisos para ese día." : "Sin avisos en estas fechas."}</p>`}
     ${!chosen && isCurrent && general.length + coming.length > SHOWN && html`<a class="link" href="#/calendario">Ver los ${general.length + coming.length} avisos</a>`}
@@ -113,8 +114,9 @@ export function CalendarPage() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [chosen, setChosen] = useState(null);
   const items = (from, to) => agendaOf(data, from, to, today);
-  const shown = chosen ? onDay(items(chosen, chosen), chosen) : [...(month === today.slice(0, 7) ? undated(data.master, today).map(asItem) : []), ...items(`${month}-01`, `${month}-31`)];
-  return html`<div class="sheet"><${TitleBar}>Calendario<//><section class="block"><${Month} month=${month} onMonth=${(next) => { setMonth(next); setChosen(null); }} items=${items} chosen=${chosen} onChoose=${(day) => setChosen(day === chosen ? null : day)} /></section>
+  const marks = (from, to) => [...items(from, to), ...postedOn(data, from, to, today)];
+  const shown = chosen ? onDay(marks(chosen, chosen), chosen) : [...(month === today.slice(0, 7) ? undated(data.master, today).map(asItem) : []), ...items(`${month}-01`, `${month}-31`)];
+  return html`<div class="sheet"><${TitleBar}>Calendario<//><section class="block"><${Month} month=${month} onMonth=${(next) => { setMonth(next); setChosen(null); }} items=${marks} chosen=${chosen} onChoose=${(day) => setChosen(day === chosen ? null : day)} /></section>
     <section class="block"><div class="section-head"><h2>${chosen ? dayTitle(chosen, today) : "Avisos del mes"}</h2>${chosen && html`<button type="button" class="link" onClick=${() => setChosen(null)}>Ver todo</button>`}</div>
       ${chosen && html`<${Meals} day=${chosen} />`}${shown.length ? html`<${Items} items=${shown} />` : html`<p class="hint">${chosen ? "Sin avisos para ese día." : "Sin avisos en estas fechas."}</p>`}</section></div>`;
 }

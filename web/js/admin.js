@@ -3,7 +3,7 @@ import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { AverageChart, Change, Distribution, hours, OptionBars, Opposites, Tile } from "./charts.js";
 import {
-  addCounts, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, isReopened, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
+  addCounts, addDays, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, isReopened, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
   periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, toCsv, vocStats,
 } from "./logic.js";
 import { DishesPanel, LivePanel, MaterialsPanel } from "./board.js";
@@ -255,6 +255,7 @@ function VocInbox({ area, pending, isOwner }) {
   </section>`;
 }
 
+const SOON = [[1, "Mañana"], [3, "En 3 días"], [7, "En una semana"]];
 function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   const [reply, setReply] = useState(voc.reply);
   const [status, setStatus] = useState(voc.status === "new" ? "progress" : voc.status);
@@ -274,6 +275,7 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   const { busy, problem, run, setProblem } = useAction();
   const save = async (event) => {
     event.preventDefault();
+    if (status === "progress" && !due) return setProblem("Elige para cuándo quedará. Esa fecha le aparece al empleado.");
     if (status === "done" && reply.trim().length < 2) return setProblem("Escribe una respuesta antes de marcarlo como resuelto.");
     if (!(await run(() => api.replyVoc(voc, { status, reply, due: status === "progress" ? due : "", photo: proof?.bytes ?? null })))) { toast("Respuesta guardada. Al empleado le aparece un aviso."); onChanged(); onClose(); }
     return undefined;
@@ -288,7 +290,8 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
     <${Choices} label="Respuestas rápidas" options=${REPLIES.map(([name]) => [name, name])} value="" onChange=${(name) => { const [, text, next] = REPLIES.find(([id]) => id === name); setReply(text); setStatus(next); }} />
     <${Field} label="Respuesta" multiline value=${reply} max=${LIMITS.reply} onInput=${setReply} /><${TranslateDraft} text=${reply} onChange=${setReply} />
     <${Choices} label="Estado" options=${[["progress", STATUS.progress], ["done", STATUS.done]]} value=${status} onChange=${setStatus} />
-    ${status === "progress" && html`<${Field} label="Fecha estimada de solución (opcional)" type="date" min=${today} value=${due} onInput=${setDue} />`}
+    ${status === "progress" && html`<div><${Field} label="¿Para cuándo quedará?" type="date" min=${today} value=${due} onInput=${(day) => { setDue(day); setProblem(null); }} />
+      <div class="chips">${SOON.map(([days, name]) => html`<button type="button" key=${days} class="chip" aria-pressed=${due === addDays(today, days) ? "true" : "false"} onClick=${() => { setDue(addDays(today, days)); setProblem(null); }}>${name}</button>`)}</div></div>`}
     <div class="field"><span class="label">Foto del trabajo terminado (opcional)</span>
       ${proof ? html`<div class="photo-preview"><img src=${proof.url} alt="Foto del trabajo que vas a guardar" /><button type="button" class="link" onClick=${() => setProof(null)}>Quitar foto</button></div>`
         : html`<div class="buttons"><label class="button outline file-button"><${Icon} name="camera" />${reading.busy ? "Preparando la foto" : voc.fixed ? "Cambiar foto" : "Agregar foto"}<input type="file" accept="image/*" onChange=${chooseProof} /></label>${voc.fixed && html`<button type="button" class="link" onClick=${() => setShown(2)}>Ver la actual</button>`}</div>`}

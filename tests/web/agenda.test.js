@@ -49,8 +49,11 @@ test("lo de la semana: primero lo del propietario; un cierre de varios días sal
   assert.deepEqual(agenda.agendaOf(read(), "2027-01-04", "2027-01-10", "2026-12-19").map(({ id }) => id), ["e1"], "lo programado para publicarse después todavía no se ve");
 });
 
-test("avisos sin fecha: los vigentes del propietario, el más nuevo primero", () => {
+test("avisos sin fecha: los vigentes del propietario, el más nuevo primero; en el calendario quedan en el día en que se publicaron", () => {
   assert.deepEqual(agenda.undated(read().master, "2026-12-26").map(({ id }) => id), ["vales"]);
+  const data = { ...read(), areas: cleanPortal({ ...portal, mro: { posts: [post("horario", { kind: "notice", title: "Horario de MRO", from: "2026-12-23" }), post("folleto", { kind: "doc", from: "2026-12-23" }), post("futuro", { kind: "notice", from: "2026-12-27" })] } }) };
+  assert.deepEqual(agenda.postedOn(data, "2026-12-21", "2026-12-27", "2026-12-26").map(({ id, day, area, type }) => [id, day, area, type]), [["horario", "2026-12-23", "mro", "notice"]], "solo avisos, y no los que todavía no se publican");
+  assert.deepEqual(agenda.postedOn(data, "2026-12-14", "2026-12-20", "2026-12-26").map(({ id }) => id), ["vales"], "los que ya vencieron no salen");
 });
 
 test("¿pasa el camión ese día?", () => {

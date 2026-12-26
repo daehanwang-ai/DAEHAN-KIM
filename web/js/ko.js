@@ -1279,4 +1279,8 @@ Contraseña de cada proveedor => 업체별 비밀번호
 Hora => 시각
 Personas que se necesitan => 필요 인원
 Guardar quién subió => 탑승 명단 저장
+¿Para cuándo quedará? => 처리 예정일
+Elige para cuándo quedará. Esa fecha le aparece al empleado. => 처리 예정일을 선택하십시오. 직원 화면에 이 날짜가 표시됩니다.
+En 3 días => 3일 후
+En una semana => 1주 후
 `;

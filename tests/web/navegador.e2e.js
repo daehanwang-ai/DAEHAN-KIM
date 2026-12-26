@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import zlib from "node:zlib";
 import * as playwright from "playwright";
 import { deploy, device, eraseAll, OWNER_PASSWORD, server as database } from "../apoyo.js";
-import { dayOf } from "../../web/js/logic.js";
+import { dayOf, dayTitle } from "../../web/js/logic.js";
 import { serve, SITE } from "./servidor.js";
 
 const ENGINE = process.env.NAVEGADOR ?? "chromium";
@@ -53,10 +53,29 @@ async function enterPanel(page, area, password) {
   await press(dialog(page), "Entrar");
 }
 async function login(page, number, password) {
-  await page.getByLabel("Número de empleado").fill(number);
-  await page.getByLabel("Contraseña", { exact: true }).fill(password);
-  await press(page, "Entrar");
+  const form = page.locator("form", { has: page.getByLabel("Mostrar contraseña") });
+  await form.getByLabel("Número de empleado").fill(number);
+  await form.getByLabel("Contraseña", { exact: true }).fill(password);
+  await press(form, "Entrar");
 }
+async function signUp(page, person) {
+  const form = page.locator("form");
+  await form.getByLabel("Nombre completo").fill(person.name);
+  await form.getByLabel("Número de empleado").fill(person.number);
+  await form.getByLabel("Celular").fill(person.phone);
+  await form.getByLabel("Departamento").selectOption({ label: person.dept });
+  await form.getByLabel("Contraseña", { exact: true }).fill(person.password);
+  await press(form, "Registrarme");
+}
+const isHome = (page) => see(page.getByRole("heading", { name: "Esta semana" }));
+const service = (page, name) => page.locator(".signs a", { hasText: name });
+/** Como si la persona cerrara y volviera a abrir la pantalla del teléfono: la página busca lo nuevo en ese momento. */
+const lookAgain = (page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+/** La ventana pequeña que aparece sola. */
+const popOf = (page, text) => page.locator(".pop", { hasText: text });
+const closePop = async (page) => { await press(page.locator(".pop"), "Cerrar"); };
+/** Fecha y hora de Querétaro, [days] después de hoy. */
+const dayAfter = (days) => dayOf(Date.now() + days * 86_400_000);
 /** Página nueva: su nombre está en la pestaña y el cursor en su título, donde empieza a leer el lector de pantalla. */
 const arrives = (page, title) => page.waitForFunction((expected) => document.title === expected && document.activeElement.tagName === "H1", title);
 const hasFocus = (locator) => locator.evaluate((element) => element === document.activeElement);
@@ -156,10 +175,12 @@ for (let round = 1; round <= ROUNDS; round++) {
     let vendor;
     let bus;
     let employee;
+    let worker; // se registra sola a mitad del recorrido
+    let hr;
     const passwords = { comedor: "comedor-2027" };
 
     await t.test("el propietario entra con su contraseña; con otra no", async () => {
-      await press(owner, /Propietario/);
+      await owner.locator(".owner-door").click();
       await dialog(owner).getByLabel("Contraseña", { exact: true }).fill("no-es-esta");
       await press(dialog(owner), "Entrar");
       await see(dialog(owner).getByText("Contraseña incorrecta."));
@@ -199,7 +220,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(owner), "Cerrar");
       await owner.getByRole("link", { name: "Abrir panel de Transporte" }).click();
       await see(owner.locator(".panel-title h1", { hasText: "Transporte" }));
-      assert.deepEqual(await owner.locator(".tabs a").allInnerTexts(), ["Resumen", "VOC", "Opiniones", "En vivo", "Publicar"]);
+      assert.deepEqual(await owner.locator(".tabs a").allInnerTexts(), ["Resumen", "VOC", "Publicar", "Pasajeros", "En vivo", "Opiniones"]);
     });
 
     await t.test("el propietario entra desde el QR sin número de empleado y ve todo; para enviar sí se pide", async () => {
@@ -208,55 +229,64 @@ for (let round = 1; round <= ROUNDS; round++) {
       await boss.locator(".owner-door").click();
       await dialog(boss).getByLabel("Contraseña", { exact: true }).fill(OWNER_PASSWORD);
       await press(dialog(boss), "Entrar");
-      await see(boss.locator(".panel-title h1", { hasText: "Propietario" }));
+      await see(boss.locator(".panel-title h1", { hasText: "Servicios Generales" }));
       await boss.goto(`${SITE}/?otra-visita#/`); // vuelve a escanear el QR otro día
-      await see(boss.locator(".panel-title h1", { hasText: "Propietario" }));
-      await boss.getByRole("link", { name: "Ver como empleado" }).click();
-      await see(boss.locator(".tile"));
+      await see(boss.locator(".panel-title h1", { hasText: "Servicios Generales" }));
+      await boss.getByRole("link", { name: "Página de empleados" }).click();
+      await see(service(boss, "Comedor"));
       await go(boss, "#/a/comedor");
       await boss.locator(".rate-box .stars button:nth-child(5)").click();
       await see(dialog(boss).getByLabel("Número de empleado"));
       await press(dialog(boss), "Cerrar");
       await go(boss, "#/admin");
-      await see(boss.locator(".panel-title h1", { hasText: "Propietario" }));
+      await see(boss.locator(".panel-title h1", { hasText: "Servicios Generales" }));
       await boss.context().close();
     });
 
-    await t.test("cuentas: el propietario pega la lista de Excel, agrega a una persona y ve las contraseñas vigentes", async () => {
+    await t.test("empleados: sube la lista de Excel, agrega a una persona, ve las contraseñas y cambia el departamento", async () => {
       await go(owner, "#/admin/owner/empleados");
-      await see(owner.getByText("Todavía no hay cuentas"));
+      await see(owner.getByText("Todavía no hay personas"));
       await press(owner, "Subir lista (CSV)");
-      await press(dialog(owner), "Guardar cuentas");
-      await see(dialog(owner).getByText("Elige el archivo o pega al menos un renglón con número y contraseña."));
-      await dialog(owner).getByLabel("O pega aquí las dos columnas de Excel").fill("Número\tContraseña\n00451\tclave-0451\n7001\tclave-7001\n7002\tclave-7002\n7004\t123\n");
-      await see(dialog(owner).getByText(/Renglón 5 \(7004\): Usa al menos 6 caracteres/));
-      await press(dialog(owner), "Guardar 3 cuentas");
-      await see(owner.getByText("3 nuevas, 0 con contraseña nueva, 0 sin cambios"));
-      await see(owner.getByRole("heading", { name: "Cuentas de empleados: 3" }));
-      await press(owner, "Agregar empleado");
+      await press(dialog(owner), "Guardar lista");
+      await see(dialog(owner).getByText("Elige el archivo o pega al menos un renglón con el número de empleado."));
+      await dialog(owner).getByLabel("O pega aquí las columnas de Excel").fill("Número\tNombre\tDepartamento\tCelular\tContraseña\n00451\tAna Ruiz\tManufactura\t442 111 0451\tclave-0451\n7001\tLuis Soto\tLogística\t442 111 7001\tclave-7001\n7002\tEva Paz\tAlmacén\t442 111 7002\tclave-7002\n7005\tRaúl Gil\tManufactura\t\t\n7004\tMal\tManufactura\t\t123\n");
+      await see(dialog(owner).getByText(/Renglón 6 .*Usa al menos 6 caracteres/));
+      await see(dialog(owner).locator(".note", { hasText: "Almacén" }));
+      await press(dialog(owner), "Guardar 4 personas");
+      await see(owner.getByText("3 cuentas nuevas, 1 por registrarse, 0 corregidas, 0 sin cambios"));
+      const stat = (name) => owner.locator(".stat", { hasText: name }).locator(".stat-value");
+      await see(stat("Con cuenta").getByText("3", { exact: true }));
+      await see(stat("Almacén").getByText("1", { exact: true }));
+      await press(owner, "Agregar");
       await dialog(owner).getByLabel("Número de empleado").fill("0451");
-      await press(dialog(owner), "Guardar cuenta");
-      await see(dialog(owner).getByText(/El número 451 ya tiene cuenta/));
+      await press(dialog(owner), "Guardar");
+      await see(dialog(owner).getByText(/El número 451 ya está en la lista/));
       await dialog(owner).getByLabel("Número de empleado").fill("7003");
+      await dialog(owner).getByLabel("Nombre").fill("Iván Cano");
+      await press(dialog(owner), "Crear contraseña");
       const suggested = await dialog(owner).getByLabel("Contraseña", { exact: true }).inputValue();
       assert.match(suggested, /^[1-9]\d{7}$/);
-      await press(dialog(owner), "Guardar cuenta");
+      await press(dialog(owner), "Guardar");
       await see(dialog(owner).getByText(`Contraseña: ${suggested}`));
       await press(dialog(owner), "Listo");
       const row = (number) => owner.locator(".account", { hasText: number });
-      await see(row("7003"));
+      await see(row("7003").getByText("–").first());
       assert.equal(await owner.getByText("clave-0451").count(), 0, "ocultas hasta que se pidan");
       await owner.getByLabel("Mostrar contraseñas").check();
       await see(row("451").getByText("clave-0451"));
       await see(row("7003").getByText(suggested));
-      await owner.getByLabel("Buscar número de empleado").fill("9999");
-      await press(owner, "Buscar");
-      await see(owner.getByText("El número 9999 no tiene cuenta."));
-      await owner.getByLabel("Buscar número de empleado").fill("07002");
-      await press(owner, "Buscar");
-      await see(owner.getByText("Ver todas las cuentas"));
+      await see(row("7005").getByText("Sin registrarse"));
+      await press(owner, "Editar 7003"); // cambio de departamento: lo hace Servicios Generales
+      await dialog(owner).getByLabel("Departamento").selectOption({ label: "Logística" });
+      await press(dialog(owner), "Guardar");
+      await see(owner.getByText("Datos guardados"));
+      await see(row("7003").getByText("Logística"));
+      await owner.getByLabel("Buscar").fill("eva");
       assert.equal(await owner.locator(".account").count(), 1);
       await see(row("7002").getByText("clave-7002"));
+      await owner.getByLabel("Buscar").fill("");
+      await owner.locator(".pair").getByLabel("Departamento").selectOption({ label: "Logística (2)" });
+      assert.equal(await owner.locator(".account").count(), 2);
     });
 
     await t.test("el QR abre la página; se entra una vez con número y contraseña, y al volver a abrirla ya no la pide", async () => {
@@ -264,8 +294,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       const qr = await owner.locator(".link-text").textContent();
       assert.equal(qr, "https://127.0.0.1:5001/#/");
       employee = await open(qr);
-      await see(employee.getByRole("heading", { name: "Entra a SEMEX" }));
-      assert.equal(await employee.locator(".tile").count(), 0);
+      await see(employee.getByRole("heading", { name: "Entrar a SEMEX" }));
+      assert.equal(await employee.locator(".signs a").count(), 0);
       await checkAccessibility(employee, "entrada");
       for (const width of [320, 390, 1280]) { await employee.setViewportSize({ width, height: 800 }); await checkLayout(employee, `entrada a ${width}px`); }
       if (process.env.CAPTURAS && round === 1) await capture(employee, "entrada");
@@ -273,25 +303,25 @@ for (let round = 1; round <= ROUNDS; round++) {
       await login(employee, "00451", "clave-0452");
       await see(employee.getByText("El número o la contraseña no coinciden."));
       await login(employee, "00451", "clave-0451");
-      await see(employee.getByRole("heading", { name: "¿Cómo te fue hoy?" }));
+      await isHome(employee);
       const again = await employee.context().newPage(); // cerró la página y volvió a escanear
       await employee.close();
       employee = again;
       await employee.goto(qr);
-      await see(employee.getByRole("heading", { name: "¿Cómo te fue hoy?" }));
+      await isHome(employee);
       assert.equal(new URL(employee.url()).hash, "#/");
       assert.equal(await employee.title(), "SEMEX");
-      await employee.getByRole("link", { name: /Comedor/ }).click();
+      await service(employee, "Comedor").click();
       await arrives(employee, "Comedor - SEMEX");
-      await employee.getByRole("link", { name: "Volver al inicio" }).click();
+      await employee.getByRole("link", { name: "Volver" }).click();
       await arrives(employee, "SEMEX");
-      assert.deepEqual(await employee.locator(".tile strong").allInnerTexts(), ["Comedor", "Transporte", "Limpieza y baños", "Mantenimiento", "Dormitorio", "Vigilancia y accesos", "MRO", "Otros servicios"]);
-      assert.equal(await employee.getByText("Nómina").count(), 0);
+      assert.deepEqual((await employee.locator(".signs a").allInnerTexts()).map((name) => name.trim()), ["Comedor", "Transporte", "Limpieza y baños", "Mantenimiento", "Dormitorio", "Vigilancia y accesos", "MRO", "Otros servicios"]);
+      assert.deepEqual((await employee.locator(".tabbar a").allInnerTexts()).map((name) => name.trim()), ["Inicio", "Calendario", "Tiempo extra", "Reglamento", "Mi cuenta"]);
     });
 
     await t.test("pesa poco: el empleado no descarga el panel ni el lector de PDF", async () => {
       const files = await employee.evaluate(() => performance.getEntriesByType("resource").map(({ name }) => new URL(name).pathname).filter((name) => !name.startsWith("/emulador")));
-      assert.ok(files.length > 5 && !files.some((name) => /admin|owner|publish|board|charts|pdfjs|qr\.js/.test(name)), files.join(" "));
+      assert.ok(files.length > 5 && !files.some((name) => /admin|owner|publish|board|charts|pdfjs|qr\.js|anuncios|horas|empleados|pasajeros|reglas|padron|chat|guia/.test(name)), files.join(" "));
       const weight = files.reduce((sum, name) => { const file = fs.readFileSync(new URL(`../../web${name}`, import.meta.url)); return sum + (/\.(js|css)$/.test(name) ? zlib.gzipSync(file).length : file.length); }, 0);
       console.log(`  Primera visita: ${Math.round(weight / 1024)} KB en ${files.length} archivos`);
       assert.ok(weight < 130 * 1024, `${weight} bytes`);
@@ -310,7 +340,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await enterPanel(bus, "transporte", passwords.transporte);
       await see(bus.locator(".panel-title h1", { hasText: "Transporte" }));
       const stranger = await open("/#/admin"); // con la entrada ya abierta, el enlace del mensaje también lleva a su área
-      await see(stranger.getByRole("heading", { name: "Panel de administración" }));
+      await see(stranger.getByRole("heading", { name: "Administración" }));
       await enterPanel(stranger, "limpieza", "cualquiera-1");
       await see(dialog(stranger).getByText(/todavía no tiene contraseña/));
       await stranger.context().close();
@@ -332,7 +362,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(vendor, "Guardar");
       await see(vendor.getByText("Cambios guardados. Los empleados ya lo pueden ver."));
       await reload(employee);
-      await employee.getByRole("link", { name: /Comedor/ }).click();
+      await service(employee, "Comedor").click();
       await see(employee.getByText("Hay opción sin picante."));
       await hasPixels(employee.getByAltText("Menú coreano, página 1"));
       await employee.locator(".page-image").focus(); // también sin tocar la pantalla: abre, amplía y cierra con el teclado
@@ -358,10 +388,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.ok(await hasFocus(dialog(bus).getByRole("button", { name: "Quitar la parada 3" })), "el teclado sigue en la lista, en la parada que ocupó ese lugar");
       await press(dialog(bus), "Publicar ruta");
       await see(bus.locator(".publications", { hasText: "3 paradas, 1 imagen, PDF" }));
-      await go(employee, "#/");
-      await reload(employee);
-      await see(employee.getByText("1 ruta publicada"));
       await go(employee, "#/a/transporte");
+      await reload(employee);
       await press(employee, /Ruta 1 Centro/);
       await see(employee.locator(".line li", { hasText: "Av. 5 de Febrero" }).getByText("06:05"));
       await hasPixels(employee.getByAltText("Ruta 1 Centro, página 1"));
@@ -503,7 +531,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await phone.openPortal();
       await phone.signIn("7001", "clave-7001");
       await phone.vote("comedor", `meal-${dayOf(phone.serverNow())}-cena`, "no");
-      const count = vendor.locator(".card", { hasText: "¿Cuántos van a comer?" });
+      const count = vendor.locator(".box", { hasText: "¿Cuántos van a comer?" });
       await press(count, "Actualizar");
       await see(count.getByText("Cena: 1 persona"));
       await see(count.locator(".tally > div", { hasText: "Mexicano" }).getByText("1 (50 %)"));
@@ -661,48 +689,75 @@ for (let round = 1; round <= ROUNDS; round++) {
 
     await t.test("VOC con foto desde el QR de un lugar; el segundo VOC del día no pasa", async () => {
       await go(employee, "#/a/comedor?l=Barra%202");
-      await press(employee, /Reportar o sugerir/);
+      await press(employee, "Escribir un VOC");
       assert.equal(await dialog(employee).getByLabel(/Comedor o barra/).inputValue(), "Barra 2");
       await press(dialog(employee), "Higiene");
       await dialog(employee).getByLabel(/Cuéntanos/).fill("Hay charolas mojadas <b>desde ayer</b>");
       await dialog(employee).locator("input[type=file]").setInputFiles(sample("menu-coreano.jpg"));
       await hasPixels(dialog(employee).getByAltText("Foto que vas a enviar"));
       await press(dialog(employee), "Enviar VOC");
-      await see(dialog(employee).getByText("Tu VOC quedó registrado"));
+      await see(dialog(employee).getByText("VOC recibido"));
       await press(dialog(employee), "Listo");
+      await see(employee.locator('.steps-line [aria-current="step"]', { hasText: "Enviado" })); // ahí mismo queda cómo va
       await go(employee, "#/a/transporte");
-      await press(employee, /Reportar o sugerir/);
+      await press(employee, "Escribir un VOC");
       await see(dialog(employee).getByRole("heading", { name: "Ya enviaste tu VOC de hoy" }));
       await press(dialog(employee), "Cerrar");
     });
 
-    await t.test("el proveedor ve el VOC sin saber de quién es; el propietario sí lo sabe; responde y el empleado se entera", async () => {
+    await t.test("el proveedor se entera del VOC sin recargar y no sabe de quién es; el propietario sí", async () => {
       await go(vendor, "#/admin/comedor/voc");
-      await reload(vendor);
+      await lookAgain(vendor);
+      await see(vendor.getByText("Llegó un VOC nuevo de Comedor"));
       await see(vendor.locator(".tabs .dot", { hasText: "1" }));
-      await vendor.locator(".inbox-item").click();
-      await see(dialog(vendor).getByText("Hay charolas mojadas <b>desde ayer</b>")); // el texto se muestra tal cual, sin interpretarse
-      await see(dialog(vendor).getByText(/no dejó sus datos de contacto/));
-      assert.equal(await vendor.getByText("451").count(), 0);
       await go(owner, "#/admin/comedor/voc");
       await owner.locator(".inbox-item").click();
       await see(dialog(owner).getByText("Número de empleado: 451"));
       await press(dialog(owner), "Cerrar");
+      await vendor.locator(".inbox-item").click();
+      await see(dialog(vendor).getByText("Hay charolas mojadas <b>desde ayer</b>")); // el texto se muestra tal cual, sin interpretarse
+      await see(dialog(vendor).getByText(/no dejó sus datos de contacto/));
+      assert.equal(await vendor.getByText("451").count(), 0);
       await press(dialog(vendor), "Ver foto");
       await hasPixels(vendor.getByAltText("Foto que acompaña al VOC"));
       await press(dialog(vendor), "Cerrar");
+    });
+
+    await t.test("el empleado ve en una ventana, sin recargar ni tocar nada: que ya lo leyeron, para cuándo quedará y que quedó resuelto", async () => {
+      const step = (page, name) => page.locator('.steps-line [aria-current="step"]', { hasText: name });
+      await popOf(employee, "Ya leyeron tu VOC").waitFor({ timeout: 45_000 }); // la página pregunta cada 20 segundos
+      await see(step(popOf(employee, "Ya leyeron tu VOC"), "Leído"));
+      await see(employee.locator(".tabbar .dot, .top .dot", { hasText: "1" }));
+      await checkAccessibility(employee, "ventana de respuesta");
+      await closePop(employee);
+      await employee.locator(".pop").waitFor({ state: "detached" });
+
+      await press(dialog(vendor), "En revisión");
+      await press(dialog(vendor), "Guardar respuesta");
+      await see(dialog(vendor).getByText("Elige para cuándo quedará. Esa fecha le aparece al empleado."));
+      await press(dialog(vendor), "En 3 días");
+      assert.equal(await dialog(vendor).getByLabel("¿Para cuándo quedará?").inputValue(), dayAfter(3));
+      await press(dialog(vendor), "Guardar respuesta");
+      await see(vendor.getByText("Respuesta guardada. Al empleado le aparece un aviso."));
+      await popOf(employee, "Tu VOC está en proceso").waitFor({ timeout: 45_000 });
+      await see(employee.locator(".pop").getByText(/^Fecha estimada: /));
+      await see(employee.locator(".pop").getByText("Gracias por avisarnos. Ya lo estamos revisando."));
+      await closePop(employee);
+
+      await vendor.locator(".inbox-item").click();
       await press(dialog(vendor), "Atendido");
       await dialog(vendor).locator("input[type=file]").setInputFiles(sample("menu-mexicano.jpg"));
       await hasPixels(dialog(vendor).getByAltText("Foto del trabajo que vas a guardar"));
       await press(dialog(vendor), "Guardar respuesta");
       await see(vendor.getByText("No hay VOC pendientes"));
+      await employee.waitForTimeout(500);
+      await lookAgain(employee); // al regresar a la página no hay que esperar
+      await see(popOf(employee, "Tu VOC quedó resuelto").getByText("Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC."));
+      await employee.locator(".pop").getByRole("link", { name: "Decir si quedó resuelto" }).click();
+      await see(step(employee.locator(".sent-item", { hasText: "Hay charolas mojadas" }), "Resuelto"));
       await go(employee, "#/");
-      await reload(employee);
-      await see(employee.locator(".top .dot", { hasText: "1" }));
-      await employee.getByRole("link", { name: /Respondieron tu VOC/ }).click();
-      await see(employee.locator(".sent-item", { hasText: "Resuelto" }).getByText("Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC."));
-      await go(employee, "#/");
-      await employee.locator(".top .dot").waitFor({ state: "detached" });
+      await isHome(employee);
+      assert.equal(await employee.locator(".pop, .tabbar .dot").count(), 0, "ya visto, no vuelve a salir");
     });
 
     await t.test("quien reportó tiene la última palabra: ve la foto del trabajo, reabre el VOC y después lo confirma", async () => {
@@ -715,7 +770,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await sent.getByLabel("¿Qué sigue pasando? (opcional)").fill("Hoy también estaban mojadas");
       await press(sent, "Reabrir VOC");
       await see(sent.getByText("Lo reabriste porque no quedó resuelto."));
-      await see(sent.getByText("En proceso"));
+      await see(sent.locator('[aria-current="step"]', { hasText: "En proceso" }));
       await reload(vendor);
       await see(vendor.locator(".inbox-item .badge", { hasText: "Reabierto" }));
       await vendor.locator(".inbox-item").click();
@@ -724,7 +779,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       await dialog(vendor).getByLabel("Respuesta", { exact: true }).fill("Cambiamos la secadora de charolas.");
       await press(dialog(vendor), "Guardar respuesta");
       await see(vendor.getByText("No hay VOC pendientes"));
-      await reload(employee);
+      await employee.waitForTimeout(500);
+      await lookAgain(employee); // con la lista abierta, la respuesta entra sola
       await see(sent.getByText("Cambiamos la secadora de charolas."));
       await press(sent, "Sí, gracias");
       await see(sent.getByText("Confirmaste que quedó resuelto."));
@@ -733,7 +789,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(employee, "#/");
     });
 
-    await t.test("buscador del inicio, compartir y agregar a la pantalla", async () => {
+    await t.test("buscador, compartir y agregar a la pantalla", async () => {
+      await employee.locator(".top").getByRole("link", { name: "Buscar" }).click();
       const search = employee.getByLabel("Busca un platillo, parada o servicio");
       await search.fill("alameda");
       await employee.getByRole("link", { name: /Ruta 1 Centro, Turno 1/ }).click();
@@ -743,18 +800,18 @@ for (let round = 1; round <= ROUNDS; round++) {
       await employee.locator(".route .share").first().click();
       const shared = await employee.evaluate(() => globalThis.shared);
       assert.match(shared.url, /#\/a\/transporte\?q=Ruta%201%20Centro$/);
-      await go(employee, "#/");
+      await go(employee, "#/buscar");
       await search.fill("fuga");
       await employee.getByRole("link", { name: /Reportar: Agua o fugas/ }).click();
       await see(dialog(employee).getByRole("heading", { name: /VOC/ }));
       await press(dialog(employee), "Cerrar");
-      await go(employee, "#/");
+      await go(employee, "#/buscar");
       await search.fill("zzzz");
       await see(employee.getByText("Buscar en la lista de MRO"));
-      await search.fill("");
+      await go(employee, "#/");
       assert.equal(await employee.locator(".install").count(), 0);
       await employee.evaluate(() => dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: () => { globalThis.offered = true; }, userChoice: Promise.resolve() })));
-      await press(employee, /Poner SEMEX en tu pantalla/);
+      await press(employee.locator(".install", { hasText: "Poner SEMEX en tu pantalla" }), "Agregar");
       await employee.locator(".install").waitFor({ state: "detached" });
       assert.equal(await employee.evaluate(() => globalThis.offered), true);
     });
@@ -762,21 +819,21 @@ for (let round = 1; round <= ROUNDS; round++) {
     await t.test("reporte urgente: sale primero en el panel y el empleado ve la fecha estimada", async () => {
       const worker = await open("/#/a/mantenimiento");
       await login(worker, "7002", "clave-7002");
-      await press(worker, /Reportar o sugerir/);
+      await press(worker, "Escribir un VOC");
       await press(dialog(worker), "Agua o fugas");
       await dialog(worker).getByLabel(/Cuéntanos/).fill("Fuga grande junto al tablero eléctrico");
       await dialog(worker).getByLabel("Es urgente").check();
       await see(dialog(worker).getByText(/avisa de inmediato a vigilancia/));
       await press(dialog(worker), "Enviar VOC");
-      await see(dialog(worker).getByText("Tu VOC quedó registrado"));
+      await see(dialog(worker).getByText("VOC recibido"));
       await press(dialog(worker), "Listo");
       await go(owner, "#/admin/mantenimiento/voc");
       await see(owner.locator(".inbox-item .badge", { hasText: "Urgente" }));
       await owner.locator(".inbox-item").click();
       await press(dialog(owner), "En revisión");
-      await dialog(owner).getByLabel(/Fecha estimada/).fill("2099-01-05");
+      await dialog(owner).getByLabel("¿Para cuándo quedará?").fill("2099-01-05");
       await press(dialog(owner), "Guardar respuesta");
-      await see(owner.getByText("Respuesta guardada. El empleado la verá en Mis envíos."));
+      await see(owner.getByText("Respuesta guardada. Al empleado le aparece un aviso."));
       await go(worker, "#/mis");
       await see(worker.getByText("Fecha estimada: lun 5 ene"));
       await worker.context().close();
@@ -849,7 +906,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.ok(csv.includes(`"'=Muy rico, ""de verdad"""`) && csv.includes('"VOC"') && csv.includes('"Ánimo"'), csv);
     });
 
-    await t.test("los avisos de un área salen arriba: en el inicio y antes de calificar", async () => {
+    await t.test("avisos de un área: en su página salen antes de calificar, en el inicio se anuncian y en el calendario quedan en su día", async () => {
       await go(bus, "#/admin/transporte/publicar");
       await press(bus, "Nueva publicación");
       await press(dialog(bus), "Aviso");
@@ -860,14 +917,19 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(employee, "#/");
       await reload(employee);
       const top = async (locator) => { await see(locator); return (await locator.first().boundingBox()).y; };
-      assert.ok(await top(employee.locator(".news-item", { hasText: "Cambio de unidad" })) < await top(employee.locator(".tile")));
-      await employee.locator(".news-item", { hasText: "Cambio de unidad" }).click();
+      assert.ok(await top(employee.locator(".week")) < await top(employee.locator(".signs")), "primero el calendario y debajo los servicios");
+      await see(employee.locator(".day.today .mark", { hasText: "Aviso" }));
+      await employee.locator(".day.today").click();
+      await see(employee.locator(".agenda li", { hasText: "Cambio de unidad" }));
+      await press(employee, "Ver todo");
+      await employee.locator(".block .row-link", { hasText: "Cambio de unidad" }).click();
       const notice = await top(employee.locator(".post", { hasText: "Cambio de unidad" }));
       assert.ok(notice < await top(employee.locator(".rate-box")) && notice < await top(employee.locator(".route")));
     });
 
     await t.test("aviso del propietario: lo ve solo el área elegida y se sabe quién lo leyó", async () => {
       await go(owner, "#/admin/owner/avisos");
+      await press(owner, "Para proveedores");
       await press(owner, "Nuevo aviso");
       await press(dialog(owner), "Comedor");
       await dialog(owner).getByLabel("Título").fill("Auditoría el lunes");
@@ -883,7 +945,288 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(bus.locator(".stat"));
       assert.equal(await bus.getByText("Auditoría el lunes").count(), 0);
       await reload(owner);
+      await press(owner, "Para proveedores");
       await see(owner.getByText("Comedor: leído"));
+    });
+
+    await t.test("registro: la persona crea su cuenta con nombre, número, celular, departamento y contraseña", async () => {
+      worker = await open("/#/");
+      await press(worker, "Registrarme");
+      await checkAccessibility(worker, "registro");
+      const form = worker.locator("form");
+      await press(form, "Registrarme");
+      await see(form.getByText("Escribe tu nombre completo."));
+      assert.ok(await hasFocus(form.getByLabel("Nombre completo")), "lleva el cursor a lo que falta");
+      const person = { name: "Marta  Lima", number: "07010", phone: "442 123", dept: "Manufactura", password: "marta-7010" };
+      await signUp(worker, person);
+      await see(form.getByText("Escribe tu celular a 10 dígitos."));
+      await signUp(worker, { ...person, number: "0451", phone: "+52 1 442 123 7010" });
+      await see(form.getByText(/Este número ya tiene cuenta/)); // no se puede tomar el número de otra persona
+      await signUp(worker, { ...person, phone: "+52 1 442 123 7010" });
+      await isHome(worker);
+      await worker.locator(".tabbar").getByRole("link", { name: "Mi cuenta" }).click();
+      for (const text of ["Marta Lima", "7010", "Manufactura", "442 123 7010"]) await see(worker.locator(".data").getByText(text, { exact: true }));
+      await go(owner, "#/admin/owner/empleados");
+      await reload(owner);
+      await see(owner.locator(".account", { hasText: "7010" }).getByText("442 123 7010"));
+      const again = await open("/#/"); // entra en otro teléfono con lo que ella misma eligió
+      await login(again, "7010", "marta-7010");
+      await isHome(again);
+      await again.context().close();
+    });
+
+    await t.test("cuenta sin datos: el inicio pide completarlos una vez", async () => {
+      await press(owner, "Agregar");
+      await dialog(owner).getByLabel("Número de empleado").fill("7011");
+      await dialog(owner).getByLabel("Contraseña", { exact: true }).fill("clave-7011");
+      await press(dialog(owner), "Guardar");
+      await press(dialog(owner), "Listo");
+      const phone = await open("/#/");
+      await login(phone, "7011", "clave-7011");
+      await press(phone, /Completa tus datos/);
+      await dialog(phone).getByLabel("Nombre completo").fill("Pedro Nava");
+      await dialog(phone).getByLabel("Celular").fill("4421237011");
+      await dialog(phone).getByLabel("Departamento").selectOption({ label: "Logística" });
+      await press(dialog(phone), "Guardar");
+      await phone.locator("dialog").waitFor({ state: "detached" });
+      assert.equal(await phone.getByText("Completa tus datos").count(), 0);
+      await reload(owner);
+      await see(owner.locator(".account", { hasText: "7011" }).getByText("Pedro Nava"));
+      await phone.context().close();
+    });
+
+    await t.test("aviso para todos: sale en el calendario, se abre solo una vez y se cuenta quién lo leyó", async () => {
+      await go(owner, "#/admin/owner/avisos");
+      await press(owner, "Nuevo aviso");
+      await press(dialog(owner), "Evento");
+      await press(dialog(owner), "Publicar aviso");
+      await see(dialog(owner).getByText("Elige la fecha."));
+      await dialog(owner).getByLabel("Fecha", { exact: true }).fill(dayAfter(1));
+      await press(dialog(owner), "Publicar aviso");
+      await see(dialog(owner).getByText("Escribe el título en español o en coreano."));
+      await dialog(owner).getByLabel("Título en español").fill("Posada de la planta");
+      await dialog(owner).getByLabel("Título en coreano").fill("포사다 행사");
+      await dialog(owner).getByLabel("Hora (opcional)").fill("18:00");
+      await dialog(owner).getByLabel("Lugar (opcional)").fill("Comedor norte");
+      await dialog(owner).getByLabel("Abrir solo al entrar a la página").check();
+      await dialog(owner).getByLabel("Pedir que confirmen que lo leyeron").check();
+      await press(dialog(owner), "Publicar aviso");
+      await see(owner.getByText("Aviso publicado"));
+      await press(owner, "Nuevo aviso");
+      await press(dialog(owner), "Descanso");
+      await dialog(owner).getByLabel("Fecha", { exact: true }).fill(dayAfter(2));
+      await dialog(owner).getByLabel("Título en español (opcional)").fill("Descanso de fin de año");
+      assert.equal(await dialog(owner).getByLabel("Ese día tampoco hay camiones").isChecked(), true);
+      await press(dialog(owner), "Publicar aviso");
+      await see(owner.locator(".publications li", { hasText: "Descanso de fin de año" }));
+
+      await go(worker, "#/");
+      await reload(worker);
+      await see(popOf(worker, "Posada de la planta").getByText(/18:00, Comedor norte/));
+      await closePop(worker);
+      await reload(worker);
+      await see(worker.locator(".agenda li", { hasText: "Posada de la planta" }).getByText("[Evento]"));
+      await see(worker.locator(".agenda li", { hasText: "Descanso de fin de año" }).getByText("Sin camiones"));
+      assert.equal(await worker.locator(".pop").count(), 0, "ya cerrada, no vuelve a salir");
+      await worker.locator(".agenda a", { hasText: "Posada de la planta" }).click();
+      await press(worker, "Enterado");
+      await see(worker.getByText("Confirmaste que lo leíste"));
+      await press(owner, "Ver confirmaciones");
+      await see(owner.locator(".tally > div", { hasText: "Confirmaron que lo leyeron" }).getByText("1 (100 %)"));
+      await go(worker, "#/calendario");
+      const month = dayAfter(1).slice(0, 7) !== dayAfter(0).slice(0, 7);
+      if (month) await press(worker, "Mes siguiente");
+      await worker.locator(".month .day", { hasText: "Evento" }).first().click();
+      await see(worker.locator(".agenda li", { hasText: "Posada de la planta" }));
+      await go(employee, "#/");
+      await reload(employee);
+      await closePop(employee);
+    });
+
+    const extraDay = dayAfter(5); // el día de tiempo extra
+    const dayButton = async (scope, day) => { if (day.slice(0, 7) !== dayAfter(0).slice(0, 7)) await press(scope, "Mes siguiente"); return scope.locator(".month").getByRole("button", { name: new RegExp(`^${dayTitle(day, dayAfter(0))}(:|\\d|$)`) }); };
+    await t.test("tiempo extra: el propietario abre el día en el calendario y cada quien se inscribe desde el suyo", async () => {
+      await go(owner, "#/admin/owner/extra");
+      await press(owner, "Abrir días");
+      await press(dialog(owner), "Publicar en el calendario");
+      await see(dialog(owner).getByText("Toca en el calendario los días de tiempo extra."));
+      await (await dayButton(dialog(owner), extraDay)).click();
+      await dialog(owner).getByLabel(/Personas que se necesitan/).fill("3");
+      await press(dialog(owner), "Manufactura");
+      await dialog(owner).getByLabel(/Texto en español/).fill("Línea 2.");
+      await checkAccessibility(owner, "abrir días");
+      await press(dialog(owner), "Publicar en el calendario");
+      await see(owner.getByText("Día publicado en el calendario"));
+      await see(owner.locator(".publications li", { hasText: "08:00 a 16:00" }).getByText("0 inscritos, se necesitan 3"));
+
+      await go(worker, "#/extra");
+      await reload(worker);
+      const row = (page) => page.locator(".agenda li", { hasText: "08:00 a 16:00" });
+      await (await dayButton(worker, extraDay)).click();
+      await see(row(worker).getByText("Línea 2."));
+      await press(row(worker), /^Inscribirme/);
+      await press(dialog(worker), "Inscribirme");
+      await see(dialog(worker).getByText("Elige si necesitas camión."));
+      await press(dialog(worker), "No");
+      await press(dialog(worker), "Inscribirme");
+      await see(worker.getByText(/^Inscripción guardada: /));
+      await see(row(worker).getByText(/^1 inscrito/));
+
+      await go(employee, "#/extra");
+      await reload(employee);
+      await press(row(employee), /^Inscribirme/);
+      await press(dialog(employee), "Sí");
+      await dialog(employee).getByLabel("Ruta").selectOption({ label: "Ruta 1 Centro, Turno 1" });
+      await dialog(employee).getByLabel("Parada").selectOption({ index: 1 });
+      await press(dialog(employee), "Inscribirme");
+      await see(row(employee).getByText(/^2 inscritos/));
+      await press(row(employee), /^Inscrito el/);
+      await press(dialog(employee), "Cancelar mi inscripción");
+      await see(row(employee).getByText(/^1 inscrito,/));
+      await press(row(employee), /^Inscribirme/); // cambió de opinión otra vez
+      await press(dialog(employee), "No");
+      await press(dialog(employee), "Inscribirme");
+      await see(row(employee).getByText(/^2 inscritos/));
+
+      const other = await open("/#/extra"); // es de otro departamento
+      await login(other, "7002", "clave-7002");
+      await see(row(other).getByText("Otro depto."));
+      await other.context().close();
+    });
+
+    await t.test("RH ve cuántos se inscribieron por departamento y lo compara con quien trabajó", async () => {
+      await go(owner, "#/admin/owner/accesos");
+      await press(owner.locator(".settings-list li", { hasText: "Recursos Humanos" }), "Dar acceso");
+      await dialog(owner).getByLabel("Contraseña nueva").fill("personal-2027");
+      await press(dialog(owner), "Guardar contraseña");
+      await press(dialog(owner), "Listo");
+      hr = await open("/", { mobile: false });
+      await enterPanel(hr, "nomina", "personal-2027");
+      await see(hr.locator(".panel-title h1", { hasText: "Recursos Humanos" }));
+      assert.deepEqual(await hr.locator(".tabs a").allInnerTexts(), ["Tiempo extra", "Reglamento"]);
+      assert.equal(await button(hr, "Abrir días").count(), 0, "los días los abre el propietario");
+      await hr.getByRole("link", { name: /^Ver lista del/ }).click();
+      const stat = (name) => hr.locator(".stat", { hasText: name }).locator(".stat-value");
+      await see(stat("Inscritos").getByText("2"));
+      await see(hr.locator(".by-dept tr", { hasText: "Manufactura" }).getByText("2"));
+      await see(hr.locator(".people tr", { hasText: "Marta Lima" }).getByText("7010"));
+      assert.equal(await hr.getByText("442 123 7010").count(), 0, "RH no ve el celular");
+      await press(hr, "Comparar con asistencia");
+      await dialog(hr).getByLabel("Números de empleado").fill("Número\tNombre\n07010\tMarta\n9001\tHugo Mora");
+      await see(dialog(hr).getByText("2 personas, 1 de ellas inscritas"));
+      await press(dialog(hr), "Guardar asistencia");
+      await see(stat("Trabajaron").getByText("2"));
+      await see(stat("No llegaron").getByText("1"));
+      await see(stat("Sin inscribirse").getByText("1"));
+      await press(hr, "No llegaron (1)");
+      await see(hr.locator(".people tr", { hasText: "Ana Ruiz" }).getByText("Se inscribió y no llegó"));
+      const [download] = await Promise.all([hr.waitForEvent("download"), press(hr, "Descargar")]);
+      const csv = fs.readFileSync(await download.path(), "utf8");
+      assert.match(csv, /"7010","Marta Lima","Manufactura",.*"Se inscribió y trabajó"/);
+      assert.match(csv, /"9001","Hugo Mora",.*"Trabajó sin inscribirse"/);
+    });
+
+    await t.test("camión: la persona se inscribe, avisa el día que no sube y transporte llama a quien no llegó", async () => {
+      await go(employee, "#/a/transporte");
+      await press(employee, "Inscribirme al camión");
+      await press(dialog(employee), "Guardar");
+      await see(dialog(employee).getByText("Elige tu ruta y tu parada."));
+      await dialog(employee).getByLabel("Ruta").selectOption({ label: "Ruta 1 Centro, Turno 1" });
+      await dialog(employee).getByLabel("Parada").selectOption({ index: 1 });
+      for (const day of ["Sáb", "Dom"]) await press(dialog(employee), day); // todos los días: la prueba corre en cualquiera
+      await press(dialog(employee), "Guardar");
+      const mine = employee.locator(".block", { hasText: "Mi camión" });
+      await see(mine.getByText("Ruta 1 Centro, Turno 1"));
+      await see(mine.locator(".chip", { hasText: "sin camión" })); // el descanso de pasado mañana no hay camiones
+      await mine.locator(".chip").nth(1).click();
+      await see(employee.getByText("Avisado: ese día no subes"));
+      await see(mine.locator(".chip").nth(1).getByText(/no subo/));
+
+      await go(bus, "#/admin/transporte/pasajeros");
+      await reload(bus);
+      const route = bus.locator(".publications > li", { hasText: "Ruta 1 Centro, Turno 1" });
+      await see(route.getByText(/1 inscrito/));
+      await press(route, "Lista de Ruta 1 Centro, Turno 1");
+      await see(route.locator(".check", { hasText: "Ana Ruiz" }));
+      await press(route, "Guardar quién subió"); // nadie la marcó: no subió
+      await see(route.getByRole("heading", { name: "No subieron: 1" }));
+      assert.equal(await route.getByRole("link", { name: "Llamar a Ana Ruiz" }).getAttribute("href"), "tel:+524421110451");
+      assert.match(await route.getByRole("link", { name: "WhatsApp a Ana Ruiz" }).getAttribute("href"), /^https:\/\/wa\.me\/524421110451\?text=Hola/);
+      await route.getByLabel("Motivo de Ana Ruiz").selectOption({ label: "Enfermedad" });
+      await see(bus.getByText("Lista guardada"));
+      await checkAccessibility(bus, "pasajeros");
+      const [download] = await Promise.all([bus.waitForEvent("download"), press(bus, "Descargar los que no subieron este mes")]);
+      assert.match(fs.readFileSync(await download.path(), "utf8"), /"Ruta 1 Centro, Turno 1","451","Ana Ruiz",".*","Enfermedad"/);
+      await press(bus, "Día siguiente");
+      await press(route, "Lista de Ruta 1 Centro, Turno 1");
+      await see(route.getByText("Nadie inscrito para ese día").or(route.getByText(/Avisaron que no suben/)));
+    });
+
+    await t.test("día sin servicio: transporte lo publica y el empleado lo ve en su calendario y en su ruta", async () => {
+      await go(bus, "#/admin/transporte/publicar");
+      await press(bus, "Nueva publicación");
+      await press(dialog(bus), "Sin servicio");
+      await press(dialog(bus), "Ruta 1 Centro, Turno 1");
+      await dialog(bus).getByLabel("Motivo").fill("La unidad entra al taller");
+      await press(dialog(bus), "Publicar día sin servicio");
+      await see(dialog(bus).getByText("Elige el día sin servicio."));
+      await dialog(bus).getByLabel("Día sin servicio").fill(dayAfter(0));
+      await press(dialog(bus), "Publicar día sin servicio");
+      await see(bus.locator(".publications li", { hasText: "La unidad entra al taller" }).getByText("Ruta 1 Centro, Turno 1"));
+      await go(employee, "#/");
+      await reload(employee);
+      await see(employee.locator(".agenda li", { hasText: "La unidad entra al taller" }).getByText("Sin camión"));
+      await see(employee.locator(".day.today .mark", { hasText: "Sin bus" }));
+      await see(employee.locator(".my-bus").getByText("Hoy no pasa"));
+      await go(employee, "#/a/transporte");
+      await see(employee.locator(".route-head", { hasText: "Turno 1" }).getByText("Hoy no pasa"));
+      assert.equal(await employee.locator(".route-head", { hasText: "Turno 2" }).getByText("Hoy no pasa").count(), 0);
+      await press(bus, "Retirar La unidad entra al taller");
+      await press(dialog(bus), "Retirar");
+      await bus.locator(".publications li", { hasText: "La unidad entra al taller" }).waitFor({ state: "detached" });
+    });
+
+    await t.test("asistente: contesta con el reglamento que cargó RH, siempre pide confirmarlo, y lo que no sabe le llega a RH", async () => {
+      const ask = async (question) => { await employee.getByLabel("Escribe tu pregunta").fill(question); await press(employee, "Enviar pregunta"); return employee.locator(".bubble:not(.mine)").last(); };
+      await go(employee, "#/reglas");
+      await see(employee.getByText(/todavía no carga el reglamento/));
+      await go(hr, "#/admin/nomina/reglas");
+      await press(hr, "Subir documento");
+      await press(dialog(hr), "Guardar");
+      await see(dialog(hr).getByText("Elige un archivo o pega el texto del reglamento."));
+      await dialog(hr).getByLabel("O pega aquí el texto").fill("Artículo 1. Vacaciones\nAl cumplir un año se tienen 12 días de vacaciones.\nArtículo 2. Retardos\nHay 10 minutos de tolerancia. Tres retardos en un mes cuentan como falta.\nArtículo 3. Uniforme\nEl uniforme y los zapatos de seguridad son obligatorios.");
+      await see(dialog(hr).getByText("3 artículos encontrados"));
+      await dialog(hr).getByLabel("Nombre del documento").fill("Reglamento de prueba");
+      await press(dialog(hr), "Guardar 3 artículos");
+      await see(hr.locator(".record", { hasText: "Reglamento de prueba" }).getByText("3 artículos"));
+      const stored = await database.get("catalog/reglas");
+      assert.ok(!JSON.stringify(stored.data).includes("vacaciones"), "en la base de datos queda cifrado");
+
+      await reload(employee);
+      let answer = await ask("cuantos dias de vacaciones tengo");
+      await see(answer.getByText("Al cumplir un año se tienen 12 días de vacaciones."));
+      await see(answer.getByText("Reglamento de prueba"));
+      await see(answer.getByText("Confírmalo siempre con Recursos Humanos. Este asistente no se hace responsable de la respuesta."));
+      answer = await ask("¿puedo traer a mi perro?");
+      await see(answer.getByText(/No encontré eso en el reglamento/));
+      answer = await ask("¿cuándo hay tiempo extra?");
+      await see(answer.getByText("08:00 a 16:00"));
+      await checkAccessibility(employee, "asistente");
+
+      await reload(hr);
+      const asked = hr.locator(".questions li", { hasText: "¿puedo traer a mi perro?" });
+      await see(asked);
+      assert.equal(await hr.locator(".questions li").count(), 1, "solo lo que no se pudo contestar");
+      await press(asked, "Contestar");
+      await dialog(hr).getByLabel("Respuesta en español").fill("No se permiten mascotas dentro de la planta.");
+      await press(dialog(hr), "Guardar");
+      await asked.waitFor({ state: "detached" });
+      await reload(employee);
+      answer = await ask("puedo traer mi perro");
+      await see(answer.getByText("No se permiten mascotas dentro de la planta."));
+      const visitor = await open("/#/reglas"); // sin cuenta no se ve
+      await see(visitor.getByRole("heading", { name: "Entrar a SEMEX" }));
+      await visitor.context().close();
     });
 
     await t.test("comparativo del propietario y eliminación de un comentario", async () => {
@@ -923,7 +1266,7 @@ for (let round = 1; round <= ROUNDS; round++) {
     });
 
     await t.test("áreas: ocultar y cambiar de nombre se refleja en la página de los empleados", async () => {
-      await go(owner, "#/admin/owner/areas");
+      await go(owner, "#/admin/owner/ajustes");
       await owner.locator(".settings-list li").nth(6).getByLabel("Visible").uncheck();
       await owner.getByLabel("Nombre de Otros servicios").fill("Buzón general");
       await owner.getByLabel("Teléfono de Vigilancia y accesos").fill("442 555 0100");
@@ -937,42 +1280,43 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(dialog(employee).getByRole("link", { name: /911/ }));
       assert.deepEqual(await dialog(employee).getByRole("link").evaluateAll((links) => links.map((link) => link.getAttribute("href"))), ["tel:911", "tel:4425550111", "tel:4425550100"]);
       await press(dialog(employee), "Cerrar");
-      assert.equal(await employee.locator(".tile").count(), 7);
+      assert.equal(await employee.locator(".signs a").count(), 7);
       await go(employee, "#/a/vigilancia");
       assert.equal(await employee.getByRole("link", { name: /Llamar/ }).getAttribute("href"), "tel:4425550100");
     });
 
-    await t.test("diseño: el propietario lo elige en su panel, los empleados lo ven al abrir la página y se puede regresar", async () => {
-      const designOf = (page) => page.evaluate(() => document.documentElement.dataset.design);
+    await t.test("color de la página: el propietario lo elige, los empleados lo ven al abrirla y se puede regresar", async () => {
+      const colorOf = (page) => page.evaluate(() => document.documentElement.dataset.design);
       const choose = async (name) => {
-        await go(owner, "#/admin/owner/diseno");
-        await press(owner, name);
-        await see(owner.locator('.design[aria-pressed="true"]', { hasText: name }));
+        await go(owner, "#/admin/owner/ajustes");
+        await press(owner.locator(".colors"), name);
+        await see(owner.locator('.colors [aria-pressed="true"]', { hasText: name }));
       };
-      assert.deepEqual([await designOf(owner), await designOf(employee)], ["azulejo", "azulejo"]);
-      await choose(/Clásico/);
-      await see(owner.getByText("Diseño guardado. Los empleados lo verán al abrir la página."));
-      assert.equal(await designOf(owner), "clasico");
-      await go(owner, "#/admin/owner/areas");
-      await press(owner, "Guardar áreas"); // guardar otra cosa no regresa el diseño
-      await see(owner.getByText("Áreas guardadas"));
-      const visitor = await open(); // teléfono nuevo, todavía sin entrar
-      await see(visitor.getByLabel("Número de empleado"));
-      await go(employee, "#/");
-      await reload(employee);
-      await see(employee.getByText("Buzón general")); // y elegir el diseño no borró los nombres de las áreas
-      assert.deepEqual([await designOf(visitor), await designOf(employee), await designOf(owner)], ["clasico", "clasico", "clasico"]);
-      for (const [page, address] of [[visitor, "#/"], [employee, "#/"], [employee, "#/a/comedor"], [employee, "#/a/transporte"], [owner, "#/admin/owner/resumen"], [owner, "#/admin/owner/diseno"]]) {
-        await go(page, address);
-        await page.locator(".loading").first().waitFor({ state: "detached" });
-        const size = page.viewportSize();
-        for (const width of [320, 390, 1280]) { await page.setViewportSize({ width, height: 800 }); await checkLayout(page, `diseño clásico, ${address} a ${width}px`); }
-        await page.setViewportSize(size);
-        await checkAccessibility(page, `diseño clásico, ${address}`);
+      assert.deepEqual([await colorOf(owner), await colorOf(employee)], ["azul", "azul"]);
+      const tested = [];
+      for (const [name, id] of [["Verde", "verde"], ["Vino", "vino"]]) {
+        await choose(name);
+        await see(owner.getByText("Color guardado. Los empleados lo verán al abrir la página."));
+        assert.equal(await colorOf(owner), id);
+        await press(owner, "Guardar áreas"); // guardar otra cosa no regresa el color
+        await see(owner.getByText("Áreas guardadas"));
+        const visitor = await open(); // teléfono nuevo, todavía sin entrar
+        await see(visitor.getByLabel("Número de empleado"));
+        await go(employee, "#/");
+        await reload(employee);
+        await see(employee.getByText("Buzón general")); // y elegir el color no borró los nombres de las áreas
+        assert.deepEqual([await colorOf(visitor), await colorOf(employee), await colorOf(owner)], [id, id, id]);
+        for (const [page, address] of [[visitor, "#/"], [employee, "#/"], [employee, "#/a/comedor"], [employee, "#/a/transporte"], [owner, "#/admin/owner/resumen"], [owner, "#/admin/owner/ajustes"]]) {
+          await go(page, address);
+          await page.locator(".loading").first().waitFor({ state: "detached" });
+          await checkAccessibility(page, `color ${name}, ${address}`);
+          tested.push(address);
+        }
+        await visitor.context().close();
       }
-      await choose(/Talavera/);
-      assert.equal(await designOf(owner), "azulejo");
-      await visitor.context().close();
+      assert.equal(tested.length, 12);
+      await choose("Azul");
+      assert.equal(await colorOf(owner), "azul");
     });
 
     await t.test("página que quedó abierta: al volver trae lo nuevo, después de una hora también la versión nueva, y no borra lo que se escribía", async () => {
@@ -982,12 +1326,12 @@ for (let round = 1; round <= ROUNDS; round++) {
         document.dispatchEvent(new Event("visibilitychange"));
       }, minutes);
       const isSamePage = () => employee.evaluate(() => globalThis.notReloaded === true);
-      await go(employee, "#/");
-      await see(employee.locator(".tile"));
+      await go(employee, "#/buscar");
+      await see(employee.getByRole("searchbox"));
       await employee.evaluate(() => { globalThis.notReloaded = true; });
-      assert.equal(await employee.evaluate(() => document.documentElement.dataset.design), "clasico"); // el propietario ya eligió otro
+      assert.equal(await employee.evaluate(() => document.documentElement.dataset.design), "vino"); // el propietario ya eligió otro
       await comeBack(4);
-      await see(employee.locator('html[data-design="azulejo"] .tile'));
+      await see(employee.locator('html[data-design="azul"] .search'));
       assert.equal(await isSamePage(), true);
       await employee.getByRole("searchbox").fill("flan");
       await comeBack(90);
@@ -1001,15 +1345,15 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(await isSamePage(), true, "sin conexión se queda lo que ya se veía");
       await employee.context().setOffline(false);
       await Promise.all([employee.waitForEvent("load"), comeBack(90)]);
-      await see(employee.locator(".tile"));
+      await see(employee.getByRole("searchbox"));
       assert.equal(await isSamePage(), false);
     });
 
     await t.test("contraseña nueva: el teléfono anterior sale al enviar y con la nueva conserva su historial", async () => {
       await go(owner, "#/admin/owner/empleados");
-      await press(owner, "Cambiar contraseña de 451");
+      await press(owner, "Editar 451");
       await dialog(owner).getByLabel("Contraseña", { exact: true }).fill("nueva-0451");
-      await press(dialog(owner), "Guardar cuenta");
+      await press(dialog(owner), "Guardar");
       await press(dialog(owner), "Listo");
       await owner.getByLabel("Mostrar contraseñas").check();
       await see(owner.locator(".account", { hasText: "451" }).getByText("nueva-0451"));
@@ -1025,23 +1369,31 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(dialog(employee).getByText("Tu calificación quedó guardada"));
       await press(dialog(employee), "Listo");
       await go(employee, "#/mis");
-      await see(employee.locator(".sent-item", { hasText: "Resuelto" }));
+      await see(employee.locator(".sent-item", { hasText: "Hay charolas mojadas" }).getByText("Confirmaste que quedó resuelto."));
     });
 
-    await t.test("baja: al eliminar la cuenta, la persona ya no puede enviar ni entrar", async () => {
+    await t.test("baja: al eliminar la cuenta, la persona ya no puede enviar, entrar ni volver a registrarse", async () => {
       const leaver = await open("/#/a/comedor");
       await login(leaver, "7001", "clave-7001");
       await see(leaver.getByRole("heading", { name: "Hoy calificaste 5 de 5" }));
       await press(owner, "Eliminar 7001");
-      await press(dialog(owner), "Eliminar cuenta");
-      await see(owner.getByText("Cuenta 7001 eliminada"));
-      await see(owner.getByRole("heading", { name: "Cuentas de empleados: 3" }));
+      await press(dialog(owner), "Eliminar");
+      await see(owner.getByText("7001 eliminado"));
+      await owner.locator(".account", { hasText: "7001" }).waitFor({ state: "detached" });
       await go(leaver, "#/a/limpieza");
       await rate(leaver, 5);
       await press(dialog(leaver), "Enviar calificación");
       await see(leaver.getByText(/Tu acceso cambió/));
       await login(leaver, "7001", "clave-7001");
       await see(leaver.getByText("El número o la contraseña no coinciden."));
+      await press(leaver, "Registrarme");
+      await signUp(leaver, { name: "Luis Soto", number: "7001", phone: "4421117001", dept: "Logística", password: "otra-7001" });
+      await see(leaver.getByText(/Este número ya tiene cuenta o todavía no está en la lista/));
+      await owner.locator("details", { hasText: "Dados de baja" }).locator("summary").click();
+      await press(owner, "Permitir que 7001 se registre");
+      await see(owner.getByText("7001 ya se puede registrar"));
+      await press(leaver.locator("form"), "Registrarme");
+      await isHome(leaver);
       await leaver.context().close();
     });
 
@@ -1059,31 +1411,46 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal((await database.list("areas/limpieza/cheers")).length, 1);
     });
 
-    await t.test("lista de empleados: se descarga en CSV y el mismo archivo se vuelve a subir, con una persona más", async () => {
+    await t.test("lista de empleados: se descarga en CSV y el mismo archivo se vuelve a subir, corregido y con una persona más", async () => {
       await go(owner, "#/admin/owner/empleados");
       await reload(owner);
-      const [download] = await Promise.all([owner.waitForEvent("download"), press(owner, "Descargar lista (CSV)")]);
+      await see(owner.locator(".account"));
+      const [download] = await Promise.all([owner.waitForEvent("download"), press(owner, "Descargar (CSV)")]);
       const text = fs.readFileSync(await download.path(), "utf8");
-      assert.match(text, /^\ufeff"Número de empleado","Contraseña"\r\n/);
+      assert.match(text, /^\ufeff"Número de empleado","Nombre","Departamento","Celular","Contraseña"\r\n/);
       const people = text.trim().split("\r\n").length - 1;
       assert.equal(await owner.locator(".account").count(), people);
       await press(owner, "Subir lista (CSV)");
       const upload = (name, content) => dialog(owner).locator("input[type=file]").setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.from(content) });
       await upload("lista.xlsx", "PK\u0003\u0004");
       await see(dialog(owner).getByText(/Es un libro de Excel/));
-      await upload("lista.csv", `${text}"7099","clave-7099"\r\n`);
-      await press(dialog(owner), `Guardar ${people + 1} cuentas`);
-      await see(owner.getByText(`1 nuevas, 0 con contraseña nueva, ${people} sin cambios`));
+      await upload("lista.csv", `${text.replace('"Eva Paz","Almacén"', '"Eva Paz","Logística"')}"7099","Nora Vela","Almacén","4421117099","clave-7099"\r\n`);
+      await press(dialog(owner), `Guardar ${people + 1} personas`);
+      await see(owner.getByText(`1 cuentas nuevas, 0 por registrarse, 1 corregidas, ${people - 1} sin cambios`));
       await see(owner.locator(".account", { hasText: "7099" }));
-      await press(owner, "Subir lista (CSV)"); // solo números: el sistema asigna la contraseña y conserva las que ya había
-      await upload("numeros.csv", "Número de empleado,Contraseña\r\n7098,\r\n7099,\r\n");
-      await see(dialog(owner).getByText(/2 personas sin contraseña en la lista/));
-      await press(dialog(owner), "Guardar 2 cuentas");
-      await see(owner.getByText(/1 nuevas, 0 con contraseña nueva, 1 sin cambios\. Descarga la lista/));
-      const [second] = await Promise.all([owner.waitForEvent("download"), press(owner, "Descargar lista (CSV)")]);
-      const list = fs.readFileSync(await second.path(), "utf8");
-      assert.match(list, /"7098","=""[1-9]\d{7}"""\r\n/);
-      assert.match(list, /"7099","clave-7099"\r\n/);
+      await see(owner.locator(".account", { hasText: "7002" }).getByText("Logística"));
+      await press(owner, "Subir lista (CSV)"); // solo números: quedan en la lista y cada quien crea su contraseña
+      await upload("numeros.csv", "Número de empleado\r\n7098\r\n7099\r\n");
+      await press(dialog(owner), "Guardar 2 personas");
+      await see(owner.getByText("0 cuentas nuevas, 1 por registrarse, 0 corregidas, 1 sin cambios"));
+      await see(owner.locator(".account", { hasText: "7098" }).getByText("Sin registrarse"));
+    });
+
+    await t.test("solo los de la lista: quien no está no se puede registrar", async () => {
+      await press(owner, "Solo los de la lista");
+      await see(owner.getByText("Solo se registran los números de la lista"));
+      const outsider = await open("/#/");
+      await press(outsider, "Registrarme");
+      const person = { name: "Olga Rey", phone: "4421118888", dept: "Manufactura", password: "olga-8888" };
+      await signUp(outsider, { ...person, number: "8888" });
+      await see(outsider.getByText(/todavía no está en la lista de Servicios Generales/));
+      await signUp(outsider, { ...person, number: "7098" });
+      await isHome(outsider);
+      await outsider.context().close();
+      await reload(owner);
+      await see(owner.locator(".account", { hasText: "7098" }).getByText("Manufactura"));
+      await press(owner, "Se registra cualquier número");
+      await see(owner.getByText("Cualquier número se puede registrar"));
     });
 
     await t.test("coreano: un botón cambia toda la página, se recuerda y no queda ninguna frase en español", async () => {
@@ -1103,32 +1470,38 @@ for (let round = 1; round <= ROUNDS; round++) {
       };
       await go(employee, "#/");
       await press(employee, "한국어");
-      await see(employee.getByRole("heading", { name: "오늘 하루 어떠셨습니까?" }));
+      await see(employee.getByRole("heading", { name: "이번 주" }));
       await reload(employee);
-      await see(employee.getByRole("heading", { name: "오늘 하루 어떠셨습니까?" }));
+      await see(employee.getByRole("heading", { name: "이번 주" }));
+      assert.deepEqual((await employee.locator(".signs a").allInnerTexts()).map((name) => name.replace(/[\s\u200b]/g, "")), ["식당", "통근버스", "청소(화장실)", "시설보수", "기숙사", "경비(출입)", "Buzóngeneral"]);
+      await see(employee.locator(".agenda li", { hasText: "포사다 행사" }).getByText("[행사]")); // el aviso trae los dos idiomas
       assert.equal(await employee.evaluate(() => document.documentElement.lang), "ko");
       const areas = ["comedor", "transporte", "limpieza", "mantenimiento", "dormitorio", "vigilancia", "mro"];
-      await collect(employee, ["#/", ...areas.map((id) => `#/a/${id}`), "#/mis"]);
+      await collect(employee, ["#/", ...areas.map((id) => `#/a/${id}`), "#/mis", "#/calendario", "#/extra", "#/buscar", "#/reglas"]);
+      await employee.getByLabel("질문을 입력하십시오").fill("연차 며칠이에요?"); // pregunta en coreano sobre un reglamento en español
+      await press(employee, "질문 보내기");
+      await see(employee.locator(".bubble").last().getByText("반드시 인사과에 직접 확인하십시오. 챗봇은 답변에 책임지지 않습니다."));
+      await see(employee.locator(".bubble").last().getByText("Al cumplir un año se tienen 12 días de vacaciones."));
       await go(employee, "#/a/limpieza");
-      await press(employee, /신고·제안/);
+      await press(employee, "VOC 작성");
       await see(dialog(employee).getByText("오늘 VOC를 이미 보내셨습니다").or(dialog(employee).getByText(/VOC/)));
       await press(dialog(employee), "닫기");
       await press(owner, "한국어");
-      await collect(owner, [...["resumen", "accesos", "avisos", "qr", "empleados", "areas", "diseno"].map((tab) => `#/admin/owner/${tab}`), ...areas.flatMap((id) => ["resumen", "voc", "opiniones", "vivo", "publicar"].map((tab) => `#/admin/${id}/${tab}`)), "#/admin/comedor/platillos", "#/admin/mro/materiales"]);
+      await collect(owner, [...["resumen", "avisos", "extra", "empleados", "reglas", "accesos", "qr", "ajustes"].map((tab) => `#/admin/owner/${tab}`), "#/admin/transporte/pasajeros", ...areas.flatMap((id) => ["resumen", "voc", "opiniones", "vivo", "publicar"].map((tab) => `#/admin/${id}/${tab}`)), "#/admin/comedor/platillos", "#/admin/mro/materiales"]);
       await go(owner, "#/admin/owner/accesos");
-      await see(owner.getByRole("heading", { name: "업체별 관리자 권한" }));
+      await see(owner.getByRole("heading", { name: "업체별 비밀번호" }));
       await see(owner.locator(".tabs a", { hasText: "업체 권한" }));
       const people = ["Cambio de unidad en la ruta 1", "Buzón general", "Bibimbap", "Enchiladas", "Alameda Hidalgo", "Av. 5 de Febrero y Zaragoza", "Plaza del Parque", "Planta, acceso 1", "Ruta 1 Centro", "Barra 1", "¿Qué postre quieres?", "Flan", "Arroz con leche", "Llaves con llavero rojo", "Auditoría el lunes", "Fuga grande junto al tablero eléctrico"];
       assert.deepEqual([...written].filter((text) => !people.includes(text)), []);
       for (const page of [employee, owner]) { await press(page, "Español"); await see(page.getByRole("button", { name: "한국어" })); }
       await go(employee, "#/");
-      await see(employee.getByRole("heading", { name: "¿Cómo te fue hoy?" }));
+      await isHome(employee);
       await go(employee, place);
     });
 
     await t.test("todas las pantallas caben de 320 a 1280 px y cumplen accesibilidad WCAG AA", async () => {
-      const screens = [[employee, ["#/", "#/a/comedor", "#/a/transporte", "#/a/vigilancia", "#/mis"]], [vendor, ["#/admin/comedor/resumen", "#/admin/comedor/voc", "#/admin/comedor/opiniones", "#/admin/comedor/vivo", "#/admin/comedor/platillos", "#/admin/comedor/publicar"]],
-        [owner, ["#/admin/owner/resumen", "#/admin/owner/accesos", "#/admin/owner/avisos", "#/admin/owner/qr", "#/admin/owner/empleados", "#/admin/owner/areas", "#/admin/owner/diseno", "#/admin/transporte/vivo", "#/admin/mro/materiales"]]];
+      const screens = [[employee, ["#/", "#/calendario", "#/extra", "#/reglas", "#/buscar", "#/a/comedor", "#/a/transporte", "#/a/vigilancia", "#/mis"]], [hr, ["#/admin/nomina/extra", "#/admin/nomina/reglas"]], [vendor, ["#/admin/comedor/resumen", "#/admin/comedor/voc", "#/admin/comedor/opiniones", "#/admin/comedor/vivo", "#/admin/comedor/platillos", "#/admin/comedor/publicar"]],
+        [owner, ["#/admin/owner/resumen", "#/admin/owner/accesos", "#/admin/owner/avisos", "#/admin/owner/qr", "#/admin/owner/extra", "#/admin/owner/empleados", "#/admin/owner/reglas", "#/admin/owner/ajustes", "#/admin/transporte/vivo", "#/admin/transporte/pasajeros", "#/admin/mro/materiales"]]];
       for (const [page, addresses] of screens) for (const address of addresses) {
         await go(page, address);
         await page.locator(".loading").first().waitFor({ state: "detached" });

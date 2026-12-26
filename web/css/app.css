@@ -7,7 +7,7 @@
   --star: #C96A00; --ok: #1B6B3C; --ok-paper: #E8F4EC; --warn: #8A4B00; --warn-paper: #FFF4DE; --danger: #C62828; --danger-ink: #98201B; --danger-paper: #FDECEB;
   --bar: #3F6FD1; --bar-on: #1D418F; --bar-bad: #D4493F;
   --text-xxs: .625rem; --text-xs: .6875rem; --text-s: .8125rem; --text-m: .9375rem; --text-l: 1.0625rem; --text-xl: 1.25rem; --text-2xl: 1.625rem; --text-3xl: 2.25rem; --text-4xl: 3.5rem;
-  --round-s: 3px; --round-m: 4px; --round-l: 10px; --round-full: 99px;
+  --round-s: 3px; --round-m: 4px; --round-l: 10px; --round-xl: 16px; --round-full: 99px;
 }
 /* Color de marca. El propietario elige en Ajustes, donde cada muestra usa su propia lista */
 :root, [data-color="azul"] { --blue: #1428A0; --blue-dark: #0E1D78; --blue-soft: #EDF0FA; }
@@ -110,9 +110,9 @@ button.day:not(:disabled):hover { background: var(--blue-soft); }
 .agenda a.what:hover strong { text-decoration: underline; }
 .agenda li.past { opacity: .62; }
 /* Servicios: cada uno con su icono y su color, los mismos de su página */
-.sign { display: inline-grid; place-items: center; width: 58px; height: 52px; border-radius: 16px; color: var(--white); flex: none; }
+.sign { display: inline-grid; place-items: center; width: 58px; height: 52px; border-radius: var(--round-xl); color: var(--white); flex: none; }
 .sign .icon { width: 32px; height: 32px; }
-.sign.small { width: 30px; height: 30px; border-radius: 8px; }
+.sign.small { width: 30px; height: 30px; border-radius: var(--round-l); }
 .sign.small .icon { width: 19px; height: 19px; color: inherit; }
 .services { gap: 6px; padding: 12px 6px 4px; }
 .signs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px 0; }
@@ -364,6 +364,7 @@ dialog .stack > .button, .dialog-body > .button { justify-self: stretch; }
 .box { display: grid; gap: 10px; padding: 14px 16px; background: var(--white); border: 1px solid var(--line); grid-template-columns: minmax(0, 1fr); align-content: start; }
 .box.fresh { border-color: var(--blue); }
 .box > .button, .box > .segments { justify-self: start; }
+.box > .field { max-width: 520px; }
 .gate { max-width: 460px; margin: 0 auto; }
 .door { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 0; }
 .door strong { flex: 1; font-weight: 400; }
@@ -503,7 +504,7 @@ thead th { font-size: var(--text-s); font-weight: 600; background: var(--paper);
 @media (max-width: 359px) {
   .top-link { padding: 0 6px; }
   .signs a { font-size: var(--text-xs); }
-  .mark { font-size: .5625rem; }
+  .mark { letter-spacing: -.5px; }
   .tabbar a { font-size: var(--text-xxs); }
   .agenda > li { grid-template-columns: 40px minmax(0, 1fr); }
   .agenda .join { grid-column: 2; }
