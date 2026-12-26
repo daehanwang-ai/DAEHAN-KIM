@@ -84,34 +84,6 @@ test("contraseña de empleado: ni corta, ni obvia, ni igual al número", () => {
   assert.match(logic.randomDigits(new Uint8Array([0, 10, 255, 9, 100, 7, 33, 41])), /^1\d{7}$/);
 });
 
-test("lista de Excel: encabezado, separadores, renglones malos y contraseñas repetidas", () => {
-  const { rows, wrong, shared } = logic.readAccounts("Número\tContraseña\r\n00451\tclave-1a\r\n\r\n452;clave-2b\n453, clave-1a\n454 clave-4d\n455\n456\t123\n0451\tclave-9z\n\u00f1\tclave-0k");
-  assert.deepEqual(rows, [{ number: "451", password: "clave-1a" }, { number: "452", password: "clave-2b" }, { number: "453", password: "clave-1a" }, { number: "454", password: "clave-4d" }]);
-  assert.deepEqual(wrong.map(({ line, text }) => [line, text]), [[7, "455"], [8, "456"], [9, "0451"], [10, "\u00f1"]]);
-  assert.match(wrong[0].problem, /Falta/);
-  assert.match(wrong[2].problem, /repetido/);
-  assert.equal(shared, 2);
-  assert.deepEqual(logic.readAccounts("451\tclave-1a").rows.length, 1, "sin encabezado no se pierde el primero");
-});
-
-test("lista de empleados: el CSV descargado se vuelve a subir igual, también después de pasar por Excel", () => {
-  const accounts = [["451", "clave-1a"], ["A77", "004821"], ["460", "12345678901234567"], ["461", "a,b;c\"d1"], ["462", "=suma1+2"], ["463", "1E50000"]].map(([number, password]) => ({ number, password, login: "x" }));
-  const file = logic.accountsCsv(accounts);
-  assert.ok(file.startsWith("\ufeff\"Número de empleado\",\"Contraseña\"\r\n"));
-  assert.ok(file.includes('"A77","=""004821"""'), "Excel no le quita los ceros");
-  const read = (text) => { const { rows, wrong } = logic.readAccounts(text.replace(/^\ufeff/, "")); assert.deepEqual(wrong, []); return rows; };
-  assert.deepEqual(read(file), accounts.map(({ number, password }) => ({ number, password })));
-  assert.deepEqual(read("N\u00famero de empleado,Contrase\u00f1a\r\n451,clave-1a\r\nA77,004821\r\n,\r\n"), [{ number: "451", password: "clave-1a" }, { number: "A77", password: "004821" }]);
-  assert.deepEqual(read("Número;Contraseña\r\n451;clave-1a"), [{ number: "451", password: "clave-1a" }]);
-  assert.deepEqual(read(logic.accountsCsv([])), [], "sin cuentas sirve de formato vacío");
-  // Sin contraseña: se asigna sola. Vale con la celda vacía o con una sola columna de números, no con un renglón a medias
-  const blank = (text) => { const { rows, wrong, blanks, shared } = logic.readAccounts(text); return [rows.map(({ number, password }) => `${number}:${password}`), wrong.length, blanks, shared]; };
-  assert.deepEqual(blank("Número,Contraseña\r\n451,\r\n452,clave-2b\r\n453,"), [["451:", "452:clave-2b", "453:"], 0, 2, 0]);
-  assert.deepEqual(blank("451\t\n452\tclave-2b"), [["451:", "452:clave-2b"], 0, 1, 0]);
-  assert.deepEqual(blank("Número\n451\n452\n453"), [["451:", "452:", "453:"], 0, 3, 0]);
-  assert.deepEqual(blank("451 clave-1a\n452"), [["451:clave-1a"], 1, 0, 0]);
-});
-
 test("coreano: frases completas, con datos dentro, fechas y listas; lo desconocido se queda igual", async () => {
   const { missing, readDictionary, translate } = await import("../../web/js/idioma.js");
   assert.equal(translate("Guardar"), "Guardar", "en español no cambia nada");

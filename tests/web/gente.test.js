@@ -57,6 +57,16 @@ test("lista de personas: columnas en cualquier orden, encabezados en español o 
   assert.deepEqual(read("Nombre\tDepartamento\nAna\tHR").wrong[0].problem, "Falta la columna del número de empleado.");
 });
 
+test("lista de personas: separadores, renglones malos y contraseñas repetidas", () => {
+  const { rows, wrong, shared } = padron.readPeople("Número\tContraseña\r\n00451\tclave-1a\r\n\r\n452;clave-2b\n453, clave-1a\n454 clave-4d\n456\t123\n0451\tclave-9z\n\u00f1\tclave-0k", depts);
+  assert.deepEqual(rows.map(({ number, password }) => [number, password]), [["451", "clave-1a"], ["452", "clave-2b"], ["453", "clave-1a"], ["454", "clave-4d"]]);
+  assert.deepEqual(wrong.map(({ line, text }) => [line, text]), [[7, "456"], [8, "0451"], [9, "\u00f1"]]);
+  assert.match(wrong[1].problem, /repetido/);
+  assert.equal(shared, 2);
+  assert.deepEqual(padron.readPeople("", depts).rows, []);
+  assert.deepEqual(padron.readPeople(padron.peopleCsv([], depts), depts), { rows: [], wrong: [], newDepts: [], withPassword: 0, waiting: 0, shared: 0 }, "sin personas sirve de formato vacío");
+});
+
 test("lista de personas: lo que se descarga se vuelve a subir igual, también después de pasar por Excel", () => {
   const people = [
     { number: "451", name: "Ana \"La jefa\" López", dept: "manufactura", phone: "4421234567", password: "004821" }, { number: "A77", name: "=SUMA(1)", dept: "hr", phone: "+821012345678", password: "=clave1" }, { number: "460", name: "", dept: "", phone: "", password: "" },
