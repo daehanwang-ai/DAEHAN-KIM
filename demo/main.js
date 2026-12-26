@@ -14,7 +14,7 @@ import { createFakeFirebase } from "./firebase-falso.js";
 import { DEMO_RULES } from "./reglas-ejemplo.js";
 
 globalThis.semexPdfjs = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
-const PREFIX = "semex-demo6-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
+const PREFIX = "semex-demo7-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
 const temporary = new Map();
 const storage = {
   get: (key) => { try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? temporary.get(key) ?? null; } catch { return temporary.get(key) ?? null; } },
@@ -49,16 +49,25 @@ backend.saveFile = async (blob, name) => {
   return downloads.save({ filename: name, data: blob }).catch(() => {});
 };
 setApi(backend);
+// La primera vez se abre ya con la sesión del empleado de ejemplo: lo primero que se ve es el calendario
+if (!storage.get("entro")) {
+  await backend.openPortal();
+  await backend.signIn(DEMO_EMPLOYEE.number, DEMO_EMPLOYEE.password);
+  storage.set("entro", true);
+}
 
 const bar = document.getElementById("barra");
 bar.querySelector("[data-dia]").textContent = days ? `${days}일 뒤로 이동한 상태` : "";
 bar.addEventListener("click", ({ target }) => {
   if (target.dataset.accion === "dia") storage.set("dias", days + 1);
-  else if (target.dataset.accion === "borrar") for (const key of ["inicio", "dias", "diario", "me", "admin", "votes", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
+  else if (target.dataset.accion === "borrar") {
+    for (const key of ["inicio", "dias", "diario", "entro", "me", "admin", "votes", "rides", "ridesAt", "extra", "asked", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
+    try { for (const key of ["semex-vistos", "semex-avisos", "semex-horario"]) localStorage.removeItem(key); } catch { /* no había nada guardado */ }
+  }
   else return;
   location.reload();
 });
-bar.querySelector("[data-claves]").textContent = `직원 ${DEMO_EMPLOYEE.number} 비밀번호 ${DEMO_EMPLOYEE.password} / 1차 관리자 ${DEMO_PASSWORDS[OWNER]} / 식당 ${DEMO_PASSWORDS.comedor} / 버스 ${DEMO_PASSWORDS.transporte} / 인사과 ${DEMO_PASSWORDS.nomina}`;
+bar.querySelector("[data-claves]").textContent = `화면 위 "관리자"의 비밀번호: 1차 관리자 ${DEMO_PASSWORDS[OWNER]} / 식당 ${DEMO_PASSWORDS.comedor} / 버스 ${DEMO_PASSWORDS.transporte} / 인사과 ${DEMO_PASSWORDS.nomina}. 직원 ${DEMO_EMPLOYEE.number} 비밀번호 ${DEMO_EMPLOYEE.password}`;
 
 const root = document.getElementById("app");
 root.replaceChildren();

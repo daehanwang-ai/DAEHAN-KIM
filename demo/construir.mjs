@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const here = (path) => new URL(path, import.meta.url).pathname;
 const logo = `data:image/webp;base64,${readFileSync(here("../web/img/logo.webp")).toString("base64")}`;
-const common = { bundle: true, minify: true, write: false, target: "es2022", loader: { ".jpg": "binary", ".pdf": "binary", ".woff2": "dataurl" } };
+const common = { bundle: true, minify: true, write: false, target: "es2022", loader: { ".jpg": "binary", ".pdf": "binary" } };
 const [script] = (await build({ ...common, entryPoints: [here("main.js")], format: "esm", legalComments: "none" })).outputFiles;
 const [style] = (await build({ ...common, entryPoints: [here("../web/css/app.css")] })).outputFiles;
 
@@ -16,7 +16,7 @@ const bar = `
 writeFileSync(process.argv[2], `<!DOCTYPE html>
 <html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SEMEX 웹 체험판</title>
-<meta name="claude:search" content="Trial of a plant services web app with sample data. Employees rate the cafeteria, buses and other services with stars once a day, send suggestions and cheers, and see menus and bus routes. The Admin button opens password panels with weekly and monthly dashboards, replies, publishing, vendor passwords and QR posters.">
+<meta name="claude:search" content="Trial of a plant services web app (SEMEX) with sample data, in Korean and Spanish. The first screen is a weekly company calendar with notices, holidays and overtime days, followed by icons for the cafeteria, buses, cleaning, maintenance, dormitory, security, MRO and others. Employees sign up, join overtime, reserve the bus, ask a rules assistant, rate services and follow their VOC. Vendors, HR and the master administrator have their own panels.">
 <style>${style.text}${bar}</style></head>
 <body><div id="barra" lang="ko"><span>체험판(예시 데이터). <strong data-claves></strong></span><span data-dia></span><button type="button" data-accion="dia">다음 날로 넘기기</button><button type="button" data-accion="borrar">처음부터</button></div>
 <div id="app"><p class="center">Abriendo SEMEX</p></div>

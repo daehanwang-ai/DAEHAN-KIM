@@ -66,7 +66,7 @@ function Header({ page }) {
   return html`<header class="top">
     <a class="brand" href="#/" aria-label="SEMEX, inicio"><img src="img/logo.webp" alt="" width="54" height="40" /></a>
     ${isInside && html`<nav class="sections" aria-label="Secciones">${SECTIONS.map(([path, , name]) => html`<a key=${path} href=${`#/${path}`} aria-current=${isCurrent(path, page) ? "page" : undefined}>${name}${path === "mis" && html`<${News} />`}</a>`)}</nav>`}
-    <nav aria-label="Cuenta">${isInside && html`<a class="top-link" href="#/buscar"><${Icon} name="search" label="Buscar" /></a>`}<${LanguageButton} />${api.admin() && html`<a class="top-link" href="#/admin">Admin</a>`}</nav>
+    <nav aria-label="Cuenta">${isInside && html`<a class="top-link" href="#/buscar"><${Icon} name="search" label="Buscar" /></a>`}<${LanguageButton} />${isInside && html`<a class="top-link" href="#/admin">Admin</a>`}</nav>
   </header>`;
 }
 const TabBar = ({ page }) => html`<nav class="tabbar" aria-label="Menú">${SECTIONS.map(([path, icon, name]) => html`<a key=${path} href=${`#/${path}`} aria-current=${isCurrent(path, page) ? "page" : undefined}><${Icon} name=${icon} />${name}${path === "mis" && html`<${News} />`}</a>`)}</nav>`;

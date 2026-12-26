@@ -74,7 +74,7 @@ function Emergency() {
 }
 function Foot() {
   const [isOpen, setOpen] = useState(false);
-  return html`<footer class="foot wide"><span>SEMEX, Servicios Generales</span><button type="button" onClick=${() => setOpen(true)}>Uso de tus datos</button><a href="#/admin">Administración</a>
+  return html`<footer class="foot wide"><span>SEMEX, Servicios Generales</span><button type="button" onClick=${() => setOpen(true)}>Uso de tus datos</button>
     ${isOpen && html`<${Dialog} title="Uso de tus datos" onClose=${() => setOpen(false)}>${[...PRIVACY, "Los proveedores no ven quién envió cada mensaje. Servicios Generales ve el número de empleado de cada VOC, pero no el de las calificaciones, los ánimos ni los votos."].map((line) => html`<p key=${line}>${line}</p>`)}<//>`}</footer>`;
 }
 
