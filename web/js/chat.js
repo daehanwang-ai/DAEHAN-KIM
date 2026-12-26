@@ -42,7 +42,7 @@ export function Chat({ entries, isTest = false }) {
   const examples = [...entries.filter(({ ask: isQuestion }) => isQuestion), ...entries].filter((entry, i, all) => all.indexOf(entry) === i).slice(0, 5);
   return html`<div class="chat"><div class="chat-log" ref=${list} role="log" aria-live="polite" aria-label="Conversación">
       <div class="bubble"><p>${entries.length ? "Pregunta lo que quieras saber del reglamento. Contesto con lo que cargó Recursos Humanos." : "Recursos Humanos todavía no carga el reglamento. Mientras tanto puedo decirte el menú, los días de tiempo extra y los avisos."}</p>
-        ${examples.length > 0 && html`<div class="chips">${examples.map((entry) => html`<button type="button" key=${entry.id} class="chip" onClick=${() => open(entry)}>${titleOf(entry)}</button>`)}</div>`}</div>
+        ${examples.length > 0 && html`<div class="chips">${examples.map((entry) => html`<button type="button" key=${entry.id} class="chip text" onClick=${() => open(entry)}>${titleOf(entry)}</button>`)}</div>`}</div>
       ${log.map(({ question, reply }, i) => (question ? html`<p key=${i} class="bubble mine text">${question}</p>` : html`<${Reply} key=${i} reply=${reply} onOpen=${open} />`))}</div>
     <form class="chat-form" onSubmit=${send}><input type="text" aria-label="Escribe tu pregunta" placeholder="Escribe tu pregunta" maxlength="200" enterkeyhint="send" value=${text} onInput=${(event) => setText(event.target.value)} /><button class="button" aria-label="Enviar pregunta"><${Icon} name="send" /></button></form></div>`;
 }
@@ -92,11 +92,11 @@ function Reply({ reply, onOpen }) {
   if (kind === "thanks") return html`<div class="bubble"><p>De nada.</p></div>`;
   if (kind === "emergency") return html`<div class="bubble"><p><strong>Si hay peligro o alguien está herido, llama ahora:</strong></p><div class="buttons"><a class="button danger" href="tel:911">911</a>${medical && html`<a class="button outline" href=${`tel:${medical.replace(/[^\d+]/g, "")}`}>Servicio médico</a>`}${areaOf("vigilancia").phone && html`<a class="button outline" href=${`tel:${areaOf("vigilancia").phone.replace(/[^\d+]/g, "")}`}>Vigilancia</a>`}</div></div>`;
   if (kind === "live") return html`<div class="bubble"><p><strong>${reply.title}</strong></p><dl>${reply.lines.map(([name, value], i) => html`<div class=${name ? "meal" : ""} key=${i}>${name && html`<dt>${name}</dt>`}<dd>${value}</dd></div>`)}</dl><a class="link" href=${reply.href}>${reply.link}</a>${reply.isRule && html`<${Disclaimer} />`}</div>`;
-  if (kind === "maybe") return html`<div class="bubble"><p>¿Cuál de estos buscas?</p><div class="chips">${options.map((option) => html`<button type="button" key=${option.id} class="chip" onClick=${() => onOpen(option)}>${titleOf(option)}</button>`)}</div></div>`;
+  if (kind === "maybe") return html`<div class="bubble"><p>¿Cuál de estos buscas?</p><div class="chips">${options.map((option) => html`<button type="button" key=${option.id} class="chip text" onClick=${() => onOpen(option)}>${titleOf(option)}</button>`)}</div></div>`;
   if (kind === "none") return html`<div class="bubble"><p>No encontré eso en el reglamento. Prueba con otras palabras o pregunta en Recursos Humanos.</p><${Contact} /></div>`;
   const text = isWhole || !excerpt ? textOf(entry) : excerpt;
   return html`<div class="bubble"><p><strong class="text">${titleOf(entry)}</strong></p><p class="text">${text}</p><${Translate} text=${text} />
     ${excerpt && html`<button type="button" class="link" onClick=${() => setWhole(!isWhole)}>${isWhole ? "Ver solo la parte que contesta" : "Ver el artículo completo"}</button>`}${entry.source && html`<p class="hint"><span>Fuente: <span class="text">${entry.source}</span></span></p>`}
-    ${others.length > 0 && html`<div class="chips">${others.map((other) => html`<button type="button" key=${other.id} class="chip" onClick=${() => onOpen(other)}>${titleOf(other)}</button>`)}</div>`}
+    ${others.length > 0 && html`<div class="chips">${others.map((other) => html`<button type="button" key=${other.id} class="chip text" onClick=${() => onOpen(other)}>${titleOf(other)}</button>`)}</div>`}
     <${Disclaimer} /><${Contact} /></div>`;
 }

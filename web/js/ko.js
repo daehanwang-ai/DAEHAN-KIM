@@ -1283,4 +1283,8 @@ Guardar quién subió => 탑승 명단 저장
 Elige para cuándo quedará. Esa fecha le aparece al empleado. => 처리 예정일을 선택하십시오. 직원 화면에 이 날짜가 표시됩니다.
 En 3 días => 3일 후
 En una semana => 1주 후
+estrellas hoy => 점(오늘)
+{} ({n}) => {}({})
+SEMEX => SEMEX
+Cambiar mi celular => 휴대폰 번호 변경
 `;

@@ -22,7 +22,7 @@ export function AccountPage() {
     <section class="block"><dl class="data">
         <div><dt>Nombre</dt><dd class="text">${me.name || "Falta"}</dd></div><div><dt>Número de empleado</dt><dd>${me.number}</dd></div>
         <div><dt>Departamento</dt><dd>${me.dept ? deptName(depts, me.dept) : "Falta"}</dd></div>
-        <div><dt>Celular</dt><dd>${me.phone ? phoneTitle(me.phone) : "Falta"}</dd>${!missing && html`<button type="button" class="link" onClick=${() => setEditing(true)}>Cambiar</button>`}</div></dl>
+        <div><dt>Celular</dt><dd><span>${me.phone ? phoneTitle(me.phone) : "Falta"}</span>${!missing && html`<button type="button" class="link" aria-label="Cambiar mi celular" onClick=${() => setEditing(true)}>Cambiar</button>`}</dd></div></dl>
       ${missing ? html`<button type="button" class="button" onClick=${() => setEditing(true)}>Completar mis datos</button>` : html`<p class="hint">Si cambiaste de departamento, avisa a Servicios Generales.</p>`}</section>
     <${Sent} key=${me.number} />
     <section class="block"><button type="button" class="row-link" onClick=${() => leave()}><span>Salir en este teléfono</span><${Icon} name="exit" /></button></section>

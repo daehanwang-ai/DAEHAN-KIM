@@ -61,10 +61,11 @@ function Boarding({ post, day }) {
       if (await run(() => api.saveBoarding({ day, route: post.id, name: routeName(post), aboard: expected.filter(({ number }) => aboard.has(number)).map(({ number }) => number), missing: missing.map(({ number, name, stop }) => ({ number, name, stop, note: marks[number] ?? "" })) }))) return;
       toast("Lista guardada"); list.setData({ riders, saved: { at: api.serverNow() } });
     };
-    if (!expected.length) return html`<${Empty} title="Nadie inscrito para ese día" />`;
+    const told = away.length > 0 && html`<p class="hint"><span>Avisaron que no suben: <span class="text">${away.map(({ name }) => name).join(", ")}</span></span></p>`;
+    if (!expected.length) return html`<${Empty} title="Nadie inscrito para ese día" />${told}`;
     return html`<div class="buttons"><button type="button" class="button outline small" onClick=${() => setAboard(new Set(expected.map(({ number }) => number)))}>Subieron todos</button><span class="hint">${aboard.size} de ${expected.length}</span></div>
       ${[...new Set(expected.map(({ stop }) => stop))].map((stop) => html`<div key=${stop}><h3 class="text">${[post.stops[order(stop)]?.time, stop].filter(Boolean).join(" ")}</h3><ul>${expected.filter((rider) => rider.stop === stop).map((rider) => html`<li key=${rider.number}><label class="check"><input type="checkbox" checked=${aboard.has(rider.number)} onChange=${() => toggle(rider.number)} /><span class="text">${rider.name}</span></label></li>`)}</ul></div>`)}
-      ${away.length > 0 && html`<p class="hint">Avisaron que no suben: <span class="text">${away.map(({ name }) => name).join(", ")}</span></p>`}
+      ${told}
       <${ProblemText}>${problem}<//><div class="buttons"><button type="button" class="button" disabled=${busy} onClick=${() => save()}>${busy ? "Guardando" : "Guardar quién subió"}</button></div>
       ${saved && missing.length > 0 && html`<h3>No subieron: ${missing.length}</h3><ul class="rows missing">${missing.map((rider) => html`<li key=${rider.number} class="record"><div><strong class="text">${rider.name}</strong><p class="hint"><span class="text">${rider.stop}</span><span>${phoneTitle(rider.phone)}</span></p></div>
           <div class="buttons"><a class="button small" href=${telOf(rider.phone)} aria-label=${`Llamar a ${rider.name}`}><${Icon} name="phone" />Llamar</a><a class="button outline small" href=${whatsappOf(rider.phone, missingText(rider, routeName(post)))} target="_blank" rel="noopener noreferrer" aria-label=${`WhatsApp a ${rider.name}`}>WhatsApp</a>

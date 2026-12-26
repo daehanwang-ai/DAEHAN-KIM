@@ -108,7 +108,7 @@ button.day:not(:disabled):hover { background: var(--blue-soft); }
 .when.red { color: var(--danger); }
 .agenda .what { display: grid; min-width: 0; color: inherit; text-decoration: none; }
 .agenda a.what:hover strong { text-decoration: underline; }
-.agenda li.past { opacity: .62; }
+.agenda li.past, .agenda li.past * { color: var(--ink-2); }
 /* Servicios: cada uno con su icono y su color, los mismos de su página */
 .sign { display: inline-grid; place-items: center; width: 58px; height: 52px; border-radius: var(--round-xl); color: var(--white); flex: none; }
 .sign .icon { width: 32px; height: 32px; }
@@ -318,9 +318,10 @@ dialog .stack > .button, .dialog-body > .button { justify-self: stretch; }
 
 /* Mi cuenta */
 .data { display: grid; }
-.data > div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 40px; border-top: 1px solid var(--line); }
+.data > div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); align-items: center; gap: 8px; min-height: 40px; border-top: 1px solid var(--line); }
 .data > div:first-child { border-top: 0; }
 .data dt { color: var(--ink-2); font-size: var(--text-s); }
+.data dd { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sent > li + li { margin-top: 8px; }
 .day-title { padding: 8px 16px 4px; font-size: var(--text-s); color: var(--ink-2); font-weight: 400; }
 .sent-item > div { display: grid; gap: 6px; min-width: 0; }

@@ -727,7 +727,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       const step = (page, name) => page.locator('.steps-line [aria-current="step"]', { hasText: name });
       await popOf(employee, "Ya leyeron tu VOC").waitFor({ timeout: 45_000 }); // la página pregunta cada 20 segundos
       await see(step(popOf(employee, "Ya leyeron tu VOC"), "Leído"));
-      await see(employee.locator(".tabbar .dot, .top .dot", { hasText: "1" }));
+      await see(employee.locator(".tabbar .dot", { hasText: "1" }));
       await checkAccessibility(employee, "ventana de respuesta");
       await closePop(employee);
       await employee.locator(".pop").waitFor({ state: "detached" });
@@ -1157,9 +1157,9 @@ for (let round = 1; round <= ROUNDS; round++) {
       await checkAccessibility(bus, "pasajeros");
       const [download] = await Promise.all([bus.waitForEvent("download"), press(bus, "Descargar los que no subieron este mes")]);
       assert.match(fs.readFileSync(await download.path(), "utf8"), /"Ruta 1 Centro, Turno 1","451","Ana Ruiz",".*","Enfermedad"/);
-      await press(bus, "Día siguiente");
-      await press(route, "Lista de Ruta 1 Centro, Turno 1");
-      await see(route.getByText("Nadie inscrito para ese día").or(route.getByText(/Avisaron que no suben/)));
+      await press(bus, "Día siguiente"); // la lista sigue abierta y muestra la de ese día
+      await see(route.getByText("Nadie inscrito para ese día"));
+      await see(route.getByText("Avisaron que no suben: Ana Ruiz"));
     });
 
     await t.test("día sin servicio: transporte lo publica y el empleado lo ve en su calendario y en su ruta", async () => {
@@ -1393,7 +1393,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(owner, "Permitir que 7001 se registre");
       await see(owner.getByText("7001 ya se puede registrar"));
       await press(leaver.locator("form"), "Registrarme");
-      await isHome(leaver);
+      await see(button(leaver, "Escribir un VOC"));
       await leaver.context().close();
     });
 
@@ -1473,7 +1473,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(employee.getByRole("heading", { name: "이번 주" }));
       await reload(employee);
       await see(employee.getByRole("heading", { name: "이번 주" }));
-      assert.deepEqual((await employee.locator(".signs a").allInnerTexts()).map((name) => name.replace(/[\s\u200b]/g, "")), ["식당", "통근버스", "청소(화장실)", "시설보수", "기숙사", "경비(출입)", "Buzóngeneral"]);
+      assert.deepEqual((await employee.locator(".signs a").allInnerTexts()).map((name) => name.trim().split("\n").at(-1).replace(/[\s\u200b]/g, "")), ["식당", "통근버스", "청소(화장실)", "시설보수", "기숙사", "경비(출입)", "Buzóngeneral"]);
       await see(employee.locator(".agenda li", { hasText: "포사다 행사" }).getByText("[행사]")); // el aviso trae los dos idiomas
       assert.equal(await employee.evaluate(() => document.documentElement.lang), "ko");
       const areas = ["comedor", "transporte", "limpieza", "mantenimiento", "dormitorio", "vigilancia", "mro"];
@@ -1491,7 +1491,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(owner, "#/admin/owner/accesos");
       await see(owner.getByRole("heading", { name: "업체별 비밀번호" }));
       await see(owner.locator(".tabs a", { hasText: "업체 권한" }));
-      const people = ["Cambio de unidad en la ruta 1", "Buzón general", "Bibimbap", "Enchiladas", "Alameda Hidalgo", "Av. 5 de Febrero y Zaragoza", "Plaza del Parque", "Planta, acceso 1", "Ruta 1 Centro", "Barra 1", "¿Qué postre quieres?", "Flan", "Arroz con leche", "Llaves con llavero rojo", "Auditoría el lunes", "Fuga grande junto al tablero eléctrico"];
+      const people = ["Cambio de unidad en la ruta 1", "Buzón general", "Bibimbap", "Enchiladas", "Alameda Hidalgo", "Av. 5 de Febrero y Zaragoza", "Plaza del Parque", "Planta, acceso 1", "Ruta 1 Centro", "Barra 1", "¿Qué postre quieres?", "Flan", "Arroz con leche", "Llaves con llavero rojo", "Auditoría el lunes", "Fuga grande junto al tablero eléctrico", "Almacén"];
       assert.deepEqual([...written].filter((text) => !people.includes(text)), []);
       for (const page of [employee, owner]) { await press(page, "Español"); await see(page.getByRole("button", { name: "한국어" })); }
       await go(employee, "#/");
