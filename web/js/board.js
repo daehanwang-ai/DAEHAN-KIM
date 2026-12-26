@@ -5,7 +5,7 @@ import { translate } from "./idioma.js";
 import { StateBadge, useNow } from "./live.js";
 import { PeriodBar } from "./admin.js";
 import { addDays, AREAS, CONTAINS, dayOf, dayTitle, isLive, keepDishes, labelOf, LIMITS, mealOptions, menuTitle, periodOf, rankDishes, readCatalog, routeName, rowState, sinceTitle, toCsv } from "./logic.js";
-import { loadPortal, useStore } from "./store.js";
+import { loadPortal, useStore, useWatch } from "./store.js";
 import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, toast, useAction, useLoad } from "./ui.js";
 import { mealBallot, RIDE, rideBallot, Tally } from "./votes.js";
 
@@ -54,6 +54,7 @@ export function LivePanel({ area }) {
 function RideReports({ routes }) {
   const { today } = useStore();
   const reports = useLoad(() => Promise.all(routes.map(async (route) => ({ route, counts: await api.countVotes("transporte", rideBallot(route, today), RIDE.map(([id]) => id)) }))), [today, routes.length]);
+  useWatch(reports.reload, 5 * 60e3, true);
   return html`<section class="box"><div class="section-head"><h2>Lo que reportan los pasajeros hoy</h2><button type="button" class="link" onClick=${reports.reload}>Actualizar</button></div>
     <${Await} of=${reports}>${(rows) => { const told = rows.filter(({ counts }) => Object.values(counts).some(Boolean)); return told.length ? html`<ul class="rows publications">${told.map(({ route, counts }) => html`<li key=${route.id} class="record live-row"><div><h3>${route.name}</h3><${Tally} options=${RIDE} counts=${counts} /></div></li>`)}</ul>`
       : html`<${Empty} title="Sin reportes hoy">Los empleados avisan en la página de cada ruta si va con lugar, lleno o no pasó.<//>`; }}<//></section>`;
@@ -106,6 +107,7 @@ function Headcount({ area, day, dishes }) {
   const meals = area.options.filter(([meal]) => dishes.some((dish) => dish.meal === meal));
   const every = [...area.menus, ["si", "Sí"], ["no", "No voy a comer aquí"]];
   const votes = useLoad(() => Promise.all(meals.map(([meal]) => api.countVotes("comedor", mealBallot(day, meal), every.map(([id]) => id)))), [day, meals.length]);
+  useWatch(votes.reload, 5 * 60e3, true);
   return html`<section class="box"><div class="section-head"><h2>¿Cuántos van a comer?</h2><button type="button" class="link" onClick=${votes.reload}>Actualizar</button></div>
     <${Await} of=${votes}>${(rows) => meals.map(([meal, name], i) => {
       const asked = mealOptions(dishes.filter((dish) => dish.meal === meal)).map(([id]) => id);

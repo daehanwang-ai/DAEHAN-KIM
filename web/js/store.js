@@ -85,9 +85,10 @@ export function keepFresh() {
 
 /**
  * Repite [look] mientras la página está a la vista: al abrir, cada [every] milisegundos (tres veces más espaciado si nadie la toca)
- * y al regresar a ella. [look] recibe una función que dice si ya se salió de esa pantalla. Devuelve cómo repetirlo en ese momento.
+ * y al regresar a ella. [look] recibe una función que dice si ya se salió de esa pantalla. [isLoaded]: lo de abrir ya se pidió aparte.
+ * Devuelve cómo repetirlo en ese momento.
  */
-export function useWatch(look, every) {
+export function useWatch(look, every, isLoaded = false) {
   const latest = useRef(look);
   const isGone = useRef(false);
   latest.current = look;
@@ -97,7 +98,7 @@ export function useWatch(look, every) {
     const repeat = () => { at = Date.now(); turn(); };
     const isSeen = () => document.visibilityState === "visible";
     const back = () => { if (isSeen()) repeat(); };
-    turn();
+    if (!isLoaded) turn();
     const timer = setInterval(() => { if (isSeen() && (Date.now() - touchedAt < IDLE || Date.now() - at > 2.5 * every)) repeat(); }, every);
     document.addEventListener("visibilitychange", back);
     return () => { isGone.current = true; clearInterval(timer); document.removeEventListener("visibilitychange", back); };

@@ -62,6 +62,7 @@ export function MyRide() {
   const { post, time } = week ? stopOf(week) : {};
   const single = Object.entries(days).filter(([day]) => day >= today).sort();
   const skip = (day) => save("week", { ...week, skip: week.skip.includes(day) ? week.skip.filter((other) => other !== day) : [...week.skip, day] }, week.skip.includes(day) ? "Listo, te esperan ese día" : "Avisado: ese día no subes");
+  if (!routes.length && !week) return null; // todavía no hay a qué inscribirse
   return html`<section class="block"><h2>Mi camión</h2>
     ${!rides && api.me() ? html`<${Await} of=${loading}>${() => null}<//>` : week ? html`<div><strong>${post ? routeName(post) : "Tu ruta ya no está publicada"}</strong><p class="text">${[time, week.stop].filter(Boolean).join(" ")}</p></div>
         ${post && html`<fieldset class="choices"><legend>Toca el día que no vas a subir</legend><div class="chips">${rideDays(week, today, 5).map((day) => {
