@@ -2,7 +2,7 @@
 // Lo ejecuta deploy/desplegar.sh. Variables: TOKEN, PROJECT, DATABASE, SITE, OWNER_PASSWORD (opcional). CONFIG y FIRESTORE_URL solo para pruebas.
 import { createBackend, loginOf } from "../web/js/backend.js";
 import { AREA_IDS, dayOf, slotOf } from "../web/js/logic.js";
-import { createRest } from "../web/js/rest.js";
+import { createRest, SERVER_TIME } from "../web/js/rest.js";
 
 const { TOKEN, PROJECT, DATABASE, SITE, OWNER_PASSWORD, CONFIG, FIRESTORE_URL = "https://firestore.googleapis.com" } = process.env;
 const NUMBER = `PRUEBA${Date.now().toString(36).slice(-6).toUpperCase()}`; // no coincide con ningún empleado
@@ -41,16 +41,21 @@ if (config) {
   const phone = device(config);
   const stranger = createRest({ host: FIRESTORE_URL, root: `projects/${PROJECT}/databases/${DATABASE}/documents`, apiKey: config.apiKey, fetch });
   await check("직원 화면 데이터를 읽습니다", () => phone.openPortal());
-  await check("회원가입을 하고 다시 로그인합니다", async () => {
+  await check("관리자가 만든 계정으로 로그인합니다", async () => {
     const password = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(36)).join("").slice(0, 16);
     const login = await loginOf(NUMBER, password);
-    created.push(`accounts/${NUMBER}`, `login/${login}`, `roster/${NUMBER}`);
-    await server.commit([server.set(`roster/${NUMBER}`, { name: "", phone: "", dept: "" })]); // 명단에 있는 사번만 가입하는 설정이어도 점검할 수 있게
-    await phone.signUp({ number: NUMBER, name: "Prueba de instalación", phone: "4420000000", dept: "otro", password });
-    phone.signOut();
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const profile = { name: "Prueba de instalación", phone: "4420000000", dept: "otro" };
+    created.push(`accounts/${NUMBER}`, `login/${login}`);
+    await server.commit([ // 1차 관리자가 계정을 만드는 것과 같은 경로(서버 토큰은 규칙을 우회)
+      server.set(`accounts/${NUMBER}`, { password, login, key, ...profile, changedAt: SERVER_TIME }),
+      server.set(`login/${login}`, { number: NUMBER, key, ...profile }),
+    ]);
     await phone.signIn(NUMBER, password);
   });
-  await check("같은 사번으로 두 번 가입할 수 없습니다", () => mustFail(() => device(config).signUp({ number: NUMBER, name: "Otra persona", phone: "4420000001", dept: "otro", password: "otra-clave-9" }), ["taken"]));
+  const mode = (await server.get("public/portal")).data?.settings?.join ?? "open";
+  await check(mode === "closed" ? "직원 스스로 회원가입은 막힙니다 (관리자만 가입)" : "같은 사번으로 두 번 가입할 수 없습니다",
+    () => mustFail(() => device(config).signUp({ number: mode === "closed" ? `${NUMBER}X` : NUMBER, name: "Otra persona", phone: "4420000001", dept: "otro", password: "otra-clave-9" }), ["taken", "denied"]));
   await check("별점을 저장합니다", async () => {
     const slot = slotOf(dayOf(phone.serverNow()), "rate", AREA);
     const id = await phone.sendRating(AREA, { stars: 5, option: "", aspect: "trato", comment: "" });

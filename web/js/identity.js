@@ -7,12 +7,14 @@ import { entered, useStore } from "./store.js";
 import { Dialog, Field, Icon, ProblemText, Select, Title, useAction } from "./ui.js";
 
 export function Login() {
-  const { ended } = useStore();
+  const { ended, join } = useStore();
+  const canJoin = join !== "closed"; // "관리자만 가입"이면 스스로 가입할 수 없음
   const [isNew, setNew] = useState(false);
+  const registering = isNew && canJoin;
   return html`<div class="sheet login"><${Title} isHidden>Entrar a SEMEX<//>
-    <section class="block"><div class="login-tabs" role="group" aria-label="Entrar o registrarse"><button type="button" aria-pressed=${isNew ? "false" : "true"} onClick=${() => setNew(false)}>Entrar</button><button type="button" aria-pressed=${isNew ? "true" : "false"} onClick=${() => setNew(true)}>Registrarme</button></div>
-      ${isNew ? html`<${JoinForm} />` : html`<${LoginForm} ended=${ended} />`}</section>
-    <section class="block">${!isNew && html`<p class="hint">¿Olvidaste tu contraseña? Pídela en Servicios Generales.</p>`}<a class="row-link" href="#/admin"><span>Entrar como administrador</span><${Icon} name="next" /></a></section></div>`;
+    <section class="block">${canJoin && html`<div class="login-tabs" role="group" aria-label="Entrar o registrarse"><button type="button" aria-pressed=${registering ? "false" : "true"} onClick=${() => setNew(false)}>Entrar</button><button type="button" aria-pressed=${registering ? "true" : "false"} onClick=${() => setNew(true)}>Registrarme</button></div>`}
+      ${registering ? html`<${JoinForm} />` : html`<${LoginForm} ended=${ended} />`}</section>
+    <section class="block">${!registering && html`<p class="hint">${canJoin ? "¿Olvidaste tu contraseña? Pídela en Servicios Generales." : "Tu cuenta y tu contraseña las crea Servicios Generales. Si no puedes entrar, pídelas ahí."}</p>`}<a class="row-link" href="#/admin"><span>Entrar como administrador</span><${Icon} name="next" /></a></section></div>`;
 }
 
 /** Quien solo entró a un panel ve todo, pero para enviar algo hace falta una cuenta de empleado. */

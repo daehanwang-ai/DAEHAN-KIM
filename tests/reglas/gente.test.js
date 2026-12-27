@@ -98,6 +98,25 @@ test("lista: si el propietario lo decide, solo se registran los números de la l
   for (const who of [intruder, hr.direct]) await denied(who.commit([server.set("left/3010", { at: SERVER_TIME })]), "dar de baja sin ser el propietario");
 });
 
+test("cerrado: con 'solo el administrador' nadie se registra solo, ni un número de la lista; el propietario sí crea cuentas", async () => {
+  await site.owner.saveJoin("open");
+  await site.owner.savePeople([{ number: "3050", name: "Dora", dept: "hr" }]); // queda en la lista, sin contraseña
+  await site.owner.saveJoin("closed");
+  await assert.rejects(joined("3050"), problem("taken"), "ni un número de la lista se registra solo");
+  await assert.rejects(joined("3051"), problem("taken"), "ni un número nuevo");
+  // Ataque directo a mano, sin pasar por la página: crear la cuenta también se rechaza
+  const key = hex();
+  const login = await loginOf("3052", ana.password);
+  await denied(intruder.commit([
+    server.create(`accounts/3052`, { password: ana.password, login, key, name: ana.name, phone: ana.phone, dept: ana.dept, self: true, changedAt: SERVER_TIME }),
+    server.create(`login/${login}`, { number: "3052", key, name: ana.name, phone: ana.phone, dept: ana.dept }),
+  ]), "cuenta escrita a mano en modo cerrado");
+  // El propietario crea la cuenta y la persona entra
+  await site.owner.savePeople([{ number: "3050", password: "clave-3050" }]);
+  assert.equal((await enter("3050", "clave-3050")).me().number, "3050", "el propietario crea la cuenta y la persona entra");
+  await site.owner.saveJoin("open");
+});
+
 test("red cortada justo al registrarse: la cuenta queda y la persona entra", async () => {
   let cut = true;
   const phone = device({ fetch: async (url, options) => {

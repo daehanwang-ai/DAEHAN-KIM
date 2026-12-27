@@ -30,6 +30,16 @@ if (process.argv[2] === "crear") {
     db.set(`access/${OWNER}`, { account, uid: created.localId, changedAt: SERVER_TIME }),
     ...(portal ? [] : [db.create("public/portal", { settings: { areas: {} } })]),
   ]);
+} else if (process.argv[2] === "cerrar") {
+  // Deja el registro como "solo el administrador" si nadie eligió otra cosa. No cambia una elección previa.
+  const portal = (await db.get("public/portal")).data ?? { settings: { areas: {} } };
+  const settings = portal.settings ?? { areas: {} };
+  if (settings.join === undefined) {
+    await db.commit([db.set("public/portal", { ...portal, settings: { ...settings, join: "closed" } })]);
+    console.log("회원가입을 1차 관리자 전용으로 설정했습니다.");
+  } else {
+    console.log(`회원가입 설정은 '${settings.join}' 그대로 둡니다.`);
+  }
 } else {
   console.log(JSON.stringify({ owner: Boolean(owner) }));
 }

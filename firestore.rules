@@ -134,10 +134,11 @@ service cloud.firestore {
     function isComplete(d) { return isProfile(d) && d.name.size() >= 2 && d.phone.size() >= 10 && d.dept.size() >= 1; }
     function joins(number, d) {
       let person = getAfter(/databases/$(database)/documents/login/$(d.login)).data;
+      let mode = portal().get('settings', {}).get('join', 'open');
       return d.self == true && isComplete(d)
         && person.number == number && person.key == d.key && profileOf(person) == profileOf(d)
         && !exists(/databases/$(database)/documents/left/$(number))
-        && (portal().get('settings', {}).get('join', 'open') == 'open' || exists(/databases/$(database)/documents/roster/$(number)));
+        && (mode == 'open' || (mode == 'list' && exists(/databases/$(database)/documents/roster/$(number))));
     }
     // La cuenta repite los datos que la persona guardó en su entrada
     function isMirror(d) {

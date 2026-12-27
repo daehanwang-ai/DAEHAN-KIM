@@ -1562,7 +1562,13 @@ for (let round = 1; round <= ROUNDS; round++) {
       await outsider.context().close();
       await reload(owner);
       await see(owner.locator(".account", { hasText: "7098" }).getByText("Manufactura"));
-      await press(owner, "Se registra cualquier número");
+      await press(owner, "Solo el administrador"); // 관리자만: 로그인 화면에서 회원가입이 사라진다
+      await see(owner.getByText("Solo tú creas las cuentas"));
+      const nadie = await open("/#/");
+      assert.equal(await nadie.getByRole("button", { name: "Registrarme" }).count(), 0, "en 'solo el administrador' no hay registro");
+      await see(nadie.getByText(/Tu cuenta y tu contraseña las crea/));
+      await nadie.context().close();
+      await press(owner, "Cualquier número");
       await see(owner.getByText("Cualquier número se puede registrar"));
     });
 

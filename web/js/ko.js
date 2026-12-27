@@ -1315,4 +1315,12 @@ estrellas hoy => 점(오늘)
 {} ({n}) => {}({})
 SEMEX => SEMEX
 Cambiar mi celular => 휴대폰 번호 변경
+Solo el administrador => 관리자만
+Cualquier número => 누구나
+Solo tú creas las cuentas => 계정은 관리자만 만듭니다
+Los empleados no se registran solos: tú creas cada cuenta aquí. Sin contraseña, se genera una de 8 dígitos. => 직원은 스스로 가입하지 않습니다. 모든 계정을 여기서 직접 만듭니다. 비밀번호를 비우면 8자리가 자동으로 정해집니다.
+Cualquiera que abra la página puede crear una cuenta con un número que no exista. => 페이지를 연 사람은 누구나 없는 사번으로 계정을 만들 수 있습니다.
+Déjala vacía y se genera una de 8 dígitos. => 비우면 8자리 숫자가 자동으로 정해집니다.
+Sin contraseña nueva, se genera una de 8 dígitos; a quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra. => 비밀번호가 없으면 8자리 숫자가 자동으로 정해지고, 이미 가입한 직원은 명단 내용으로 수정됩니다. 삭제되는 사람은 없습니다.
+Tu cuenta y tu contraseña las crea Servicios Generales. Si no puedes entrar, pídelas ahí. => 계정과 비밀번호는 총무가 만듭니다. 로그인할 수 없으면 총무에 문의하십시오.
 `;

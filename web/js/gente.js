@@ -16,7 +16,7 @@ export function deptsOf(raw) {
 export const deptName = (depts, id) => depts.find((dept) => dept.id === id)?.name ?? "Sin departamento";
 export const findDept = (depts, text) => depts.find(({ id, name }) => plain(name) === plain(text) || id === plain(text) || ALIASES[id]?.includes(plain(text)));
 /** Quién se puede registrar: "open", cualquier número; "list", solo los de la lista que subió el propietario. */
-export const joinOf = (raw) => (raw?.settings?.join === "list" ? "list" : "open");
+export const joinOf = (raw) => { const j = raw?.settings?.join; return j === "list" || j === "closed" ? j : "open"; };
 
 // ---------------------------------------------------------------- Celular
 /** Diez cifras si es de México; con + y clave de país si es de otro lado. "044 442...", "+52 1 442..." y "442..." son el mismo. */

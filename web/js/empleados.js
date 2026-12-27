@@ -26,7 +26,7 @@ export function People() {
   const [removing, setRemoving] = useState(null);
   const { busy, problem, run } = useAction();
   const reload = () => { people.reload(); left.reload(); };
-  const setJoin = async (next) => { if (!(await run(async () => { await api.saveJoin(next); await loadPortal(); }))) toast(next === "list" ? "Solo se registran los números de la lista" : "Cualquier número se puede registrar"); };
+  const setJoin = async (next) => { if (!(await run(async () => { await api.saveJoin(next); await loadPortal(); }))) toast({ closed: "Solo tú creas las cuentas", list: "Solo se registran los números de la lista", open: "Cualquier número se puede registrar" }[next]); };
   return html`<${Await} of=${people}>${(all) => {
     const waiting = all.filter(({ isWaiting }) => isWaiting).length;
     const words = plain(search).split(/\s+/).filter(Boolean);
@@ -37,8 +37,8 @@ export function People() {
     const download = () => { saveFile(new Blob([peopleCsv(all, depts)], { type: "text/csv;charset=utf-8" }), `semex-empleados-${today}.csv`); toast(all.length ? `Lista descargada: ${all.length} personas` : "Formato vacío descargado"); };
     return html`<section class="box"><div class="section-head"><h2>Empleados</h2><div class="buttons"><button type="button" class="button small" onClick=${() => setEditing({})}><${Icon} name="add" />Agregar</button><button type="button" class="button outline small" onClick=${() => setPasting(true)}>Subir lista (CSV)</button><button type="button" class="button outline small" onClick=${download}><${Icon} name="download" />Descargar (CSV)</button></div></div>
         <div class="stats"><div class="stat"><p class="stat-label">Con cuenta</p><p class="stat-value">${all.length - waiting}</p></div><div class="stat"><p class="stat-label">Sin registrarse</p><p class="stat-value">${waiting}</p></div>${perDept.map(([id, name, count]) => html`<div key=${id} class="stat"><p class="stat-label">${name}</p><p class="stat-value">${count}</p></div>`)}</div>
-        <div class="field"><span class="label">¿Quién se puede registrar?</span><${Segments} label="¿Quién se puede registrar?" options=${[["open", "Se registra cualquier número"], ["list", "Solo los de la lista"]]} value=${join} onChange=${(next) => next !== join && !busy && setJoin(next)} /></div>
-        ${join === "list" && html`<p class="hint">Sube la lista de empleados: solo esos números podrán crear su cuenta.</p>`}<${ProblemText}>${problem}<//></section>
+        <div class="field"><span class="label">¿Quién se puede registrar?</span><${Segments} label="¿Quién se puede registrar?" options=${[["closed", "Solo el administrador"], ["list", "Solo los de la lista"], ["open", "Cualquier número"]]} value=${join} onChange=${(next) => next !== join && !busy && setJoin(next)} /></div>
+        ${join === "closed" ? html`<p class="hint">Los empleados no se registran solos: tú creas cada cuenta aquí. Sin contraseña, se genera una de 8 dígitos.</p>` : join === "list" ? html`<p class="hint">Sube la lista de empleados: solo esos números podrán crear su cuenta.</p>` : html`<p class="hint">Cualquiera que abra la página puede crear una cuenta con un número que no exista.</p>`}<${ProblemText}>${problem}<//></section>
       <section class="box"><div class="pair"><${Field} label="Buscar" type="search" placeholder="Nombre, número o celular" value=${search} onInput=${(next) => { setSearch(next); setLimit(PAGE); }} /><${Select} label="Departamento" options=${[["", "Todos"], ...perDept.map(([id, name, count]) => [id, `${name} (${count})`])]} value=${dept} onChange=${(next) => { setDept(next); setLimit(PAGE); }} />
           <${Select} label="Cuenta" options=${[["all", "Todos"], ["in", "Con cuenta"], ["waiting", "Sin registrarse"]]} value=${state} onChange=${(next) => { setState(next); setLimit(PAGE); }} /></div>
         <label class="check"><input type="checkbox" checked=${isVisible} onChange=${() => setVisible(!isVisible)} />Mostrar contraseñas</label>
@@ -61,7 +61,7 @@ function Left({ numbers, onChanged }) {
 
 /** Alta de una persona o corrección de sus datos. Sin contraseña, queda en la lista y se registra sola. */
 function PersonDialog({ person, known, onSaved, onClose }) {
-  const { depts } = useStore();
+  const { depts, join } = useStore();
   const isNew = !person.number;
   const [data, setData] = useState({ number: "", name: "", dept: "", phone: "", password: "", ...person });
   const [message, setMessage] = useState(null);
@@ -88,7 +88,7 @@ function PersonDialog({ person, known, onSaved, onClose }) {
     <${Field} label="Nombre" value=${data.name} max=${NAME} autocomplete="off" onInput=${edit("name")} />
     <${Select} label="Departamento" options=${depts.map(({ id, name }) => [id, name])} value=${data.dept} empty="Sin departamento" onChange=${edit("dept")} />
     <${Field} label="Celular" type="tel" value=${data.phone} max=${LIMITS.phone} autocomplete="off" onInput=${edit("phone")} />
-    <${Field} label="Contraseña" hint=${isNew || person.isWaiting ? "Déjala vacía si la persona se va a registrar sola." : "Al cambiarla, su teléfono pide entrar otra vez."} value=${data.password} max=${LIMITS.password} autocomplete="off" autocapitalize="none" spellcheck=${false} onInput=${edit("password")} />
+    <${Field} label="Contraseña" hint=${!(isNew || person.isWaiting) ? "Al cambiarla, su teléfono pide entrar otra vez." : join === "closed" ? "Déjala vacía y se genera una de 8 dígitos." : "Déjala vacía si la persona se va a registrar sola."} value=${data.password} max=${LIMITS.password} autocomplete="off" autocapitalize="none" spellcheck=${false} onInput=${edit("password")} />
     <div class="buttons"><button type="button" class="link" onClick=${() => edit("password")(api.newEmployeePassword())}>Crear contraseña</button></div>
     <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar"}</button></form><//>`;
 }
@@ -103,7 +103,7 @@ function RemoveDialog({ person, onRemoved, onClose }) {
 }
 
 function PasteDialog({ onSaved, onClose }) {
-  const { depts } = useStore();
+  const { depts, join } = useStore();
   const [text, setText] = useState("");
   const [done, setDone] = useState(0);
   const { busy, problem, run, setProblem } = useAction();
@@ -124,7 +124,7 @@ function PasteDialog({ onSaved, onClose }) {
     return undefined;
   };
   return html`<${Dialog} title="Subir lista de empleados" onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
-    <p>Columnas: número de empleado, nombre, departamento, celular y contraseña. Solo el número es obligatorio.</p><p class="hint">Sin contraseña, la persona se registra sola. A quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra.</p>
+    <p>Columnas: número de empleado, nombre, departamento, celular y contraseña. Solo el número es obligatorio.</p><p class="hint">${join === "closed" ? "Sin contraseña nueva, se genera una de 8 dígitos; a quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra." : "Sin contraseña, la persona se registra sola. A quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra."}</p>
     <label class="button outline file-button">Elegir archivo CSV<input type="file" accept=".csv,.txt,text/csv" disabled=${busy} onChange=${choose} /></label>
     <${Field} label="O pega aquí las columnas de Excel" multiline rows="7" autocomplete="off" autocapitalize="none" spellcheck=${false} value=${text} disabled=${busy} onInput=${setText} />
     ${wrong.length > 0 && html`<div class="problem" role="status"><${Icon} name="warning" /><div><p>${wrong.length === 1 ? "1 renglón no se guardará" : `${wrong.length} renglones no se guardarán`}:</p><ul>${wrong.slice(0, 5).map((item) => html`<li key=${item.line}>Renglón ${item.line} (${item.text}): ${item.problem}</li>`)}${wrong.length > 5 && html`<li>y ${wrong.length - 5} más</li>`}</ul></div></div>`}

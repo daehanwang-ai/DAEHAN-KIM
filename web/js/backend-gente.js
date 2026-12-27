@@ -239,6 +239,7 @@ export function createPeople(core) {
    */
   async function savePeople(rows, onProgress = () => {}) {
     const result = { created: 0, changed: 0, same: 0, waiting: 0 };
+    const selfJoin = ["open", "list"].includes((await panel.get("public/portal")).data?.settings?.join ?? "open"); // "closed"면 아무도 스스로 가입하지 않으므로 비번을 자동 생성
     for (let i = 0; i < rows.length; i += ACCOUNT_BATCH) {
       const batch = rows.slice(i, i + ACCOUNT_BATCH);
       const saved = await panel.getMany(batch.flatMap(({ number }) => [`accounts/${number}`, `roster/${number}`, `left/${number}`]));
@@ -249,12 +250,12 @@ export function createPeople(core) {
         const profile = { name: row.name || before.name || "", phone: row.phone || before.phone || "", dept: row.dept || before.dept || "" };
         const isSame = JSON.stringify(profileOf(before)) === JSON.stringify(profile);
         const back = saved.has(`left/${number}`) ? [panel.remove(`left/${number}`)] : [];
-        if (!old && !row.password) {
+        const password = row.password || old?.password || (selfJoin ? "" : newEmployeePassword());
+        if (!password) { // open/list: 비번이 없으면 명단에 넣고 본인이 가입하게 둔다
           if (waiting && isSame) { result.same++; return []; }
           result.waiting++;
           return [panel.set(`roster/${number}`, profile), ...back];
         }
-        const password = row.password || old.password;
         if (old?.password === password && isSame) { result.same++; return []; }
         result[old ? "changed" : "created"]++;
         const login = old?.password === password ? old.login : await loginOf(number, password, crypto);
