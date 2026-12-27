@@ -49,7 +49,7 @@ const SABOTAGE = [
   ["registro con datos a medias", "return d.self == true && isComplete(d)", "return d.self == true"],
   ["registro con una entrada que dice otra cosa", " && profileOf(person) == profileOf(d)\n        && !exists", "\n        && !exists"],
   ["números dados de baja que regresan solos", "\n        && !exists(/databases/$(database)/documents/left/$(number))", ""],
-  ["registro de quien no está en la lista", "(portal().get('settings', {}).get('join', 'open') == 'open' || exists(/databases/$(database)/documents/roster/$(number)))", "true"],
+  ["registro de quien no está en la lista o con el registro cerrado", "(mode == 'open' || (mode == 'list' && exists(/databases/$(database)/documents/roster/$(number))))", "true"],
   ["cuentas que cambia cualquiera", "return d.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'dept'])\n        && ", "return "],
   ["cuentas que no coinciden con su entrada", "\n        && profileOf(getAfter(/databases/$(database)/documents/login/$(resource.data.login)).data) == profileOf(d);", ";"],
   ["personas que se cambian solas de departamento", " && resource.data.get('dept', '') in ['', d.dept]", ""],
