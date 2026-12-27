@@ -240,6 +240,14 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(boss.locator(".panel-title h1", { hasText: "Servicios Generales" }));
       await boss.getByRole("link", { name: "Página de empleados" }).click();
       await see(service(boss, "Comedor"));
+      // En la computadora los servicios van junto al calendario, también cuando arriba no hay ningún aviso
+      await boss.setViewportSize({ width: 1280, height: 800 });
+      await boss.evaluate(() => dispatchEvent(new Event("beforeinstallprompt", { cancelable: true })));
+      const [calendar, services] = await Promise.all([".home .cal", ".home .services"].map((block) => boss.locator(block).boundingBox()));
+      assert.equal(services.y, calendar.y);
+      assert.ok(services.x > calendar.x + calendar.width);
+      assert.equal(await boss.locator(".install").isVisible(), false, "agregar a la pantalla es para el teléfono");
+      await boss.setViewportSize({ width: 390, height: 844 });
       await go(boss, "#/a/comedor");
       await boss.locator(".rate-box .stars button:nth-child(5)").click();
       await see(dialog(boss).getByLabel("Número de empleado"));

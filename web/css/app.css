@@ -61,6 +61,7 @@ main { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 
 /* Secciones */
 .sheet { display: grid; gap: 8px; max-width: 640px; margin: 0 auto; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.spread, .side { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); } /* el inicio: calendario y, a su lado o debajo, los servicios */
 .block { display: grid; gap: 10px; padding: 14px 16px; background: var(--white); grid-template-columns: minmax(0, 1fr); align-content: start; }
 .block:empty { display: none; }
 .title-bar { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0 8px; background: var(--white); border-bottom: 1px solid var(--line); margin-bottom: -8px; }
@@ -486,9 +487,11 @@ thead th { font-size: var(--text-s); font-weight: 600; background: var(--paper);
   .top ~ main:has(~ .tabbar), .top ~ main:has(.chat):has(~ .tabbar) { padding-bottom: 32px; }
   .sheet { max-width: 760px; margin-top: 16px; }
   .block, .title-bar, .chat { border: 1px solid var(--line); }
-  .home.sheet { max-width: 1040px; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; }
-  .home > .wide, .home > .strip { grid-column: 1 / -1; }
-  .home > .side { grid-column: 2; grid-row: 2 / span 6; display: grid; gap: 14px; align-content: start; }
+  .home.sheet { max-width: 1040px; }
+  .home.sheet, .spread, .side { gap: 14px; }
+  .spread { grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto 1fr; align-items: start; }
+  .spread > .side { grid-column: 2; grid-row: 1 / span 2; }
+  .install { display: none; } /* es para el teléfono */
   .day { min-height: 92px; }
   .day .mark { font-size: var(--text-s); }
   .pop { inset: auto 24px 24px auto; width: 380px; }

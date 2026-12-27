@@ -24,11 +24,11 @@ export function Home() {
   return html`<div class="sheet home"><${Title} name="" isHidden>SEMEX<//>
     ${me && !(me.name && me.phone && me.dept) && html`<button type="button" class="strip notice" onClick=${() => setAsks(true)}><${Icon} name="person" /><span><strong>Completa tus datos: nombre, celular y departamento</strong></span><${Icon} name="next" /></button>`}
     ${urgent.map(([href, title, post]) => html`<a class="strip" key=${post.id} href=${href}><${Icon} name="warning" label="Urgente" /><span><strong class="text">${title}</strong></span><${Icon} name="next" /></a>`)}
-    <${Week} />
+    <div class="spread"><${Week} />
     <div class="side"><section class="block services"><h2 class="hidden">Servicios</h2>
         <nav class="signs" aria-label="Servicios">${activeAreas().map((area) => html`<${Tile} key=${area.id} area=${area} hasNews=${news.some((voc) => voc.area === area.id)} />`)}</nav><${Emergency} /></section>
       <${MyBus} /><${TodayMenu} /></div>
-    ${(polls.length > 0 || others.length > 0) && html`<section class="block"><h2>De los servicios</h2><ul class="rows">${[...polls, ...others].map((post) => html`<li key=${post.id}><a class="row-link" href=${`#/a/${post.area.id}`}><span><span><span class="tag">${post.kind === "poll" ? "[Encuesta]" : `[${translate(post.area.name)}]`}</span> <strong class="text">${post.title}</strong></span></span><${Icon} name="next" /></a></li>`)}</ul></section>`}
+    ${(polls.length > 0 || others.length > 0) && html`<section class="block"><h2>De los servicios</h2><ul class="rows">${[...polls, ...others].map((post) => html`<li key=${post.id}><a class="row-link" href=${`#/a/${post.area.id}`}><span><span><span class="tag">${post.kind === "poll" ? "[Encuesta]" : `[${translate(post.area.name)}]`}</span> <strong class="text">${post.title}</strong></span></span><${Icon} name="next" /></a></li>`)}</ul></section>`}</div>
     <${InstallHint} /><${Foot} />
     ${asks && html`<${ProfileSheet} onClose=${() => setAsks(false)} />`}
   </div>`;
@@ -74,7 +74,7 @@ function Emergency() {
 }
 function Foot() {
   const [isOpen, setOpen] = useState(false);
-  return html`<footer class="foot wide"><span>SEMEX, Servicios Generales</span><button type="button" onClick=${() => setOpen(true)}>Uso de tus datos</button>
+  return html`<footer class="foot"><span>SEMEX, Servicios Generales</span><button type="button" onClick=${() => setOpen(true)}>Uso de tus datos</button>
     ${isOpen && html`<${Dialog} title="Uso de tus datos" onClose=${() => setOpen(false)}>${[...PRIVACY, "Los proveedores no ven quién envió cada mensaje. Servicios Generales ve el número de empleado de cada VOC, pero no el de las calificaciones, los ánimos ni los votos."].map((line) => html`<p key=${line}>${line}</p>`)}<//>`}</footer>`;
 }
 

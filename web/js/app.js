@@ -46,7 +46,7 @@ function App() {
   if (!areas) return html`<div class="center">${error ? html`<${LoadProblem} error=${error} onRetry=${loadPortal} />` : html`<${Loading}>Abriendo SEMEX<//>`}</div>`;
   if (page === "admin") return html`<${Later} load=${loadAdmin} name="Admin" path=${path.slice(1)} /><${Toasts} />`;
   // Quien administra ve la página sin número de empleado; su cuenta y el reglamento sí lo piden
-  if (!api.me() && (["mis", "reglas"].includes(page) || !api.admin())) return html`<${Header} /><main><${Login} /></main><${Toasts} />`;
+  if (!api.me() && (["mis", "reglas"].includes(page) || !api.admin())) return html`<${Header} page=${page} /><main><${Login} /></main><${Toasts} />`;
   const isArea = page === "a" && AREAS[id] && areas[id].on;
   return html`<${Header} page=${page} /><main>
     ${page === "mis" ? html`<${AccountPage} />` : page === "extra" ? html`<${ExtraPage} />` : page === "calendario" ? html`<${CalendarPage} />` : page === "aviso" ? html`<${NoticePage} key=${id} id=${id} />` : page === "buscar" ? html`<${SearchPage} />`

@@ -77,7 +77,7 @@ export function MyBus() {
   const runs = isRunning(data, post.id, today, today);
   const { left, isCancelled, late, time } = arrivalOf(stop.time, rowOf(area, post), now);
   if (runs && !isCancelled && (left < 0 || left > 720)) return null;
-  return html`<section class="block my-bus"><div class="section-head"><h2>Mi camión</h2><a class="link" href="#/a/transporte">Ver ruta</a></div><div class="row-link"><span><strong>${routeName(post)}</strong><small>${[!runs || isCancelled ? "" : time, stop.name].filter(Boolean).join(" ")}</small></span>
+  return html`<section class="block my-bus"><div class="section-head"><h2>Mi camión</h2><a class="link" href="#/a/transporte">Ver ruta</a></div><div class="row-link"><span><strong>${routeName(post)}</strong><small class="text">${[!runs || isCancelled ? "" : time, stop.name].filter(Boolean).join(" ")}</small></span>
     ${!runs || isCancelled ? html`<span class="badge bad">Hoy no pasa</span>` : html`<strong role="status">${leftTitle(left)}${late ? ` (${late} min tarde)` : ""}</strong>`}</div></section>`;
 }
 
