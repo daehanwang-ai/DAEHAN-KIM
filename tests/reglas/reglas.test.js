@@ -594,7 +594,7 @@ test("prueba real del instalador: pasa, no deja rastro y avisa si algo está mal
   const before = await Promise.all(["receipts", "accounts", "login", "roster", "left", "areas/general/ratings", "areas/general/voc", "areas/general/votes", "stubs"].map((path) => server.count(path)));
   const good = check(OWNER_PASSWORD);
   assert.equal(good.status, 0, good.text);
-  assert.equal(good.text.match(/✔/g).length, 14, good.text);
+  assert.equal(good.text.match(/✔/g).length, 15, good.text);
   assert.deepEqual(await Promise.all(["receipts", "accounts", "login", "roster", "left", "areas/general/ratings", "areas/general/voc", "areas/general/votes", "stubs"].map((path) => server.count(path))), before);
   const bad = check("no-es-la-clave");
   assert.equal(bad.status, 1);

@@ -84,7 +84,7 @@ test("contraseña: la persona cambia la suya; la anterior deja de servir en todo
   await assert.rejects(phone.changePassword("no-es-esta", "nueva-3060"), problem("password"), "hay que saber la actual");
   await phone.changePassword(ana.password, "nueva-3060");
   await phone.sendCheer("general", "Sigo dentro");
-  await assert.rejects(other.sendCheer("general", "Hola"), problem("stale"), "el otro teléfono ya no envía");
+  await assert.rejects(other.sendCheer("limpieza", "Hola"), problem("stale"), "el otro teléfono ya no envía");
   assert.equal(await other.checkMe(true), false);
   await assert.rejects(enter("3060"), problem("login"), "la anterior ya no entra");
   assert.equal((await (await enter("3060", "nueva-3060")).mySent()).length, 2);
