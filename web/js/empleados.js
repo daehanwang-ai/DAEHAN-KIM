@@ -63,7 +63,7 @@ function Left({ numbers, onChanged }) {
 function PersonDialog({ person, known, onSaved, onClose }) {
   const { depts, join } = useStore();
   const isNew = !person.number;
-  const [data, setData] = useState({ number: "", name: "", dept: "", phone: "", password: "", ...person });
+  const [data, setData] = useState({ number: "", name: "", dept: "", phone: "", password: isNew && join === "closed" ? api.newEmployeePassword() : "", ...person });
   const [message, setMessage] = useState(null);
   const { busy, problem, run, setProblem } = useAction();
   const edit = (field) => (value) => { setData({ ...data, [field]: value }); setProblem(null); };
@@ -78,7 +78,7 @@ function PersonDialog({ person, known, onSaved, onClose }) {
     if (bad) return setProblem(bad);
     if (await run(async () => { await api.savePeople([{ number, name, dept: data.dept, phone, password: data.password }]); }, "No se pudo guardar. Inténtalo de nuevo.")) return undefined;
     onSaved();
-    if (data.password && data.password !== person.password) return setMessage(`Tu acceso a SEMEX\n${siteUrl()}\nNúmero de empleado: ${number}\nContraseña: ${data.password}`);
+    if (data.password && data.password !== person.password) return setMessage(`Tu acceso a SEMEX\n${siteUrl()}\nNúmero de empleado: ${number}\nContraseña: ${data.password}\nPuedes cambiarla en Mi cuenta.`);
     toast("Datos guardados");
     return onClose();
   };
@@ -117,14 +117,14 @@ function PasteDialog({ onSaved, onClose }) {
       const added = newDepts.map((name) => ({ id: `d${Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => (byte % 36).toString(36)).join("")}`, name }));
       if (added.length) { await api.saveDepts([...depts, ...added]); await loadPortal(); }
       const idOf = new Map(added.map(({ id, name }) => [name, id]));
-      result = await api.savePeople(rows.map((row) => ({ ...row, dept: idOf.get(row.dept) ?? row.dept })), setDone);
+      result = await api.savePeople(rows.map((row) => ({ ...row, dept: idOf.get(row.dept) ?? row.dept })), setDone, true);
     }, "Se interrumpió. Vuelve a guardar la misma lista: lo que ya se guardó no se repite.")) return onSaved();
     toast(`${result.created} cuentas nuevas, ${result.waiting} por registrarse, ${result.changed} corregidas, ${result.same} sin cambios`);
     onSaved(); onClose();
     return undefined;
   };
   return html`<${Dialog} title="Subir lista de empleados" onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
-    <p>Columnas: número de empleado, nombre, departamento, celular y contraseña. Solo el número es obligatorio.</p><p class="hint">${join === "closed" ? "Sin contraseña nueva, se genera una de 8 dígitos; a quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra." : "Sin contraseña, la persona se registra sola. A quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra."}</p>
+    <p>Columnas: número de empleado, nombre, departamento, celular y contraseña. Solo el número es obligatorio.</p><p class="hint">${join === "closed" ? "Sin contraseña nueva, se genera una de 8 dígitos; a quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra." : "Sin contraseña, la persona se registra sola. A quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra."} Quien ya cambió su contraseña conserva la suya.</p>
     <label class="button outline file-button">Elegir archivo CSV<input type="file" accept=".csv,.txt,text/csv" disabled=${busy} onChange=${choose} /></label>
     <${Field} label="O pega aquí las columnas de Excel" multiline rows="7" autocomplete="off" autocapitalize="none" spellcheck=${false} value=${text} disabled=${busy} onInput=${setText} />
     ${wrong.length > 0 && html`<div class="problem" role="status"><${Icon} name="warning" /><div><p>${wrong.length === 1 ? "1 renglón no se guardará" : `${wrong.length} renglones no se guardarán`}:</p><ul>${wrong.slice(0, 5).map((item) => html`<li key=${item.line}>Renglón ${item.line} (${item.text}): ${item.problem}</li>`)}${wrong.length > 5 && html`<li>y ${wrong.length - 5} más</li>`}</ul></div></div>`}

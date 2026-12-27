@@ -1322,5 +1322,9 @@ Los empleados no se registran solos: tú creas cada cuenta aquí. Sin contraseñ
 Cualquiera que abra la página puede crear una cuenta con un número que no exista. => 페이지를 연 사람은 누구나 없는 사번으로 계정을 만들 수 있습니다.
 Déjala vacía y se genera una de 8 dígitos. => 비우면 8자리 숫자가 자동으로 정해집니다.
 Sin contraseña nueva, se genera una de 8 dígitos; a quien ya tiene cuenta se le corrige lo que traiga la lista. Nadie se borra. => 비밀번호가 없으면 8자리 숫자가 자동으로 정해지고, 이미 가입한 직원은 명단 내용으로 수정됩니다. 삭제되는 사람은 없습니다.
-Tu cuenta y tu contraseña las crea Servicios Generales. Si no puedes entrar, pídelas ahí. => 계정과 비밀번호는 총무가 만듭니다. 로그인할 수 없으면 총무에 문의하십시오.
+Tu cuenta y tu contraseña las crea Servicios Generales; después puedes cambiar la contraseña en Mi cuenta. Si no puedes entrar, pide ayuda ahí. => 계정과 첫 비밀번호는 총무가 만듭니다. 비밀번호는 로그인한 뒤 '내 계정'에서 바꿀 수 있습니다. 로그인할 수 없으면 총무에 문의하십시오.
+La contraseña nueva es igual a la actual. => 새 비밀번호가 현재 비밀번호와 같습니다.
+Contraseña cambiada => 비밀번호를 바꿨습니다
+Si usas SEMEX en otro teléfono, ahí tendrás que entrar otra vez. => 다른 휴대폰에서도 SEMEX를 쓰고 있다면 그 휴대폰에서는 다시 로그인해야 합니다.
+Quien ya cambió su contraseña conserva la suya. => 직접 비밀번호를 바꾼 직원의 비밀번호는 그대로 유지됩니다.
 `;

@@ -93,7 +93,7 @@ node deploy/propietario.mjs cerrar || warn "회원가입 설정을 확인하지 
 step "5/5 실제 서버 점검"
 export OWNER_PASSWORD
 if node deploy/comprobar.mjs; then
-  printf '\n\033[1;32m배포가 끝났습니다.\033[0m\n  직원용 주소: %s\n  1차 관리자: %s/#/admin/owner\n  QR 코드는 1차 관리자 화면의 "QR 코드" 메뉴에서 인쇄하십시오.\n  직원은 QR 코드로 접속해 직접 가입합니다. 명단에 있는 사번만 가입하게 하려면 "직원" 메뉴에서 명단을 올리십시오.\n' "$SITE" "$SITE"
+  printf '\n\033[1;32m배포가 끝났습니다.\033[0m\n  직원용 주소: %s\n  1차 관리자: %s/#/admin/owner\n  QR 코드는 1차 관리자 화면의 "QR 코드" 메뉴에서 인쇄하십시오.\n  직원 계정은 "직원" 메뉴에서 만듭니다. 직원은 QR 코드로 접속해 받은 사번과 비밀번호로 로그인하고, "내 계정"에서 비밀번호를 바꿀 수 있습니다.\n' "$SITE" "$SITE"
 else
   stop "점검에서 문제가 발견되었습니다. 위의 ✖ 줄을 그대로 복사해 알려 주시면 원인을 확인하겠습니다."
 fi

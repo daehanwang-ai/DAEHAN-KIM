@@ -53,6 +53,13 @@ if (config) {
     ]);
     await phone.signIn(NUMBER, password);
   });
+  await check("직원이 비밀번호를 직접 바꾸면 이전 비밀번호로는 로그인할 수 없습니다", async () => {
+    const [before, next] = [(await server.get(`accounts/${NUMBER}`)).data.password, crypto.randomUUID().slice(0, 18)];
+    created.push(`login/${await loginOf(NUMBER, next)}`);
+    await phone.changePassword(before, next);
+    await mustFail(() => device(config).signIn(NUMBER, before), ["login"]);
+    await device(config).signIn(NUMBER, next);
+  });
   const mode = (await server.get("public/portal")).data?.settings?.join ?? "open";
   await check(mode === "closed" ? "직원 스스로 회원가입은 막힙니다 (관리자만 가입)" : "같은 사번으로 두 번 가입할 수 없습니다",
     () => mustFail(() => device(config).signUp({ number: mode === "closed" ? `${NUMBER}X` : NUMBER, name: "Otra persona", phone: "4420000001", dept: "otro", password: "otra-clave-9" }), ["taken", "denied"]));

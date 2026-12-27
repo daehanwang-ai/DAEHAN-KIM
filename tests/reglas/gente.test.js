@@ -77,6 +77,46 @@ test("datos: quien no los tenía los completa una vez; después solo cambia su c
   assert.deepEqual([phone.me().dept, phone.me().phone, (await enter("3020")).me().dept], ["logistica", "4427654321", "logistica"]);
 });
 
+test("contraseña: la persona cambia la suya; la anterior deja de servir en todos lados y conserva su historial", async () => {
+  await site.owner.savePeople([{ number: "3060", name: ana.name, phone: ana.phone, dept: ana.dept, password: ana.password }]);
+  const [phone, other] = [await enter("3060"), await enter("3060")];
+  await phone.sendRating("general", { stars: 5, option: "", aspect: "", comment: "" });
+  await assert.rejects(phone.changePassword("no-es-esta", "nueva-3060"), problem("password"), "hay que saber la actual");
+  await phone.changePassword(ana.password, "nueva-3060");
+  await phone.sendCheer("general", "Sigo dentro");
+  await assert.rejects(other.sendCheer("general", "Hola"), problem("stale"), "el otro teléfono ya no envía");
+  assert.equal(await other.checkMe(true), false);
+  await assert.rejects(enter("3060"), problem("login"), "la anterior ya no entra");
+  assert.equal((await (await enter("3060", "nueva-3060")).mySent()).length, 2);
+  const account = await site.owner.readAccount("3060");
+  assert.deepEqual([account.password, account.own, account.name], ["nueva-3060", true, ana.name], "Servicios Generales la puede volver a decir");
+  await phone.changePassword("nueva-3060", ana.password); // regresar a la primera también se puede
+  await phone.changePassword(ana.password, "nueva-3060");
+  assert.deepEqual(await site.owner.savePeople([{ number: "3060", password: ana.password, dept: "hr" }], () => {}, true), { created: 0, changed: 1, same: 0, waiting: 0 }, "una lista vieja corrige el departamento");
+  assert.equal(await phone.checkMe(true), true, "pero no le quita su contraseña");
+  await phone.changePassword("nueva-3060", "otra-3060");
+  await site.owner.savePeople([{ number: "3060", password: "puesta-3060" }]); // el propietario sí la cambia a mano
+  assert.deepEqual([(await site.owner.readAccount("3060")).own ?? false, await phone.checkMe(true)], [false, false]);
+});
+
+test("directo: nadie cambia la contraseña de otro, ni con la suya toca más que su contraseña", async () => {
+  const [phone, thief] = [await joined("3065"), await joined("3066")];
+  const { login: old, key, name, phone: cell, dept } = phone.me();
+  const renew = (account = {}, entry = {}, { number = "3065", closes = old, id = hex() } = {}) => [
+    server.merge(`accounts/${number}`, { password: "robada-123", login: id, own: true, changedAt: SERVER_TIME, ...account }),
+    server.create(`login/${id}`, { number, key, name, phone: cell, dept, ...entry }), ...(closes ? [server.remove(`login/${closes}`)] : []),
+  ];
+  for (const [what, writes] of [
+    ["sin cerrar la entrada anterior", renew({}, {}, { closes: null })], ["cerrando otra entrada", renew({}, {}, { closes: hex() })], ["cerrando la propia", renew({}, {}, { closes: thief.me().login })],
+    ["con otra llave", renew({ key: hex() })], ["entrada con otra llave", renew({}, { key: hex() })], ["entrada de otro número", renew({}, { number: "3066" })], ["entrada con otro nombre", renew({}, { name: "Otra" })],
+    ["cambiando el departamento", renew({ dept: "hr" }, { dept: "hr" })], ["sin marcar que fue la persona", renew({ own: false })], ["contraseña corta", renew({ password: "123" })],
+    ["cuenta sin entrada nueva", [renew()[0], server.remove(`login/${old}`)]], ["solo la entrada nueva", [renew()[1]]], ["solo cerrar la anterior", [server.remove(`login/${old}`)]],
+  ]) await denied(intruder.commit(writes), what);
+  assert.equal((await site.owner.readAccount("3065")).password, ana.password);
+  assert.equal(await phone.checkMe(true), true);
+  await intruder.commit(renew()); // escrito a mano, pero con la entrada anterior correcta
+});
+
 test("lista: si el propietario lo decide, solo se registran los números de la lista; quien se va no regresa solo", async () => {
   await site.owner.savePeople([{ number: "3030", name: "Beto", dept: "hr" }, { number: "3031", name: "Caro", dept: "hr" }]);
   await denied(intruder.get("roster/3030"), "la lista no es pública");

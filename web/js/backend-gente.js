@@ -45,6 +45,26 @@ export function createPeople(core) {
     storage.set("me", { ...me(), ...next });
     for (const [when, ride] of Object.entries(await readRides())) await saveRide(when, ride); // transporte ve el celular nuevo
   }
+  /** La persona cambia su contraseña: conserva su historial y en sus otros teléfonos se vuelve a pedir la entrada. */
+  async function changePassword(current, password) {
+    const { login: old, number, key, ...profile } = me();
+    if (await loginOf(number, current, crypto) !== old) throw new Problem("password");
+    const login = await loginOf(number, password, crypto);
+    try {
+      await open.commit([
+        open.merge(`accounts/${number}`, { password, login, own: true, changedAt: SERVER_TIME }),
+        open.create(`login/${login}`, { number, key, ...profileOf(profile) }), open.remove(`login/${old}`),
+      ]);
+    } catch (error) {
+      const saved = (await open.get(`login/${login}`).catch(() => null))?.data; // la respuesta pudo perderse después de guardar
+      if (saved?.key !== key) {
+        if (!["denied", "missing", "exists", "conflict"].includes(error.code)) throw error;
+        await core.checkMe(true); // el propietario cambió algo mientras tanto, o la cuenta ya no existe
+        throw new Problem(me() ? "conflict" : "stale");
+      }
+    }
+    storage.set("me", { ...me(), login, checkedAt: now() });
+  }
 
   // ------------------------------------------------------------ Tiempo extra
   const extraVote = (event) => `general/extra-${event}`;
@@ -235,9 +255,10 @@ export function createPeople(core) {
   /**
    * Da de alta o corrige personas. [rows]: { number, name, phone, dept, password }; lo que venga vacío conserva lo que había.
    * Sin cuenta y sin contraseña, la persona queda en la lista de quienes pueden registrarse. Repetir la misma lista no cambia nada.
+   * [keepsOwn]: respeta la contraseña de quien ya la cambió (una lista de Excel suele traer la anterior).
    * Devuelve { created, changed, same, waiting }.
    */
-  async function savePeople(rows, onProgress = () => {}) {
+  async function savePeople(rows, onProgress = () => {}, keepsOwn = false) {
     const result = { created: 0, changed: 0, same: 0, waiting: 0 };
     const selfJoin = ["open", "list"].includes((await panel.get("public/portal")).data?.settings?.join ?? "open"); // "closed"면 아무도 스스로 가입하지 않으므로 비번을 자동 생성
     for (let i = 0; i < rows.length; i += ACCOUNT_BATCH) {
@@ -250,7 +271,7 @@ export function createPeople(core) {
         const profile = { name: row.name || before.name || "", phone: row.phone || before.phone || "", dept: row.dept || before.dept || "" };
         const isSame = JSON.stringify(profileOf(before)) === JSON.stringify(profile);
         const back = saved.has(`left/${number}`) ? [panel.remove(`left/${number}`)] : [];
-        const password = row.password || old?.password || (selfJoin ? "" : newEmployeePassword());
+        const password = (keepsOwn && old?.own && old.password) || row.password || old?.password || (selfJoin ? "" : newEmployeePassword());
         if (!password) { // open/list: 비번이 없으면 명단에 넣고 본인이 가입하게 둔다
           if (waiting && isSame) { result.same++; return []; }
           result.waiting++;
@@ -261,7 +282,7 @@ export function createPeople(core) {
         const login = old?.password === password ? old.login : await loginOf(number, password, crypto);
         const key = old?.key ?? hex(random(32)); // conserva el historial de la persona
         return [
-          panel.set(`accounts/${number}`, { password, login, key, ...profile, ...(old?.self && { self: true }), changedAt: SERVER_TIME }), panel.set(`login/${login}`, { number, key, ...profile }), ...back,
+          panel.set(`accounts/${number}`, { password, login, key, ...profile, ...(old?.self && { self: true }), ...(old?.own && old.password === password && { own: true }), changedAt: SERVER_TIME }), panel.set(`login/${login}`, { number, key, ...profile }), ...back,
           ...(old && old.login !== login ? [panel.remove(`login/${old.login}`)] : []), ...(waiting ? [panel.remove(`roster/${number}`)] : []), ...(old && !isSame ? await copiesOf(key, profile) : []),
         ];
       }));
@@ -290,7 +311,7 @@ export function createPeople(core) {
   const saveDepts = (depts) => changePortal("settings", () => ({ depts }));
 
   return {
-    signUp, saveProfile, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, readRules, leaveQuestion,
+    signUp, saveProfile, changePassword, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, readRules, leaveQuestion,
     openRules, saveRules, listQuestions, countQuestions, removeQuestion, saveExtra, listExtra, readExtra, listSigned, removeExtra, saveWorked, joinExtraFor,
     listRiders, countRiders, readBoarding, saveBoarding, listBoarding,
     readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, newEmployeePassword, removePerson, saveJoin, saveDepts,

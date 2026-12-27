@@ -2,7 +2,7 @@
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { deptName, phoneTitle } from "./gente.js";
-import { ProfileSheet } from "./identity.js";
+import { PasswordSheet, ProfileSheet } from "./identity.js";
 import { translate } from "./idioma.js";
 import { AREAS, dayTitle, folio, isReopened, labelOf, LIMITS, momentTitle, needsVerdict } from "./logic.js";
 import { areaOf, leave, loadMine, useStore, watchVoc } from "./store.js";
@@ -16,17 +16,20 @@ const KINDS = { rate: "Calificación", voc: "VOC", cheer: "Ánimo" };
 export function AccountPage() {
   const { depts } = useStore();
   const [isEditing, setEditing] = useState(false);
+  const [isRenewing, setRenewing] = useState(false); // cambia su contraseña
   const me = api.me();
   const missing = !(me.name && me.phone && me.dept);
   return html`<div class="sheet"><${TitleBar}>Mi cuenta<//>
     <section class="block"><dl class="data">
         <div><dt>Nombre</dt><dd class="text">${me.name || "Falta"}</dd></div><div><dt>Número de empleado</dt><dd>${me.number}</dd></div>
         <div><dt>Departamento</dt><dd>${me.dept ? deptName(depts, me.dept) : "Falta"}</dd></div>
-        <div><dt>Celular</dt><dd><span>${me.phone ? phoneTitle(me.phone) : "Falta"}</span>${!missing && html`<button type="button" class="link" aria-label="Cambiar mi celular" onClick=${() => setEditing(true)}>Cambiar</button>`}</dd></div></dl>
+        <div><dt>Celular</dt><dd><span>${me.phone ? phoneTitle(me.phone) : "Falta"}</span>${!missing && html`<button type="button" class="link" aria-label="Cambiar mi celular" onClick=${() => setEditing(true)}>Cambiar</button>`}</dd></div>
+        <div><dt>Contraseña</dt><dd><span>••••••</span><button type="button" class="link" aria-label="Cambiar mi contraseña" onClick=${() => setRenewing(true)}>Cambiar</button></dd></div></dl>
       ${missing ? html`<button type="button" class="button" onClick=${() => setEditing(true)}>Completar mis datos</button>` : html`<p class="hint">Si cambiaste de departamento, avisa a Servicios Generales.</p>`}</section>
     <${Sent} key=${me.number} />
     <section class="block"><button type="button" class="row-link" onClick=${() => leave()}><span>Salir en este teléfono</span><${Icon} name="exit" /></button></section>
-    ${isEditing && html`<${ProfileSheet} onClose=${() => setEditing(false)} />`}</div>`;
+    ${isEditing && html`<${ProfileSheet} onClose=${() => setEditing(false)} />`}
+    ${isRenewing && html`<${PasswordSheet} onClose=${() => setRenewing(false)} />`}</div>`;
 }
 
 function Sent() {

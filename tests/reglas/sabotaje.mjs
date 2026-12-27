@@ -30,8 +30,8 @@ const SABOTAGE = [
   ["contraseñas de empleados a la vista de proveedores", "allow read, delete: if isOwner();", "allow delete: if isOwner();\n      allow read: if request.auth != null;"],
   ["proveedores que eliminan cuentas", "allow read, delete: if isOwner();", "allow read: if isOwner();\n      allow delete: if request.auth != null;"],
   ["proveedores que crean cuentas", "(isOwner() || joins(number, request.resource.data))", "(request.auth != null || joins(number, request.resource.data))"],
-  ["proveedores que abren entradas", "(isOwner() || isFirst(id, request.resource.data))", "(request.auth != null || isFirst(id, request.resource.data))"],
-  ["proveedores que cierran entradas", "allow delete: if isOwner() && isHex(id);", "allow delete: if request.auth != null && isHex(id);"],
+  ["proveedores que abren entradas", "(isOwner() || isFirst(id, request.resource.data) ||", "(request.auth != null || isFirst(id, request.resource.data) ||"],
+  ["proveedores que cierran entradas", "allow delete: if (isOwner() && isHex(id))", "allow delete: if (request.auth != null && isHex(id))"],
   ["lista de entradas a la vista", "match /login/{id} {\n      allow get: if isHex(id);", "match /login/{id} {\n      allow read: if true;"],
   ["contraseñas de paneles a la vista de proveedores", "allow read: if isOwner();\n      allow write", "allow read: if request.auth != null;\n      allow write"],
   ["materiales cambiados por otra área", "return (name == 'mro' && manages('mro'))", "return (name == 'mro' && request.auth != null)"],
@@ -54,6 +54,12 @@ const SABOTAGE = [
   ["cuentas que no coinciden con su entrada", "\n        && profileOf(getAfter(/databases/$(database)/documents/login/$(resource.data.login)).data) == profileOf(d);", ";"],
   ["personas que se cambian solas de departamento", " && resource.data.get('dept', '') in ['', d.dept]", ""],
   ["lista de empleados que borra cualquiera", "allow delete: if isOwner() || isJoining(number);", "allow delete: if true;"],
+  // Contraseña que cambia la propia persona
+  ["contraseña que cambia quien no conoce la anterior", "\n        && exists(before) && !existsAfter(before)", ""],
+  ["cambio de contraseña que toca otros datos", "\n        && d.diff(resource.data).affectedKeys().hasOnly(['password', 'login', 'changedAt', 'own'])", ""],
+  ["contraseña nueva sin su entrada", "\n        && next.number == number && next.key == d.key && profileOf(next) == profileOf(d);", ";"],
+  ["segunda entrada para una cuenta que ya existe", "return get(account).data.login != id && getAfter(account).data.login == id && getAfter(account).data.key == d.key;", "return exists(account);"],
+  ["entradas que cierra cualquiera", "return get(account).data.login == id && getAfter(account).data.login != id;", "return true;"],
   // Tiempo extra
   ["inscritos a la vista de proveedores", "allow list: if isHr();", "allow list: if request.auth != null;"],
   ["inscripciones después del cierre", "request.time.toMillis() < extra.closes && ", ""],

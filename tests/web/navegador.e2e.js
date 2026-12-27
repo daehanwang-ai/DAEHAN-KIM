@@ -1073,7 +1073,12 @@ for (let round = 1; round <= ROUNDS; round++) {
     });
 
     const extraDay = dayAfter(5); // el día de tiempo extra
-    const dayButton = async (scope, day) => { if (day.slice(0, 7) !== dayAfter(0).slice(0, 7)) await press(scope, "Mes siguiente"); return scope.locator(".month").getByRole("button", { name: new RegExp(`^${dayTitle(day, dayAfter(0))}(:|\\d|$)`) }); };
+    const dayButton = async (scope, day) => { // el calendario puede abrir ya en el mes del día que se busca
+      const found = scope.locator(".month").getByRole("button", { name: new RegExp(`^${dayTitle(day, dayAfter(0))}(:|\\d|$)`) });
+      await see(scope.locator(".month"));
+      if (!(await found.count())) await press(scope, "Mes siguiente");
+      return found;
+    };
     await t.test("tiempo extra: el propietario abre el día en el calendario y cada quien se inscribe desde el suyo", async () => {
       await go(owner, "#/admin/owner/extra");
       await press(owner, "Abrir días");
@@ -1485,6 +1490,30 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(employee.locator(".sent-item", { hasText: "Hay charolas mojadas" }).getByText("Confirmaste que quedó resuelto."));
     });
 
+    await t.test("mi contraseña: la persona la cambia en Mi cuenta, entra con la nueva y Servicios Generales la ve", async () => {
+      await go(employee, "#/mis");
+      await press(employee, "Cambiar mi contraseña");
+      const fill = async (current, next) => { await dialog(employee).getByLabel("Contraseña actual").fill(current); await dialog(employee).getByLabel("Contraseña nueva").fill(next); await press(dialog(employee), "Guardar"); };
+      for (const [current, next, message] of [["", "mia-0451", "Escribe tu contraseña actual."], ["nueva-0451", "123456", "Es demasiado fácil de adivinar."], ["nueva-0451", "nueva-0451", "La contraseña nueva es igual a la actual."], ["otra-cosa", "mia-0451", "Contraseña incorrecta."]]) {
+        await fill(current, next);
+        await see(dialog(employee).getByText(message));
+      }
+      await checkAccessibility(employee, "cambiar mi contraseña");
+      await fill("nueva-0451", "mia-0451");
+      await see(employee.getByText("Contraseña cambiada"));
+      const other = await open("/#/mis");
+      await login(other, "451", "nueva-0451");
+      await see(other.getByText("El número o la contraseña no coinciden."));
+      await login(other, "451", "mia-0451");
+      await see(button(other, "Cambiar mi contraseña"));
+      await other.context().close();
+      await reload(employee);
+      await see(button(employee, "Cambiar mi contraseña")); // este teléfono sigue dentro
+      await reload(owner);
+      await owner.getByLabel("Mostrar contraseñas").check();
+      await see(owner.locator(".account", { hasText: "451" }).getByText("mia-0451"));
+    });
+
     await t.test("baja: al eliminar la cuenta, la persona ya no puede enviar, entrar ni volver a registrarse", async () => {
       const leaver = await open("/#/a/comedor");
       await login(leaver, "7001", "clave-7001");
@@ -1568,6 +1597,10 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(await nadie.getByRole("button", { name: "Registrarme" }).count(), 0, "en 'solo el administrador' no hay registro");
       await see(nadie.getByText(/Tu cuenta y tu contraseña las crea/));
       await nadie.context().close();
+      await press(owner, "Agregar"); // la contraseña ya viene puesta: basta el número
+      const given = await dialog(owner).getByLabel("Contraseña", { exact: true }).inputValue();
+      assert.match(given, /^[1-9]\d{7}$/);
+      await press(dialog(owner), "Cerrar");
       await press(owner, "Cualquier número");
       await see(owner.getByText("Cualquier número se puede registrar"));
     });

@@ -2,9 +2,9 @@
 import { html, useState } from "./html.js";
 import { api } from "./api.js";
 import { cleanName, cleanPhone, NAME, personProblem } from "./gente.js";
-import { cleanNumber, isNumber, LIMITS } from "./logic.js";
+import { cleanNumber, employeePasswordProblem, isNumber, LIMITS } from "./logic.js";
 import { entered, useStore } from "./store.js";
-import { Dialog, Field, Icon, ProblemText, Select, Title, useAction } from "./ui.js";
+import { Dialog, Field, Icon, ProblemText, Select, Title, toast, useAction } from "./ui.js";
 
 export function Login() {
   const { ended, join } = useStore();
@@ -14,7 +14,7 @@ export function Login() {
   return html`<div class="sheet login"><${Title} isHidden>Entrar a SEMEX<//>
     <section class="block">${canJoin && html`<div class="login-tabs" role="group" aria-label="Entrar o registrarse"><button type="button" aria-pressed=${registering ? "false" : "true"} onClick=${() => setNew(false)}>Entrar</button><button type="button" aria-pressed=${registering ? "true" : "false"} onClick=${() => setNew(true)}>Registrarme</button></div>`}
       ${registering ? html`<${JoinForm} />` : html`<${LoginForm} ended=${ended} />`}</section>
-    <section class="block">${!registering && html`<p class="hint">${canJoin ? "¿Olvidaste tu contraseña? Pídela en Servicios Generales." : "Tu cuenta y tu contraseña las crea Servicios Generales. Si no puedes entrar, pídelas ahí."}</p>`}<a class="row-link" href="#/admin"><span>Entrar como administrador</span><${Icon} name="next" /></a></section></div>`;
+    <section class="block">${!registering && html`<p class="hint">${canJoin ? "¿Olvidaste tu contraseña? Pídela en Servicios Generales." : "Tu cuenta y tu contraseña las crea Servicios Generales; después puedes cambiar la contraseña en Mi cuenta. Si no puedes entrar, pide ayuda ahí."}</p>`}<a class="row-link" href="#/admin"><span>Entrar como administrador</span><${Icon} name="next" /></a></section></div>`;
 }
 
 /** Quien solo entró a un panel ve todo, pero para enviar algo hace falta una cuenta de empleado. */
@@ -100,4 +100,27 @@ export function ProfileSheet({ onClose, onSaved = onClose }) {
       <${Field} label="Celular" type="tel" value=${person.phone} max=${LIMITS.phone} autocomplete="tel" isWrong=${wrong?.field === "phone"} onInput=${edit("phone")} />
       ${"dept" in person && html`<${Select} label="Departamento" options=${depts.map(({ id, name }) => [id, name])} value=${person.dept} isWrong=${wrong?.field === "dept"} onChange=${edit("dept")} />`}
       <${ProblemText}>${wrong?.text ?? problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar"}</button></form><//>`;
+}
+
+/** La persona cambia su contraseña. Pide la actual por si alguien más tiene su teléfono en la mano. */
+export function PasswordSheet({ onClose }) {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [isVisible, setVisible] = useState(false);
+  const { busy, problem, run, setProblem } = useAction();
+  const save = async (event) => {
+    event.preventDefault();
+    const bad = !current.trim() ? "Escribe tu contraseña actual." : employeePasswordProblem(next, api.me().number) ?? (next === current.trim() ? "La contraseña nueva es igual a la actual." : null);
+    if (bad) return setProblem(bad);
+    if (await run(() => api.changePassword(current.trim(), next))) return api.me() ? undefined : entered();
+    toast("Contraseña cambiada");
+    return onClose();
+  };
+  const field = { type: isVisible ? "text" : "password", max: LIMITS.password, autocapitalize: "none", spellcheck: false };
+  return html`<${Dialog} title="Cambiar mi contraseña" onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
+      <${Field} label="Contraseña actual" ...${field} value=${current} autocomplete="current-password" onInput=${setCurrent} />
+      <${Field} label="Contraseña nueva" hint="Al menos 6 caracteres. Servicios Generales la puede ver: no uses una personal." ...${field} value=${next} autocomplete="new-password" onInput=${setNext} />
+      <label class="check"><input type="checkbox" checked=${isVisible} onChange=${() => setVisible(!isVisible)} />Mostrar contraseñas</label>
+      <p class="hint">Si usas SEMEX en otro teléfono, ahí tendrás que entrar otra vez.</p>
+      <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar"}</button></form><//>`;
 }

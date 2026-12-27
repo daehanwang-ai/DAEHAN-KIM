@@ -114,12 +114,13 @@ service cloud.firestore {
     match /accounts/{number} {
       allow read, delete: if isOwner();
       allow create: if isAccount(number, request.resource.data) && (isOwner() || joins(number, request.resource.data));
-      allow update: if (isOwner() && isAccount(number, request.resource.data)) || isMirror(request.resource.data);
+      allow update: if (isOwner() && isAccount(number, request.resource.data)) || isMirror(request.resource.data) || isRenewal(number, request.resource.data);
     }
     function isNumber(number) { return number.matches('^[A-Z1-9][A-Z0-9]{1,11}$'); }
     function isAccount(number, d) {
       return isNumber(number)
-        && d.keys().hasOnly(['password', 'login', 'key', 'changedAt', 'name', 'phone', 'dept', 'self'])
+        && d.keys().hasOnly(['password', 'login', 'key', 'changedAt', 'name', 'phone', 'dept', 'self', 'own'])
+        && d.get('own', true) == true
         && d.changedAt == request.time
         && d.password is string && d.password.size() >= 6 && d.password.size() <= 40
         && isHex(d.login) && isHex(d.key)
@@ -145,11 +146,20 @@ service cloud.firestore {
       return d.diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'dept'])
         && profileOf(getAfter(/databases/$(database)/documents/login/$(resource.data.login)).data) == profileOf(d);
     }
+    // Cambio de contraseña: la persona cierra su entrada anterior en la misma operación, y solo puede nombrarla quien conoce la contraseña anterior
+    function isRenewal(number, d) {
+      let before = /databases/$(database)/documents/login/$(resource.data.login);
+      let next = getAfter(/databases/$(database)/documents/login/$(d.login)).data;
+      return isAccount(number, d) && d.own == true
+        && d.diff(resource.data).affectedKeys().hasOnly(['password', 'login', 'changedAt', 'own'])
+        && exists(before) && !existsAfter(before)
+        && next.number == number && next.key == d.key && profileOf(next) == profileOf(d);
+    }
     match /login/{id} {
       allow get: if isHex(id);
-      allow create: if isLogin(id, request.resource.data) && (isOwner() || isFirst(id, request.resource.data));
+      allow create: if isLogin(id, request.resource.data) && (isOwner() || isFirst(id, request.resource.data) || isNext(id, request.resource.data));
       allow update: if isLogin(id, request.resource.data) && (isOwner() || isOwnChange(request.resource.data));
-      allow delete: if isOwner() && isHex(id);
+      allow delete: if (isOwner() && isHex(id)) || isRetired(id);
     }
     function isLogin(id, d) {
       return isHex(id) && isHex(d.key) && d.keys().hasOnly(['number', 'key', 'name', 'phone', 'dept']) && isProfile(d);
@@ -158,6 +168,16 @@ service cloud.firestore {
     function isFirst(id, d) {
       let account = /databases/$(database)/documents/accounts/$(d.number);
       return !exists(account) && getAfter(account).data.login == id && getAfter(account).data.key == d.key;
+    }
+    // Entrada nueva de quien cambia su contraseña; lo demás lo revisa isRenewal en la cuenta
+    function isNext(id, d) {
+      let account = /databases/$(database)/documents/accounts/$(d.number);
+      return get(account).data.login != id && getAfter(account).data.login == id && getAfter(account).data.key == d.key;
+    }
+    // Entrada anterior de quien cambia su contraseña
+    function isRetired(id) {
+      let account = /databases/$(database)/documents/accounts/$(resource.data.number);
+      return get(account).data.login == id && getAfter(account).data.login != id;
     }
     // Quien conoce la clave de entrada completa sus datos: nombre y departamento una sola vez; el celular, cuando cambie
     function isOwnChange(d) {
