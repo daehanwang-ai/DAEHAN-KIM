@@ -14,27 +14,29 @@ import {
 import { Poster, qrPng, QrPicture } from "./qr.js";
 import { RulesPanel } from "./reglas.js";
 import { reportText } from "./reporte.js";
+import { Categories } from "./tablero.js";
 import { translate } from "./idioma.js";
 import { activeAreas, areaOf, loadPortal, useStore, useWatch } from "./store.js";
 import { Await, Confirm, Dialog, Field, Icon, ProblemText, saveFile, toast, useAction, useLoad } from "./ui.js";
+import { VisitsPanel, WaitingVisits } from "./visitas-panel.js";
 
-const TABS = [["resumen", "Resumen"], ["avisos", "Avisos"], ["extra", "Tiempo extra"], ["empleados", "Empleados"], ["reglas", "Reglamento"], ["accesos", "Proveedores"], ["qr", "Código QR"], ["ajustes", "Ajustes"]];
+const TABS = [["resumen", "Resumen"], ["visitas", "Visitas"], ["avisos", "Avisos"], ["extra", "Tiempo extra"], ["empleados", "Empleados"], ["reglas", "Reglamento"], ["accesos", "Proveedores"], ["qr", "Código QR"], ["ajustes", "Ajustes"]];
 const FORMER = { areas: "ajustes", diseno: "ajustes" }; // pestañas de antes: el enlace guardado sigue sirviendo
 const random = (size) => crypto.getRandomValues(new Uint8Array(size));
 const newPassword = () => randomText(random(8)).replace(/(.{4})/, "$1-");
 export const siteUrl = () => `${location.origin}${location.pathname}`;
 
-/** VOC sin contestar de todas las áreas y preguntas que el asistente no supo responder. Avisa cuando llega un VOC, en cualquier pantalla del panel. */
+/** VOC sin contestar de todas las áreas, visitas por autorizar y preguntas que el asistente no supo responder. Avisa cuando llega algo, en cualquier pantalla del panel. */
 function useWaiting() {
-  const [waiting, setWaiting] = useState({ voc: 0, questions: 0 });
+  const [waiting, setWaiting] = useState({ voc: 0, visits: 0, questions: 0 });
   const known = useRef(null);
   const look = useWatch(async (isGone) => {
     const areas = activeAreas();
-    const [questions, ...counts] = await Promise.all([api.countQuestions(), ...areas.map(({ id }) => api.countNewVoc(id))]).catch(() => []);
+    const [questions, visits, ...counts] = await Promise.all([api.countQuestions(), api.countNewVisits(), ...areas.map(({ id }) => api.countNewVoc(id))]).catch(() => []);
     if (!counts.length || isGone()) return;
-    if (known.current) announce(areas.map(({ id, name }, i) => counts[i] > (known.current[id] ?? 0) && `Llegó un VOC nuevo de ${translate(name)}`));
-    known.current = Object.fromEntries(areas.map(({ id }, i) => [id, counts[i]]));
-    setWaiting({ voc: counts.reduce((sum, count) => sum + count, 0), questions });
+    if (known.current) announce([visits > known.current.visits && "Hay una visita nueva por autorizar", ...areas.map(({ id, name }, i) => counts[i] > (known.current[id] ?? 0) && `Llegó un VOC nuevo de ${translate(name)}`)]);
+    known.current = { visits, ...Object.fromEntries(areas.map(({ id }, i) => [id, counts[i]])) };
+    setWaiting({ voc: counts.reduce((sum, count) => sum + count, 0), visits, questions });
   }, 3 * 60e3);
   return { ...waiting, look };
 }
@@ -43,11 +45,11 @@ export function Owner({ tab: asked = "resumen", item, onLeave, onDenied }) {
   const [poster, setPoster] = useState(null);
   const waiting = useWaiting();
   const tab = FORMER[asked] ?? asked;
-  const counts = { resumen: waiting.voc, reglas: waiting.questions };
+  const counts = { resumen: waiting.voc, visitas: waiting.visits, reglas: waiting.questions };
   if (poster) return html`<${Poster} ...${poster} onClose=${() => setPoster(null)} />`;
   return html`<${Shell} title="Servicios Generales" tabs=${TABS.map(([id, name]) => [id, name, counts[id]])} tab=${tab} base="#/admin/owner" onLeave=${onLeave}>
     ${tab === "accesos" ? html`<${Passwords} />` : tab === "avisos" ? html`<${Announcements} />` : tab === "qr" ? html`<${QrCodes} onPrint=${setPoster} />` : tab === "extra" ? html`<${ExtraPanel} item=${item} isOwner base="#/admin/owner/extra" />`
-      : tab === "empleados" ? html`<${People} />` : tab === "reglas" ? html`<${RulesPanel} onQuestions=${waiting.look} />` : tab === "ajustes" ? html`<${Settings} />` : html`<${Comparison} onDenied=${onDenied} />`}
+      : tab === "visitas" ? html`<${VisitsPanel} isOwner onChanged=${waiting.look} />` : tab === "empleados" ? html`<${People} />` : tab === "reglas" ? html`<${RulesPanel} onQuestions=${waiting.look} />` : tab === "ajustes" ? html`<${Settings} />` : html`<${Comparison} onDenied=${onDenied} onVisits=${waiting.look} />`}
   <//>`;
 }
 
@@ -64,10 +66,11 @@ async function loadComparison(period) {
       Promise.all(["new", "progress"].map((status) => api.listVoc(area.id, "status", status))),
     ]);
     const { total, average } = summarize(addCounts(counts));
-    return { area, total, average, before: before && summarize(before[0]).average, stats: vocs && vocStats(vocs, now), vocs: open.flat(), open: open.flat().length, late: open.flat().filter((voc) => isLate(voc, now)).length };
+    return { area, total, average, before: before && summarize(before[0]).average, stats: vocs && vocStats(vocs, now), all: vocs, vocs: open.flat(), open: open.flat().length, late: open.flat().filter((voc) => isLate(voc, now)).length };
   }));
 }
-function Comparison({ onDenied }) {
+function Comparison({ onDenied, onVisits }) {
+  const [turn, setTurn] = useState(0); // sube al decidir una visita: la tarjeta de visitas se vuelve a contar
   const [period, setPeriod] = useState(() => periodOf("month", dayOf(api.serverNow())));
   const [isReporting, setReporting] = useState(false);
   const board = useLoad(() => loadComparison(period), [period.kind, period.start]);
@@ -80,9 +83,10 @@ function Comparison({ onDenied }) {
   };
   return html`${access.data && !Object.keys(access.data).length && html`<section class="box first-steps"><h2>Primeros pasos</h2><ol class="steps">
       <li><a href="#/admin/owner/accesos">Crea la contraseña de cada proveedor</a> y mándasela.</li><li><a href="#/admin/owner/ajustes">Revisa los departamentos</a> que aparecen en el registro.</li><li>Publica el menú y las rutas, o pide al proveedor que lo haga.</li><li><a href="#/admin/owner/qr">Imprime el código QR</a>: cada empleado se registra al abrirlo.</li></ol></section>`}
+    ${areaOf("vigilancia").on && html`<${WaitingVisits} onChanged=${() => { setTurn(turn + 1); onVisits(); }} />`}
     <${PeriodBar} period=${period} onChange=${setPeriod}><div class="period-tools"><button type="button" class="link" disabled=${!board.data} onClick=${() => setReporting(true)}>Crear reporte</button></div><//>
     ${isReporting && board.data && html`<${ReportDialog} period=${period} rows=${board.data} onClose=${() => setReporting(false)} />`}
-    <${Await} of=${board}>${(rows) => html`<div class="table-scroll"><table class="comparison folds"><thead><tr><th>Área</th><th>Promedio</th><th>Cambio</th><th>Calificaciones</th><th>VOC</th><th>Sin resolver</th><th>1ª respuesta</th></tr></thead>
+    <${Await} of=${board}>${(rows) => html`<${Categories} key=${turn} rows=${rows} period=${period} /><h2>Comparativo de áreas</h2><div class="table-scroll"><table class="comparison folds"><thead><tr><th>Área</th><th>Promedio</th><th>Cambio</th><th>Calificaciones</th><th>VOC</th><th>Sin resolver</th><th>1ª respuesta</th></tr></thead>
       <tbody>${rows.map((row) => html`<tr key=${row.area.id}><th scope="row"><a href=${`#/admin/${row.area.id}`}>${row.area.name}</a></th>
         <td data-label="Promedio"><strong>${oneDecimal(row.average)}</strong></td><td data-label="Cambio">${change(row)}</td><td data-label="Calificaciones">${row.total}</td><td data-label="VOC">${row.stats ? row.stats.total : "–"}</td>
         <td data-label="Sin resolver">${row.open}${row.late > 0 && html` <span class="badge late">${row.late} con retraso</span>`}</td><td data-label="1ª respuesta">${hours(row.stats?.hours ?? null)}</td></tr>`)}</tbody></table></div>
@@ -210,7 +214,7 @@ function AreaSettings() {
   return html`<form class="box" onSubmit=${save} novalidate><h2>Áreas que ven los empleados</h2><p class="hint">Ocultar un área no borra sus datos. Con teléfono, el empleado puede llamar desde la página del área.</p>
     <ul class="rows settings-list">${AREA_IDS.map((id) => html`<li key=${id} class="record"><div class="pair"><${Field} label=${`Nombre de ${AREAS[id].name}`} value=${areas[id].name} max=${40} onInput=${(name) => edit(id, { name })} /><${Field} label=${`Teléfono de ${AREAS[id].name}`} type="tel" value=${areas[id].phone} max=${LIMITS.phone} onInput=${(phone) => edit(id, { phone })} /></div>
       <label class="check"><input type="checkbox" checked=${areas[id].on} onChange=${() => edit(id, { on: !areas[id].on })} />Visible</label></li>`)}</ul>
-    <${Field} label="Teléfono del servicio médico" hint="Aparece en Emergencia, junto al 911 y a Vigilancia." type="tel" value=${medical} max=${LIMITS.phone} onInput=${setMedical} />
+    <${Field} label="Teléfono del servicio médico" hint="Aparece en Vigilancia y cuando alguien pide ayuda en el asistente del reglamento." type="tel" value=${medical} max=${LIMITS.phone} onInput=${setMedical} />
     <${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar áreas"}</button></form>`;
 }
 /** Departamentos que se eligen al registrarse. Al renombrar uno, todas sus personas ven el nombre nuevo. */

@@ -51,6 +51,8 @@ export function createFakeFirebase({ now = Date.now, journal = null, delay = 120
       rows = rows.filter(([, document]) => {
         const own = dataOf(document)[field.fieldPath];
         if (op === "EQUAL") return own === wanted;
+        if (op === "GREATER_THAN_OR_EQUAL") return own >= wanted;
+        if (op === "LESS_THAN_OR_EQUAL") return own <= wanted;
         if (op === "ARRAY_CONTAINS") return own?.includes(wanted);
         return own?.some((item) => wanted.includes(item));
       });

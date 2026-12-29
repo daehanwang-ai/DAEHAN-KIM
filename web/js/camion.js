@@ -1,10 +1,10 @@
-// Inscripción al camión: ruta, parada y días. Transporte recibe la lista y llama a quien no subió.
+// Camión: cada persona elige su parada una vez, y sus días cuando quiera. Transporte recibe la lista y llama a quien no subió.
 import { isRunning } from "./agenda.js";
 import { html, useState } from "./html.js";
 import { api } from "./api.js";
-import { phoneTitle, rideDays } from "./gente.js";
+import { canMove, phoneTitle, rideDays } from "./gente.js";
 import { LoginSheet, ProfileSheet } from "./identity.js";
-import { writeStop } from "./live.js";
+import { Arrival } from "./live.js";
 import { dayTitle, isLive, routeName } from "./logic.js";
 import { areaOf, leave, loadRides, useStore } from "./store.js";
 import { Await, Confirm, Dialog, Icon, ProblemText, Select, toast, useAction, useLoad } from "./ui.js";
@@ -22,36 +22,53 @@ export function RidePicker({ value, onChange }) {
     ${route && html`<${Select} label="Parada" options=${route.stops.map(({ time, name }) => [name, `${time} ${name}`])} value=${value.stop} onChange=${(stop) => onChange({ ...value, stop })} />`}`;
 }
 
-/** Inscripción de todas las semanas. Antes pide lo que falte: entrar o completar los datos. [first]: { route, stop } que ya eligió en la lista de rutas. */
-export function RideDialog({ first = null, onClose }) {
-  const { rides } = useStore();
+/**
+ * La persona elige su parada tocándola en la ruta, una sola vez. Antes pide lo que falte: entrar o completar los datos.
+ * [place]: { route, stop } que tocó. Sin él, cambia los días de la parada que ya tiene.
+ */
+export function RideDialog({ place = null, onClose }) {
+  const { today, rides } = useStore();
   const [, redraw] = useState(0);
-  const loading = useLoad(loadRides, [api.me()?.number]);
+  const loading = useLoad(() => loadRides(true), [api.me()?.number]); // pudo elegir desde otro teléfono: se pregunta en ese momento
   const { busy, problem, run } = useAction();
   const me = api.me();
   if (!me) return html`<${LoginSheet} onClose=${onClose} />`;
   if (!(me.name && me.phone && me.dept)) return html`<${ProfileSheet} onClose=${onClose} onSaved=${() => redraw((n) => n + 1)} />`;
-  if (!rides) return loading.error && html`<${Dialog} title="Inscribirme al camión" onClose=${onClose}><${ProblemText}>Sin conexión. Revisa tu señal e inténtalo de nuevo.<//><//>`;
-  const save = async (ride) => {
-    const error = await run(() => api.saveRide("week", ride));
+  if (!loading.data) return html`<${Dialog} title="Mi parada" onClose=${onClose}><${Await} of=${loading}>${() => null}<//><//>`;
+  const routes = liveRoutes(today);
+  const { week } = rides ?? {};
+  const { route, stop } = place ?? week;
+  const isMine = week?.route === route && week.stop === stop;
+  const post = routes.find(({ id }) => id === route);
+  if (week && !isMine && !canMove(week, routes)) return html`<${Taken} week=${week} routes=${routes} onClose=${onClose} />`;
+  const save = async (days) => {
+    const error = await run(() => api.saveRide("week", { route, stop, days, skip: week?.skip ?? [], free: isMine && week.free }));
     if (error?.code === "stale") return leave(true);
     if (error) return undefined;
-    toast("Inscripción guardada");
+    toast(isMine ? "Días guardados" : "Parada guardada");
     await loadRides();
     return onClose();
   };
-  return html`<${RideForm} ride=${{ ...rides.week, ...first }} skip=${rides.week?.skip ?? []} busy=${busy} problem=${problem} onSave=${save} onClose=${onClose} />`;
+  return html`<${RideForm} post=${post} stop=${stop} days=${week?.days.length ? week.days : null} isNew=${!isMine} busy=${busy} problem=${problem} onSave=${save} onClose=${onClose} />`;
+}
+/** Ya eligió otra parada: solo transporte puede permitirle cambiarla. */
+function Taken({ week, routes, onClose }) {
+  const post = routes.find(({ id }) => id === week.route);
+  const { phone } = areaOf("transporte");
+  return html`<${Dialog} title="Ya elegiste tu parada" onClose=${onClose}><p><strong>${routeName(post)}</strong><br /><span class="text">${`${post.stops.find(({ name }) => name === week.stop).time} ${week.stop}`}</span></p>
+    <p>La parada se elige una sola vez. Si necesitas cambiarla, pide a transporte que te lo permita.</p>
+    <div class="buttons wide">${phone && html`<a class="button outline" href=${`tel:${phone.replace(/[^\d+]/g, "")}`}><${Icon} name="phone" />Llamar</a>`}<button type="button" class="button" onClick=${onClose}>Listo</button></div><//>`;
 }
 
-/** Lo que la persona tiene inscrito: su ruta, los días que no sube y los días sueltos de tiempo extra. */
+/** Lo que la persona tiene inscrito: su parada, los días que no sube y los días sueltos de tiempo extra. */
 export function MyRide() {
   const data = useStore();
   const { today, extra, rides } = data;
-  const [asks, setAsks] = useState(""); // "form" o "leave"
-  const loading = useLoad(loadRides, [api.me()?.number]);
+  const [asks, setAsks] = useState(""); // "days" o "leave"
+  const loading = useLoad(() => loadRides(true), [api.me()?.number]); // transporte pudo permitirle elegir otra parada
   const { busy, problem, run } = useAction();
-  const save = async (when, ride, message) => {
-    const error = await run(() => (ride ? api.saveRide(when, ride) : api.leaveRide(when)));
+  const save = async (work, message) => {
+    const error = await run(work);
     if (error?.code === "stale") return leave(true);
     if (!error) { toast(message); setAsks(""); await loadRides(); }
     return undefined;
@@ -61,37 +78,36 @@ export function MyRide() {
   const { week, ...days } = rides ?? {};
   const { post, time } = week ? stopOf(week) : {};
   const single = Object.entries(days).filter(([day]) => day >= today).sort();
-  const skip = (day) => save("week", { ...week, skip: week.skip.includes(day) ? week.skip.filter((other) => other !== day) : [...week.skip, day] }, week.skip.includes(day) ? "Listo, te esperan ese día" : "Avisado: ese día no subes");
+  const skip = (day) => save(() => api.saveRide("week", { ...week, skip: week.skip.includes(day) ? week.skip.filter((other) => other !== day) : [...week.skip, day] }), week.skip.includes(day) ? "Listo, te esperan ese día" : "Avisado: ese día no subes");
   if (!routes.length && !week) return null; // todavía no hay a qué inscribirse
+  const isRider = week?.days.length > 0;
   return html`<section class="block"><h2>Mi camión</h2>
-    ${!rides && api.me() ? html`<${Await} of=${loading}>${() => null}<//>` : week ? html`<div><strong>${post ? routeName(post) : "Tu ruta ya no está publicada"}</strong><p class="text">${[time, week.stop].filter(Boolean).join(" ")}</p>${post && !time && html`<p class="hint">Esa parada ya no está en la ruta. Elige otra.</p>`}</div>
-        ${post && html`<fieldset class="choices"><legend>Toca el día que no vas a subir</legend><div class="chips">${rideDays(week, today, 5).map((day) => {
+    ${!rides && api.me() ? html`<${Await} of=${loading}>${() => null}<//>` : week ? html`<div><strong>${post ? routeName(post) : "Tu ruta ya no está publicada"}</strong><p class="text">${[time, week.stop].filter(Boolean).join(" ")}</p>
+          ${canMove(week, routes) ? html`<p class="hint">${week.free && time ? "Transporte te permite elegir otra parada: tócala en tu ruta." : "Esa parada ya no está en la ruta. Toca otra para que te esperen."}</p>` : !isRider && html`<p class="hint">No estás usando el camión. Tu parada sigue siendo la misma.</p>`}</div>
+        ${post && isRider && html`<fieldset class="choices"><legend>Toca el día que no vas a subir</legend><div class="chips">${rideDays(week, today, 5).map((day) => {
           const runs = isRunning(data, week.route, day, today);
           return html`<button type="button" key=${day} class="chip" disabled=${busy || !runs} aria-pressed=${runs && !week.skip.includes(day) ? "true" : "false"} onClick=${() => skip(day)}>${dayTitle(day, today)}${!runs ? ": sin camión" : week.skip.includes(day) ? ": no subo" : ""}</button>`;
         })}</div></fieldset>`}
-        <${ProblemText}>${problem}<//><div class="buttons"><button type="button" class="button outline small" onClick=${() => setAsks("form")}>Cambiar ruta o días</button><button type="button" class="link danger" onClick=${() => setAsks("leave")}>Darme de baja</button></div>`
-      : html`<p>Inscríbete para apartar tu lugar. Si un día no subes, transporte te llama para saber si todo está bien.</p><button type="button" class="button" onClick=${() => setAsks("form")}>Inscribirme al camión</button>`}
-    ${single.length > 0 && html`<ul class="rows">${single.map(([day, ride]) => html`<li key=${day}><div class="row-link"><span><strong>${dayTitle(day, today)}${extra.some((each) => each.day === day) ? ", tiempo extra" : ""}</strong><small class="text">${[stopOf(ride).post && routeName(stopOf(ride).post), stopOf(ride).time, ride.stop].filter(Boolean).join(", ")}</small></span><button type="button" class="link danger" disabled=${busy} aria-label=${`Quitar mi lugar del ${dayTitle(day, today)}`} onClick=${() => save(day, null, "Lugar cancelado")}>Quitar</button></div></li>`)}</ul>`}
-    ${asks === "form" && html`<${RideDialog} onClose=${() => setAsks("")} />`}
-    ${asks === "leave" && html`<${Confirm} title="Darme de baja del camión" action="Darme de baja" busy=${busy} problem=${problem} onConfirm=${() => save("week", null, "Ya no estás inscrito al camión")} onClose=${() => setAsks("")}>Tu lugar queda libre. Puedes volver a inscribirte cuando quieras.<//>`}
+        <${ProblemText}>${problem}<//><div class="buttons">${time && html`<button type="button" class="button outline small" onClick=${() => setAsks("days")}>${isRider ? "Cambiar mis días" : "Volver a subir"}</button>`}${isRider && html`<button type="button" class="link danger" onClick=${() => setAsks("leave")}>Ya no lo necesito</button>`}</div>`
+      : html`<p>Abre tu ruta y toca la parada donde subes. Se elige una sola vez. Si un día no subes, transporte te llama para saber si todo está bien.</p>`}
+    ${single.length > 0 && html`<ul class="rows">${single.map(([day, ride]) => html`<li key=${day}><div class="row-link"><span><strong>${dayTitle(day, today)}${extra.some((each) => each.day === day) ? ", tiempo extra" : ""}</strong><small class="text">${[stopOf(ride).post && routeName(stopOf(ride).post), stopOf(ride).time, ride.stop].filter(Boolean).join(", ")}</small></span><button type="button" class="link danger" disabled=${busy} aria-label=${`Quitar mi lugar del ${dayTitle(day, today)}`} onClick=${() => save(() => api.leaveRide(day), "Lugar cancelado")}>Quitar</button></div></li>`)}</ul>`}
+    ${asks === "days" && html`<${RideDialog} onClose=${() => setAsks("")} />`}
+    ${asks === "leave" && html`<${Confirm} title="Dejar mi lugar en el camión" action="Dejar mi lugar" busy=${busy} problem=${problem} onConfirm=${() => save(() => api.saveRide("week", { ...week, days: [], skip: [] }), "Tu lugar quedó libre")} onClose=${() => setAsks("")}>Transporte ya no te espera. Si vuelves a necesitarlo, será en la misma parada.<//>`}
   </section>`;
 }
 
-function RideForm({ ride, skip, busy, problem, onSave, onClose }) {
-  const [place, setPlace] = useState({ route: ride?.route ?? "", stop: ride?.stop ?? "" });
-  const [days, setDays] = useState(ride?.days ?? [1, 2, 3, 4, 5]);
+function RideForm({ post, stop, days: saved, isNew, busy, problem, onSave, onClose }) {
+  const [days, setDays] = useState(saved ?? [1, 2, 3, 4, 5]);
   const [wrong, setWrong] = useState(null);
-  const { today } = useStore();
   const send = (event) => {
     event.preventDefault();
-    if (!(place.route && place.stop)) return setWrong("Elige tu ruta y tu parada.");
     if (!days.length) return setWrong("Elige al menos un día.");
-    writeStop({ route: routeName(liveRoutes(today).find(({ id }) => id === place.route)), stop: place.stop }); // el inicio dice cuánto falta para que pase
-    return onSave({ ...place, days, skip });
+    return onSave(days);
   };
-  return html`<${Dialog} title="Inscribirme al camión" onClose=${onClose}><form class="stack" onSubmit=${send} novalidate>
-    <${RidePicker} value=${place} onChange=${(next) => { setPlace(next); setWrong(null); }} />
+  return html`<${Dialog} title=${isNew ? "¿Subes en esta parada?" : "Mis días de camión"} onClose=${onClose}><form class="stack" onSubmit=${send} novalidate>
+    <p><strong>${routeName(post)}</strong></p><${Arrival} area=${areaOf("transporte")} post=${post} stop=${stop} />
     <${DayChips} label="Días que lo tomas" value=${days} onChange=${(next) => { setDays(next); setWrong(null); }} />
+    ${isNew && html`<p class="note"><${Icon} name="warning" /><span><strong>La parada se elige una sola vez.</strong> Los días sí los puedes cambiar.</span></p>`}
     <p class="note"><${Icon} name="phone" /><span>Transporte verá tu nombre y tu celular (${phoneTitle(api.me().phone)}) para llamarte si no subes.</span></p>
-    <${ProblemText}>${wrong ?? problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar"}</button></form><//>`;
+    <${ProblemText}>${wrong ?? problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : isNew ? "Elegir esta parada" : "Guardar"}</button></form><//>`;
 }

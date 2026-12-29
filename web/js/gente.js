@@ -1,5 +1,5 @@
 // Personas: datos del registro, departamentos y camión. Repite lo que exige el servidor (firestore.rules). Pruebas: tests/web/gente.test.js
-import { addDays, cleanNumber, employeePasswordProblem, isNumber, plain, weekdayOf } from "./logic.js";
+import { addDays, cleanNumber, employeePasswordProblem, isDay, isNumber, LIMITS, plain, weekdayOf } from "./logic.js";
 
 // ---------------------------------------------------------------- Departamentos
 /** Los de fábrica. El propietario los cambia en Ajustes; el id se guarda en cada cuenta y no cambia al renombrar. */
@@ -56,4 +56,21 @@ export function rideDays({ days }, from, count) {
   const found = [];
   for (let day = from; days.length && found.length < count; day = addDays(day, 1)) if (days.includes(weekdayOf(day))) found.push(day);
   return found;
+}
+/** La parada se elige una sola vez. Se puede elegir otra si transporte lo permitió o si esa parada ya no está publicada. [routes]: las que se ven hoy. */
+export const canMove = ({ route, stop, free }, routes) => free || !routes.find(({ id }) => id === route)?.stops.some(({ name }) => name === stop);
+
+// ---------------------------------------------------------------- Visitas
+export const VISIT_DAYS = 30; // con cuánta anticipación se puede registrar una visita
+export const VISITS_A_DAY = 10;
+export const VISIT_STATUS = { new: ["Por autorizar", "progress"], yes: ["Autorizada", "good"], no: ["No autorizada", "bad"] };
+export const peopleTitle = (count) => `${count} ${count === 1 ? "persona" : "personas"}`;
+/** Una o varias placas, en mayúsculas y separadas por coma. */
+export const cleanPlates = (raw) => raw.toUpperCase().replace(/[^A-Z0-9 ,-]/g, " ").replace(/\s+/g, " ").trim().slice(0, LIMITS.plates);
+/** Lo primero que falta corregir: { field, text }, o null. */
+export function visitProblem({ name, people, day }, today) {
+  if (cleanName(name).length < 2) return { field: "name", text: "Escribe el nombre del visitante." };
+  if (!/^\d+$/.test(people) || Number(people) < 1 || Number(people) > LIMITS.people) return { field: "people", text: `Escribe cuántas personas vienen, de 1 a ${LIMITS.people}.` };
+  if (!isDay(day) || day < today || day > addDays(today, VISIT_DAYS)) return { field: "day", text: `Elige el día de la visita, hasta ${VISIT_DAYS} días después de hoy.` };
+  return null;
 }

@@ -4,14 +4,15 @@ import { api } from "./api.js";
 import { deptName, phoneTitle } from "./gente.js";
 import { PasswordSheet, ProfileSheet } from "./identity.js";
 import { translate } from "./idioma.js";
-import { AREAS, dayTitle, folio, isReopened, labelOf, LIMITS, momentTitle, needsVerdict } from "./logic.js";
+import { AREAS, dayTitle, folio, isReopened, labelOf, LIMITS, momentTitle, needsVerdict, tilesOf } from "./logic.js";
 import { areaOf, leave, loadMine, useStore, watchVoc } from "./store.js";
 import { Translate } from "./traducir.js";
 import { Await, Dialog, Empty, Field, Icon, LoadProblem, Loading, ProblemText, StarRow, TitleBar, toast, useAction, useBlobUrl, useLoad } from "./ui.js";
-import { DueDate, VocSteps } from "./voc.js";
+import { VisitBadge, VisitFacts } from "./visitas.js";
+import { DueDate, isAsk, VocSteps } from "./voc.js";
 
 const PAGE = 30;
-const KINDS = { rate: "Calificación", voc: "VOC", cheer: "Ánimo" };
+const KINDS = { rate: "Calificación", voc: "VOC", cheer: "Ánimo", visit: "Visita" };
 
 export function AccountPage() {
   const { depts } = useStore();
@@ -40,10 +41,20 @@ function Sent() {
     <${Await} of=${sent}>${(items) => html`
       ${items.length === 0 && html`<${Empty} title="Todavía no has enviado nada">Califica un servicio o envía un VOC y lo verás aquí.<//>`}
       <ul class="rows sent">${items.map((item, i) => { const area = areaOf(item.area); return html`<li key=${item.slot} class="post sent-item">
-          <h3>${area.name}<small>${KINDS[item.kind]}, ${dayTitle(item.slot.slice(0, 10), today).toLowerCase()}</small></h3>
+          <h3>${area.name}<small>${item.kind === "voc" && isAsk(item.area) ? "Solicitud" : KINDS[item.kind]}, ${dayTitle(item.slot.slice(0, 10), today).toLowerCase()}</small></h3>
           ${item.kind === "rate" && html`<${StarRow} value=${item.stars} />`}
-          ${item.kind === "voc" ? html`<${Voc} area=${item.area} id=${item.item} text=${item.text} isRecent=${i < 10} today=${today} />` : item.text && html`<p class="text">${item.text}</p>`}</li>`; })}</ul>
+          ${item.kind === "visit" ? html`<${Visit} id=${item.item} name=${item.text} isRecent=${i < 10} />` : item.kind === "voc" ? html`<${Voc} area=${item.area} id=${item.item} text=${item.text} isRecent=${i < 10} today=${today} />` : item.text && html`<p class="text">${item.text}</p>`}</li>`; })}</ul>
       ${items.length === limit && html`<button type="button" class="button outline" onClick=${() => setLimit(limit + PAGE)}>Ver más antiguos</button>`}`}<//></section>`;
+}
+
+/** Una visita y lo que se decidió. */
+function Visit({ id, name, isRecent }) {
+  const [wanted, setWanted] = useState(isRecent);
+  const { visits } = useStore();
+  const saved = useLoad(async () => (wanted ? (await api.readVisits([id])).get(id) : null), [wanted]);
+  const visit = visits.find((each) => each.id === id) ?? saved.data; // la que viene se mantiene al día sola
+  return html`<p class="spaced"><strong class="text">${name}</strong>${visit && html`<${VisitBadge} status=${visit.status} />`}</p>
+    ${visit ? html`<${VisitFacts} visit=${visit} />${visit.reply && html`<p class="text">${visit.reply}</p><${Translate} text=${visit.reply} />`}` : !wanted && html`<button type="button" class="link" onClick=${() => setWanted(true)}>Ver respuesta</button>`}`;
 }
 
 function Voc({ area, id, text, isRecent, today }) {
@@ -62,10 +73,10 @@ function Voc({ area, id, text, isRecent, today }) {
   if (!wanted) return html`<p class="text">${text}</p><button type="button" class="link" onClick=${() => setWanted(true)}>Ver respuesta</button>`;
   if (voc.loading) return html`<p class="text">${text}</p><${Loading}>Buscando la respuesta<//>`;
   if (voc.error) return html`<p class="text">${text}</p><${LoadProblem} error=${voc.error} onRetry=${voc.reload} />`;
-  if (voc.data.missing) return html`<p class="text">${text}</p><p class="hint">Este VOC fue retirado por Servicios Generales.</p>`;
-  const { status, topic, place, reply, updatedAt, urgent, fixed, verdict } = voc.data;
+  if (voc.data.missing) return html`<p class="text">${text}</p><p class="hint">Servicios Generales lo retiró.</p>`;
+  const { status, topic, zone, place, reply, updatedAt, urgent, fixed, verdict } = voc.data;
   return html`
-    <p class="meta">${urgent && html`<span class="badge bad">Urgente</span>`}<span>${translate(labelOf(AREAS[area].topics, topic))}${place && `, ${place}`}</span><span>Folio ${folio(id)}</span></p>
+    <p class="meta">${urgent && html`<span class="badge bad">Urgente</span>`}<span>${[zone && translate(labelOf(tilesOf(AREAS[area]), zone)), translate(labelOf(AREAS[area].topics, topic)), place].filter(Boolean).join(", ")}</span><span>Folio ${folio(id)}</span></p>
     <p class="text">${voc.data.text}</p>
     ${voc.data.photo && html`<button type="button" class="link" onClick=${() => setPhoto(1)}>Ver mi foto</button>`}
     <${VocSteps} voc=${voc.data} />

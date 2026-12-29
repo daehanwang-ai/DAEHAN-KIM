@@ -274,7 +274,7 @@ test("baja: sale de los días de tiempo extra que vienen y del camión", async (
 });
 
 // ---------------------------------------------------------------- Camión
-test("camión: la persona se inscribe, avisa qué día no sube y se da de baja; solo transporte ve su celular", async () => {
+test("camión: la persona se inscribe, avisa qué día no sube y deja su lugar; solo transporte ve su celular", async () => {
   const phone = await joined("5001");
   const bus = await site.vendor("transporte");
   await phone.saveRide("week", { route: "ruta1", stop: "Alameda", days: [1, 2, 3, 4, 5], skip: [] });
@@ -292,14 +292,62 @@ test("camión: la persona se inscribe, avisa qué día no sube y se da de baja; 
     await denied(who.list("bus"), `${name}: pasajeros`);
     await denied(who.list("boarding"), `${name}: quién subió`);
     await denied(who.commit([server.remove(`bus/${rider.id}`)]), `${name}: borrar`);
+    await denied(who.commit([server.merge(`bus/${rider.id}`, { free: true })]), `${name}: permitir otra parada`);
   }
   const { key, login, number } = phone.me();
-  const write = (change, about = "bus/week") => [server.set(`stubs/${rider.id}`, { key, login, number, about, at: SERVER_TIME }), server.set(`bus/${rider.id}`, { list: "week|ruta1", when: "week", route: "ruta1", stop: "Centro", days: [1], skip: [], number, name: "Ana López", phone: "4429998877", dept: "manufactura", at: SERVER_TIME, ...change })];
-  for (const [message, change] of Object.entries({ "celular de otra persona": { phone: "4420000000" }, "otro nombre": { name: "Falso" }, "lista equivocada": { list: "week|ruta2" }, "sin parada": { stop: "" }, "otro día": { when: "2027-01-10", list: "2027-01-10|ruta1" } })) await denied(intruder.commit(write(change)), message);
+  const write = (change, about = "bus/week") => [server.set(`stubs/${rider.id}`, { key, login, number, about, at: SERVER_TIME }), server.set(`bus/${rider.id}`, { list: "week|ruta1", when: "week", route: "ruta1", stop: "Alameda", days: [1], skip: [], free: false, number, name: "Ana López", phone: "4429998877", dept: "manufactura", at: SERVER_TIME, ...change })];
+  for (const [message, change] of Object.entries({ "celular de otra persona": { phone: "4420000000" }, "otro nombre": { name: "Falso" }, "lista equivocada": { list: "week|ruta2" }, "sin parada": { stop: "" }, "sin días y contada": { days: [] }, "permiso que se da sola": { free: true }, "campo de más": { note: "x" }, "otro día": { when: "2027-01-10", list: "2027-01-10|ruta1" } })) await denied(intruder.commit(write(change)), message);
   await denied(intruder.commit(write({}).slice(1)), "sin talón");
   await intruder.commit(write({}));
-  await phone.leaveRide("week");
-  assert.deepEqual([await bus.listRiders("ruta1", ["week"]), await phone.readRides()], [[], {}]);
+  await phone.saveRide("week", { route: "ruta1", stop: "Alameda", days: [], skip: [] });
+  assert.deepEqual([await bus.countRiders("ruta1", "week"), (await bus.listRiders("ruta1", ["off"])).map(({ number: each }) => each)], [0, ["5001"]], "sale de la cuenta, pero su parada queda apartada");
+});
+
+test("camión: cada persona elige su parada una sola vez; puede elegir otra si transporte lo permite o si la suya ya no está publicada", async () => {
+  const bus = await site.vendor("transporte");
+  const route = { kind: "route", title: "Ruta 7", text: "", from: today, to: addDays(today, 90), urgent: false, shift: "", stops: [{ time: "05:50", name: "Alameda" }, { time: "06:05", name: "Av. 5 de Febrero" }, { time: "06:20", name: "Centro" }] };
+  await bus.publish("transporte", route);
+  const read = async () => (await device().openPortal()).transporte.posts.find(({ title }) => title === route.title);
+  const { id } = await read();
+  const [phone, other] = [await joined("5020"), await joined("5021")];
+  assert.deepEqual((await device().openPortal()).transporte.stops[`${id}|Av. 5 de Febrero`], addDays(today, 90), "la página anota qué paradas están publicadas");
+  const choose = (who, stop, where = id) => who.saveRide("week", { route: where, stop, days: [1, 2, 3, 4, 5], skip: [] });
+  await choose(phone, "Alameda");
+  await choose(other, "Alameda");
+  assert.deepEqual(await bus.countStops([await read()]), { [id]: { total: 2, stops: { Alameda: 2, "Av. 5 de Febrero": 0, Centro: 0 } } });
+  const stays = async (message) => {
+    await assert.rejects(choose(phone, "Centro"), problem("refused"), `${message}: otra parada`);
+    await assert.rejects(choose(phone, "Alameda", "ruta8"), problem("refused"), `${message}: otra ruta`);
+    await assert.rejects(phone.leaveRide("week"), problem("refused"), `${message}: borrarla para volver a empezar`);
+  };
+  await stays("ya eligió");
+  await phone.saveRide("week", { route: id, stop: "Alameda", days: [6], skip: [] }); // sus días sí
+  await phone.saveRide("week", { route: id, stop: "Alameda", days: [], skip: [] });
+  await stays("dejó su lugar");
+  await choose(phone, "Alameda");
+
+  const [rider] = (await bus.listRiders(id, ["week"])).filter(({ number }) => number === "5020");
+  await denied(bus.direct.commit([server.merge(`bus/${rider.id}`, { free: true, stop: "Centro" })]), "transporte no la cambia por ella");
+  await bus.freeRider(rider);
+  assert.equal((await phone.readRides([], true)).week.free, true, "la persona se entera");
+  await phone.saveProfile({ phone: "4425550199" }); // guardar otra cosa no gasta el permiso
+  const { key, login, number, name, phone: cell, dept } = phone.me();
+  await denied(intruder.commit([
+    server.set(`stubs/${rider.id}`, { key, login, number, about: "bus/week", at: SERVER_TIME }),
+    server.set(`bus/${rider.id}`, { list: `week|${id}`, when: "week", route: id, stop: "Centro", days: [1], skip: [], free: true, number, name, phone: cell, dept, at: SERVER_TIME }),
+  ]), "elegir otra y guardarse el permiso");
+  await choose(phone, "Centro");
+  await assert.rejects(choose(phone, "Alameda"), problem("refused"), "el permiso sirve una vez");
+  assert.deepEqual((await bus.countStops([await read()]))[id], { total: 2, stops: { Alameda: 1, "Av. 5 de Febrero": 0, Centro: 1 } });
+
+  await bus.changePost("transporte", await read(), { stops: route.stops.slice(0, 2) }); // quitan la parada Centro
+  await choose(phone, "Av. 5 de Febrero");
+  await assert.rejects(choose(phone, "Alameda"), problem("refused"), "la nueva también se elige una vez");
+  await assert.rejects(choose(other, "Av. 5 de Febrero"), problem("refused"), "a quien conserva su parada no le cambia nada");
+  await bus.changePost("transporte", await read(), { to: addDays(today, -1) }); // la ruta venció
+  await choose(other, "Av. 5 de Febrero");
+  await bus.removePost("transporte", await read());
+  await choose(phone, "Alameda", "ruta9");
 });
 
 test("camión de tiempo extra: a quien sacan de la lista tampoco lo esperan ese día", async () => {
@@ -312,6 +360,65 @@ test("camión de tiempo extra: a quien sacan de la lista tampoco lo esperan ese 
   await site.owner.joinExtraFor("5010", id, "no");
   assert.equal(await bus.countRiders("ruta5", day), 0);
 });
+
+// ---------------------------------------------------------------- Visitas
+const visit = { name: "Juan Pérez", people: 2, plates: "ABC-123-D", day: addDays(today, 1), time: "10:00", reason: "Revisión del clima" };
+test("visitas: las registra quien tiene cuenta, solo el propietario las autoriza y vigilancia nada más las ve", async () => {
+  const phone = await joined("5101");
+  await site.owner.setPassword("vigilancia", "clave-vigilancia-1");
+  const guard = device();
+  await guard.signInAdmin("vigilancia", "clave-vigilancia-1");
+  const [id, second] = [await phone.sendVisit(visit), await phone.sendVisit({ ...visit, name: "Lucía Herrera", plates: "", day: today }, 1)];
+  assert.equal(await site.owner.countNewVisits(), 2);
+  const [saved] = (await site.owner.listNewVisits()).filter((each) => each.id === id);
+  assert.deepEqual([saved.name, saved.people, saved.plates, saved.day, saved.number, saved.host, saved.phone, saved.dept, saved.status], ["Juan Pérez", 2, "ABC-123-D", visit.day, "5101", "Ana López", "4421234567", "manufactura", "new"]);
+  for (const [who, name] of [[intruder, "público"], [hr.direct, "RH"], [(await site.vendor("comedor")).direct, "otra área"]]) {
+    await denied(who.list("visits"), `${name}: lista`);
+    await denied(who.commit([server.merge(`visits/${id}`, { status: "yes", reply: "", decidedAt: SERVER_TIME })]), `${name}: autorizar`);
+  }
+  assert.deepEqual((await guard.listVisits(today, addDays(today, 7))).map(({ name }) => name), ["Lucía Herrera", "Juan Pérez"], "vigilancia ve quién llega");
+  await denied(guard.decideVisit({ id }, "yes"), "vigilancia: autorizar");
+  await denied(guard.direct.commit([server.remove(`visits/${id}`)]), "vigilancia: borrar");
+  await denied(site.owner.decideVisit({ id }, "new"), "volver a pendiente");
+  await denied(site.owner.direct.commit([server.merge(`visits/${id}`, { status: "yes", reply: "", name: "Otra persona", decidedAt: SERVER_TIME })]), "cambiar quién viene");
+  await site.owner.decideVisit({ id }, "yes");
+  await site.owner.decideVisit({ id: second }, "no", "Ese día hay inventario");
+  const mine = await phone.readVisits([id, second]);
+  assert.deepEqual([mine.get(id).status, mine.get(second).status, mine.get(second).reply, mine.get(id).decidedAt > 0], ["yes", "no", "Ese día hay inventario", true]);
+  await site.owner.decideVisit({ id }, "no", "Se canceló"); // también puede corregir su decisión
+  assert.equal((await phone.readVisits([id])).get(id).status, "no");
+  assert.deepEqual((await phone.mySent()).filter(({ kind }) => kind === "visit").map(({ text, item }) => [text, item]).sort(), [["Juan Pérez", id], ["Lucía Herrera", second]].sort(), "queda en su historial");
+});
+
+test("directo: nadie registra una visita sin cuenta, a nombre de otra persona, ya autorizada ni más de diez al día", async () => {
+  const phone = await joined("5110");
+  const { key, login, number } = phone.me();
+  const other = (await joined("5111", { name: "Beto Ruiz", dept: "logistica" })).me();
+  const write = async ({ data = {}, slot = `${today}_visit_0`, signer = {}, parts = [0, 1] } = {}) => {
+    const me = { key, login, number, ...signer };
+    const id = newId(Date.now(), crypto.getRandomValues(new Uint8Array(16)));
+    const receipt = await sha(`${me.key}|${slot}`);
+    const all = [
+      server.create(`receipts/${receipt}`, { ...me, slot, item: id, createdAt: SERVER_TIME }),
+      server.create(`visits/${id}`, { ...visit, number, host: "Ana López", phone: "4421234567", dept: "manufactura", status: "new", reply: "", receipt, createdAt: SERVER_TIME, ...data }),
+    ];
+    return parts.map((n) => all[n]);
+  };
+  for (const [message, change] of Object.entries({
+    "sin recibo": { parts: [1] }, "con el recibo de una calificación": { slot: `${today}_rate_vigilancia` }, "la número once": { slot: `${today}_visit_10` }, "recibo de ayer": { slot: `${addDays(today, -1)}_visit_0` },
+    "con la llave de otra persona": { signer: { key: other.key } }, "a nombre de otra persona": { data: { number: "5111", host: "Beto Ruiz" } }, "con otro celular": { data: { phone: "4420000000" } }, "ya autorizada": { data: { status: "yes" } },
+    "con respuesta": { data: { reply: "Autorizada" } }, "para ayer": { data: { day: addDays(today, -1) } }, "fecha imposible": { data: { day: "mañana" } }, "cero personas": { data: { people: 0 } }, "cien personas": { data: { people: 100 } },
+    "personas como texto": { data: { people: "2" } }, "sin nombre": { data: { name: "" } }, "placas raras": { data: { plates: "<b>" } }, "hora imposible": { data: { time: "a las 10" } }, "motivo enorme": { data: { reason: "x".repeat(121) } }, "campo de más": { data: { note: "x" } },
+  })) await denied(intruder.commit(await write(change)), message);
+  await denied(intruder.commit(await write({ slot: `${today}_visit_10`, parts: [0] })), "apartar el recibo de la número once");
+  await intruder.commit(await write()); // escrito a mano, pero correcto
+  await denied(intruder.commit(await write()), "dos con el mismo lugar");
+  const busy = await joined("5112");
+  for (let n = 0; n < 10; n++) await busy.sendVisit(visit, n);
+  await assert.rejects(busy.sendVisit(visit), problem("full"), "diez al día");
+});
+
+// ---------------------------------------------------------------- Pasajeros del día
 test("quién subió: lo guarda transporte por ruta y día, y se consulta por mes", async () => {
   const bus = await site.vendor("transporte");
   const list = { day: "2027-01-04", route: "ruta1", name: "Ruta 1", aboard: ["5001"], missing: [{ number: "5002", name: "Beto", note: "Enfermedad" }] };

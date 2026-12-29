@@ -4,11 +4,11 @@ import { cleanAgenda } from "./agenda.js";
 import { api } from "./api.js";
 import { deptsOf, joinOf } from "./gente.js";
 import { changeLanguage } from "./idioma.js";
-import { addDays, AREA_IDS, AREAS, cleanPortal, dayOf, DESIGNS, designOf, isLive, medicalOf } from "./logic.js";
+import { addDays, AREA_IDS, AREAS, cleanPortal, dayOf, DESIGNS, designOf, isLive, medicalOf, slotOf } from "./logic.js";
 
 const state = {
   areas: null, master: [], extra: [], depts: [], join: "open", rulesAt: 0, medical: "", design: DESIGNS[0], error: null, today: null, sent: [],
-  vocs: new Map(), news: [], counts: {}, rides: null, ended: false, // vocs: última versión conocida de cada VOC abierto; news: respuestas sin ver; ended: la cuenta dejó de valer en este teléfono
+  vocs: new Map(), news: [], visits: [], counts: {}, rides: null, ended: false, // vocs: última versión conocida de cada VOC abierto; news: respuestas sin ver; ended: la cuenta dejó de valer en este teléfono
 };
 const listeners = new Set();
 let version = 0; // sube con cada cambio
@@ -73,6 +73,7 @@ export function keepFresh() {
     if (document.visibilityState !== "visible" || (Date.now() - touchedAt > IDLE && Date.now() - watchedAt < FRESH)) return;
     if (Date.now() - loadedAt > FRESH) loadPortal();
     loadVocs();
+    loadVisits(true);
   }, WATCH);
   document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState !== "visible") return;
@@ -80,7 +81,7 @@ export function keepFresh() {
       location.reload();
       return;
     }
-    if (Date.now() - loadedAt > 30e3) { loadPortal(); loadMine(); } else loadVocs();
+    if (Date.now() - loadedAt > 30e3) { loadPortal(); loadMine(); } else { loadVocs(); loadVisits(true); }
   });
 }
 
@@ -135,18 +136,46 @@ export async function loadVocs() {
     if (JSON.stringify([...vocs]) !== JSON.stringify([...state.vocs]) || news.length !== state.news.length) change({ vocs, news });
   } catch { /* sin red: se intentará otra vez en unos segundos */ }
 }
-/** [isNew]: la persona acaba de entrar en este teléfono; también se busca lo que mandó desde otro en las últimas dos semanas. */
+
+const VISITS = "semex-visitas"; // { identificador: { day: cuándo llega, at: última decisión vista } }
+/** La persona registró una visita o ya vio qué decidió el propietario. */
+export function watchVisit({ id, day, decidedAt = 0 }) {
+  writeMemory(VISITS, { ...readMemory(VISITS), [id]: { day, at: decidedAt } });
+  change({});
+}
+/** Visitas de hoy en adelante. [isWaiting]: solo las que faltan de autorizar, para enterarse pronto; las demás se leen al abrir la página. */
+export async function loadVisits(isWaiting = false) {
+  const known = readMemory(VISITS);
+  const ids = Object.keys(known).filter((id) => (!known[id].day || known[id].day >= state.today) && !(isWaiting && state.visits.some((visit) => visit.id === id && visit.status !== "new"))).slice(-30);
+  if (!api.me() || !ids.length) return;
+  try {
+    const found = await api.readVisits(ids);
+    const kept = Object.entries(readMemory(VISITS)).filter(([id, { day }]) => (found.has(id) ? found.get(id)?.day >= state.today : day >= state.today));
+    writeMemory(VISITS, Object.fromEntries(kept.map(([id, item]) => [id, { ...item, day: found.get(id)?.day ?? item.day }])));
+    const visits = [...state.visits.filter(({ id }) => !found.has(id)), ...found.values()].filter((visit) => visit && visit.day >= state.today).sort((a, b) => (`${a.day}${a.time}` < `${b.day}${b.time}` ? -1 : 1));
+    if (JSON.stringify(visits) !== JSON.stringify(state.visits)) change({ visits });
+  } catch { /* sin red: se intentará otra vez */ }
+}
+/** La primera visita con una decisión que la persona no ha visto. */
+export const decidedVisit = () => { const seen = readMemory(VISITS); return state.visits.find(({ id, decidedAt = 0 }) => decidedAt > (seen[id]?.at ?? 0)); };
+/** Lo que la persona pidió y sigue en espera: VOC, solicitudes y visitas. */
+export const pendingCount = () => [...state.vocs.values()].filter(({ status }) => status !== "done").length + state.visits.filter(({ status }) => status === "new").length;
+
+/** [isNew]: la persona acaba de entrar en este teléfono; también se busca lo que mandó desde otro en el último mes y su camión. */
 export async function loadMine(isNew = false) {
-  if (!api.me()) return change({ sent: [], news: [], vocs: new Map() });
+  if (!api.me()) return change({ sent: [], news: [], visits: [], vocs: new Map() });
   try {
     if (!(await api.checkMe())) return leave(true);
     const today = dayOf(api.serverNow());
-    const recent = await api.mySentFrom(isNew ? addDays(today, -14) : today);
+    const recent = await api.mySentFrom(isNew ? addDays(today, -30) : today);
     change({ sent: recent.filter(({ slot }) => slot.startsWith(today)) });
     loadSigned();
     const known = readMemory(VOCS);
     for (const { kind, item, area } of recent) if (kind === "voc" && !known[item]) writeMemory(VOCS, { ...readMemory(VOCS), [item]: { area, at: 0, seenAt: 0, open: true } }); // lo mandó desde otro teléfono
-    await loadVocs();
+    const visits = readMemory(VISITS);
+    for (const { kind, item } of recent) if (kind === "visit" && !visits[item]) writeMemory(VISITS, { ...readMemory(VISITS), [item]: { day: "", at: 0 } });
+    if (isNew) loadRides().catch(() => {});
+    await Promise.all([loadVocs(), loadVisits()]);
   } catch { /* sin red: se intentará al volver */ }
   return undefined;
 }
@@ -158,16 +187,18 @@ export function entered() {
 export function leave(ended = false) {
   api.signOut();
   writeMemory(VOCS, {});
+  writeMemory(VISITS, {});
   writeMemory(TERMS, {});
   writeMemory(RIDES, {});
-  change({ sent: [], news: [], vocs: new Map(), rides: null, ended });
+  change({ sent: [], news: [], visits: [], vocs: new Map(), rides: null, ended });
 }
-export const sentToday = (kind, areaId) => state.sent.find((item) => item.kind === kind && (kind === "voc" || item.area === areaId));
+export const sentToday = (kind, areaId, tile) => state.sent.find(({ slot }) => slot === slotOf(state.today, kind, areaId, tile));
+export const visitsToday = () => state.sent.filter(({ kind }) => kind === "visit").length;
 
 const coming = () => state.extra.filter(({ day }) => day >= state.today);
-/** Rutas y días en que la persona se inscribió al camión. */
-export async function loadRides() {
-  const rides = await api.readRides(coming().filter(({ bus }) => bus).map(({ day }) => day));
+/** Rutas y días en que la persona se inscribió al camión. [isForced]: pregunta en ese momento, por si ya eligió su parada en otro teléfono. */
+export async function loadRides(isForced = false) {
+  const rides = await api.readRides(coming().filter(({ bus }) => bus).map(({ day }) => day), isForced);
   noteRides();
   change({ rides });
   return true;
@@ -212,7 +243,7 @@ export function changedExtra() {
 // ---------------------------------------------------------------- Camión de la persona: lo que transporte cambió desde la última vez que lo vio
 const RIDES = "semex-mi-camion"; // { "week" o una fecha: { route, stop, time } }
 const timeOf = ({ route, stop }) => areaOf("transporte").posts.find((post) => post.id === route && isLive(post, state.today))?.stops.find(({ name }) => name === stop)?.time ?? "";
-const myRides = () => (areaOf("transporte").on ? Object.entries(api.knownRides()).filter(([when]) => when === "week" || when >= state.today) : []);
+const myRides = () => (areaOf("transporte").on ? Object.entries(api.knownRides()).filter(([when, { days }]) => (when === "week" ? days.length > 0 : when >= state.today)) : []);
 const isSameStop = (one, other) => one?.route === other.route && one.stop === other.stop;
 /** Anota a qué hora pasa por la parada que la persona acaba de elegir; las que ya estaban anotadas no se tocan. */
 function noteRides() {

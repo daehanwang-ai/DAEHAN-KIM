@@ -7,7 +7,7 @@ import { liveRoutes } from "./camion.js";
 import { phoneTitle } from "./gente.js";
 import { createGuide, topicsOf } from "./guia.js";
 import { said } from "./idioma.js";
-import { readStop } from "./live.js";
+import { myStop } from "./live.js";
 import { addDays, dayTitle, routeName, routeTimes } from "./logic.js";
 import { areaOf, useStore } from "./store.js";
 import { Translate } from "./traducir.js";
@@ -62,9 +62,7 @@ function replyTo(question, guide, data) {
   }
   if (topic.bus && areaOf("transporte").on) {
     const routes = liveRoutes(today);
-    const mine = readStop();
-    const post = routes.find((each) => routeName(each) === mine?.route);
-    const stop = post?.stops.find(({ name }) => name === mine.stop);
+    const { post, stop } = myStop(today) ?? {};
     return { kind: "live", title: "Camión", href: "#/a/transporte", link: "Ver rutas", lines: stop ? [[stop.time, stop.name], ["", routeName(post)]] : routes.length ? routes.map((each) => [each.title, routeTimes(each)]) : [["", "Transporte todavía no publica las rutas."]] };
   }
   if (topic.extra) {

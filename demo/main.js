@@ -14,7 +14,7 @@ import { createFakeFirebase } from "./firebase-falso.js";
 import { DEMO_RULES } from "./reglas-ejemplo.js";
 
 globalThis.semexPdfjs = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
-const PREFIX = "semex-demo7-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
+const PREFIX = "semex-demo8-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
 const temporary = new Map();
 const storage = {
   get: (key) => { try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? temporary.get(key) ?? null; } catch { return temporary.get(key) ?? null; } },
@@ -53,6 +53,10 @@ setApi(backend);
 if (!storage.get("entro")) {
   await backend.openPortal();
   await backend.signIn(DEMO_EMPLOYEE.number, DEMO_EMPLOYEE.password);
+  // Lo que ya había pedido, sin que se abra una ventana por cada respuesta
+  const sent = await backend.mySent();
+  const remember = (name, kind, itemOf) => localStorage.setItem(name, JSON.stringify(Object.fromEntries(sent.filter((each) => each.kind === kind).map((each) => [each.item, itemOf(each)]))));
+  try { remember("semex-vistos", "voc", ({ area }) => ({ area, at: now(), seenAt: now(), open: true })); remember("semex-visitas", "visit", () => ({ day: "", at: 0 })); } catch { /* sin memoria se ve sin pendientes */ }
   storage.set("entro", true);
 }
 
@@ -62,7 +66,7 @@ bar.addEventListener("click", ({ target }) => {
   if (target.dataset.accion === "dia") storage.set("dias", days + 1);
   else if (target.dataset.accion === "borrar") {
     for (const key of ["inicio", "dias", "diario", "entro", "me", "admin", "votes", "rides", "ridesAt", "extra", "asked", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
-    try { for (const key of ["semex-vistos", "semex-avisos", "semex-horario"]) localStorage.removeItem(key); } catch { /* no había nada guardado */ }
+    try { for (const key of ["semex-vistos", "semex-visitas", "semex-avisos", "semex-horario", "semex-mi-camion", "semex-habitacion"]) localStorage.removeItem(key); } catch { /* no había nada guardado */ }
   }
   else return;
   location.reload();

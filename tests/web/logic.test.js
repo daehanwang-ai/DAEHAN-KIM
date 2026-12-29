@@ -40,9 +40,39 @@ test("solo se guardan en el equipo las cuentas de periodos terminados", () => {
   assert.deepEqual(["d2026-12-24", "d2026-12-25", "m2026-12", "m2027-01"].map((tag) => logic.isFutureTag(tag, today)), [false, true, false, true]);
 });
 
-test("un envío por persona: VOC uno en total, estrellas y ánimos uno por área", () => {
+test("un envío por persona: VOC uno en total, estrellas y ánimos uno por área, solicitudes una por zona o servicio", () => {
   assert.equal(logic.slotOf("2026-12-24", "voc", "comedor"), logic.slotOf("2026-12-24", "voc", "limpieza"));
   assert.notEqual(logic.slotOf("2026-12-24", "rate", "comedor"), logic.slotOf("2026-12-24", "rate", "limpieza"));
+  assert.deepEqual([logic.slotOf("2026-12-24", "ask", "dormitorio", "internet"), logic.slotOf("2026-12-24", "ask", "limpieza", "lobby"), logic.slotOf("2026-12-24", "visit", "vigilancia", "3")], ["2026-12-24_ask_dormitorio_internet", "2026-12-24_ask_limpieza_lobby", "2026-12-24_visit_3"]);
+});
+
+test("zonas y servicios: los de la página son los mismos que acepta el servidor, y todos tienen icono", async () => {
+  const rules = fs.readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8");
+  const listed = (name) => rules.match(new RegExp(`function ${name}\\(\\) \\{\\s*return \\[([^\\]]+)\\]`))[1].match(/[a-z]+/g);
+  const { ICONS } = await import("../../web/js/icons.js");
+  const idsOf = (tiles) => tiles.map(([id]) => id);
+  assert.deepEqual(listed("zones"), idsOf(logic.AREAS.limpieza.zones));
+  assert.deepEqual(listed("services"), idsOf(logic.AREAS.dormitorio.services));
+  assert.equal(logic.AREAS.mantenimiento.zones, logic.AREAS.limpieza.zones);
+  for (const area of Object.values(logic.AREAS)) for (const [id, name, icon] of logic.tilesOf(area)) assert.ok(/^[a-z]{1,20}$/.test(id) && name && ICONS[icon], `${id}: ${icon}`);
+  assert.deepEqual(logic.tilesOf(logic.AREAS.comedor), []);
+});
+
+test("solicitudes: dice qué falta y cuenta por zona o por servicio", () => {
+  const ask = { topic: "luz", text: "No enciende la lámpara" };
+  assert.equal(logic.vocProblem(ask, "mantenimiento"), "Elige la zona.");
+  assert.equal(logic.vocProblem({ ...ask, zone: "lobby" }, "mantenimiento"), null);
+  assert.equal(logic.vocProblem({ topic: "internet", text: "No hay señal", place: " " }, "dormitorio"), "Escribe tu edificio y habitación.");
+  assert.equal(logic.vocProblem({ topic: "internet", text: "No hay señal", place: "A-203" }, "dormitorio"), null);
+  assert.equal(logic.vocProblem({ topic: "", text: "Hola a todos" }, "comedor"), "Elige de qué se trata.");
+  const vocs = [{ zone: "lobby", topic: "luz", status: "new" }, { zone: "lobby", topic: "agua", status: "done" }, { zone: "dock", topic: "luz", status: "done" }, { topic: "luz", status: "progress" }];
+  assert.deepEqual(logic.countTiles(logic.AREAS.mantenimiento, vocs), [{ id: "lobby", label: "Lobby", count: 2, open: 1 }, { id: "dock", label: "Dock de carga", count: 1, open: 0 }, { id: "", label: "Sin zona", count: 1, open: 1 }]);
+  assert.deepEqual(logic.countTiles(logic.AREAS.dormitorio, [{ topic: "gas", status: "new" }]), [{ id: "gas", label: "Gas", count: 1, open: 1 }]);
+});
+
+test("paradas publicadas: con ellas el servidor sabe si la que alguien eligió sigue existiendo", () => {
+  const posts = [{ id: "ruta1", kind: "route", to: "2027-06-30", stops: [{ time: "05:50", name: "Alameda" }, { time: "06:05", name: "Av. 5 de Febrero" }] }, { id: "aviso", kind: "notice", to: "2027-01-01" }, { id: "ruta2", kind: "route", to: "2026-12-31", stops: [] }];
+  assert.deepEqual(logic.stopsOf(posts), { "ruta1|Alameda": "2027-06-30", "ruta1|Av. 5 de Febrero": "2027-06-30" });
 });
 
 test("identificadores: 25 caracteres, lo nuevo sale primero", () => {
@@ -66,7 +96,7 @@ test("una mala calificación necesita motivo", () => {
   assert.match(logic.ratingProblem("comedor", rating), /qué falló/);
   assert.equal(logic.ratingProblem("comedor", { ...rating, aspect: "sabor" }), null);
   assert.equal(logic.ratingProblem("comedor", { ...rating, stars: 3 }), null);
-  assert.match(logic.ratingProblem("comedor", { ...rating, stars: 4, option: "" }), /servicio/);
+  assert.match(logic.ratingProblem("comedor", { ...rating, stars: 4, option: "" }), /qué calificas/);
   assert.equal(logic.ratingProblem("general", { ...rating, stars: 4, option: "" }), null);
   assert.ok(logic.ratingProblem("comedor", { ...rating, stars: 0 }));
 });
@@ -326,8 +356,9 @@ test("buscador: áreas, temas para reportar, paradas, platillos, avisos y estado
   assert.deepEqual(find("bibimbap"), [["comedor", "Bibimbap de res", "Hoy, Comida", ""], ["mro", "Buscar en la lista de MRO", "bibimbap", "q=bibimbap"]]);
   assert.deepEqual(find("ALAMEDA")[0], ["transporte", "Ruta 1 Centro, Turno 1", "05:50 Alameda Hidalgo", "q=Alameda%20Hidalgo"]);
   assert.deepEqual(find("fuga")[0], ["mantenimiento", "Reportar: Agua o fugas", "Mantenimiento", "t=agua"]);
-  assert.deepEqual(find("dormitorio")[0], ["dormitorio", "Dormitorio", "Habitaciones y convivencia", ""]);
+  assert.deepEqual(find("dormitorio")[0], ["dormitorio", "Dormitorio", "Internet, agua, gas y reparaciones", ""]);
   assert.deepEqual(find("barra 1")[0], ["comedor", "Barra 1", "Comedor", ""]);
+  assert.deepEqual(find("lobby").slice(0, 2), [["limpieza", "Reportar: Lobby", "Limpieza y baños", "z=lobby"], ["mantenimiento", "Reportar: Lobby", "Mantenimiento", "z=lobby"]]);
   assert.deepEqual(find(" "), []);
 });
 
@@ -356,7 +387,7 @@ test("servicio propuesto según la hora", () => {
   const hour = (h) => at(`2026-12-24T${String(h).padStart(2, "0")}:30:00-06:00`);
   assert.deepEqual([6, 13, 21, 2].map((h) => logic.likelyOption("comedor", hour(h))), ["desayuno", "comida", "cena", "cena"]);
   assert.deepEqual([7, 18].map((h) => logic.likelyOption("transporte", hour(h))), ["entrada", "salida"]);
-  assert.equal(logic.likelyOption("general", hour(7)), "");
+  assert.deepEqual(["general", "limpieza"].map((area) => logic.likelyOption(area, hour(7))), ["", ""], "la zona la elige la persona");
 });
 
 test("lo guardado en la base de datos vuelve igual", () => {

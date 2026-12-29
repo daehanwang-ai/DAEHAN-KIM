@@ -1,7 +1,7 @@
 // Datos de ejemplo: tres meses de calificaciones, VOC, ánimos, menú y rutas. Nada de esto es real.
 import { closingOf } from "../web/js/agenda.js";
 import { loginOf } from "../web/js/backend.js";
-import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, packCatalog, packDishes, ratingTags, slotOf } from "../web/js/logic.js";
+import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, packCatalog, packDishes, ratingTags, slotOf, stopsOf, tilesOf } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
 import { DEMO_QUESTIONS } from "./reglas-ejemplo.js";
 
@@ -32,11 +32,29 @@ const VOCS = [
   ["comedor", "instalaciones", "Comedor norte", "Dos ventiladores no funcionan y hace mucho calor.", 12, "done", "Ya se cambiaron los dos ventiladores. Gracias por el reporte.", ""],
   ["transporte", "retraso", "Ruta 3, Juriquilla", "La ruta 3 llegó 15 minutos tarde dos días seguidos.", 2, "new", "", ""],
   ["transporte", "unidad", "Ruta 1", "El asiento 12 tiene el cinturón roto.", 8, "done", "Se reparó el cinturón y se revisaron todos los de la unidad.", ""],
-  ["limpieza", "insumos", "Baño planta 2", "No hay papel ni jabón desde la mañana.", 1, "progress", "Ya mandamos material. Revisaremos el surtido dos veces por turno.", ""],
-  ["mantenimiento", "luz", "Pasillo B", "Lámpara parpadeando frente a los lockers.", 4, "new", "", ""],
-  ["mantenimiento", "riesgo", "Escalera norte", "El barandal está suelto y alguien se puede caer.", 1, "progress", "Ya cerramos el paso. El soldador viene en la fecha indicada.", ""],
+  ["limpieza", "insumos", "Baño planta 2", "No hay papel ni jabón desde la mañana.", 1, "progress", "Ya mandamos material. Revisaremos el surtido dos veces por turno.", "", "banos"],
+  ["mantenimiento", "luz", "Pasillo B", "Lámpara parpadeando frente a los lockers.", 4, "new", "", "", "lockers"],
+  ["mantenimiento", "riesgo", "Escalera norte", "El barandal está suelto y alguien se puede caer.", 1, "progress", "Ya cerramos el paso. El soldador viene en la fecha indicada.", "", "comunes"],
   ["dormitorio", "agua", "Edificio A, 203", "Sale muy poca agua en la regadera.", 6, "done", "Se limpió la válvula y ya tiene presión normal.", ""],
-  ["mantenimiento", "clima", "Oficina de planta 1", "El clima gotea sobre un escritorio.", 5, "done", "Se destapó el drenaje del equipo.", ""],
+  ["mantenimiento", "clima", "Oficina de planta 1", "El clima gotea sobre un escritorio.", 5, "done", "Se destapó el drenaje del equipo.", "", "oficinas"],
+  ["dormitorio", "internet", "Edificio B, 104", "El wifi se corta todas las noches después de las 9.", 1, "new", "", ""],
+  ["dormitorio", "internet", "Edificio A, 210", "No llega la señal al cuarto del fondo.", 3, "progress", "Mañana instalan un repetidor en el piso 2.", ""],
+  ["dormitorio", "gas", "Edificio A, 105", "Se terminó el gas de la cocina.", 2, "done", "Se cambió el tanque.", ""],
+  ["dormitorio", "llaves", "Edificio C, 301", "La llave entra, pero ya no gira.", 0, "new", "", ""],
+  ["mantenimiento", "clima", "Junto a la línea 2", "El manómetro del clima marca más presión de lo normal.", 2, "new", "", "", "cleanroom"],
+  ["mantenimiento", "mobiliario", "Andén 3", "La cortina del andén no baja completa.", 3, "done", "Se cambió el resorte.", "", "dock"],
+  ["mantenimiento", "agua", "Junto a la recepción", "Hay una gotera en el techo.", 1, "new", "", "", "lobby"],
+  ["limpieza", "basura", "", "Los botes están llenos desde ayer.", 1, "new", "", "", "comedor"],
+  ["limpieza", "olor", "Vestidor de hombres", "Huele a humedad.", 2, "done", "Se lavó el piso y se abrió la ventilación.", "", "lockers"],
+  ["limpieza", "bano", "Baño planta 1", "El segundo sanitario está tapado.", 3, "done", "Quedó destapado el mismo día.", "", "banos"],
+];
+// Visitas: [quién llega, personas, placas, días desde hoy, hora, empresa o motivo, estado, respuesta]
+const GUESTS = [
+  ["Juan Pérez Molina", 2, "ABC-123-D", 1, "10:00", "Aire Frío del Bajío, revisión del clima", "new", ""],
+  ["Kim Min-jun", 4, "UJX-55-21, UJX-55-22", 2, "09:30", "Auditoría de calidad", "new", ""],
+  ["Lucía Herrera", 1, "", 0, "12:00", "Entrevista en Recursos Humanos", "yes", "Que se registre en el acceso 1."],
+  ["Transportes Del Valle", 3, "XK-90-871", 0, "15:00", "Entrega de lockers", "yes", ""],
+  ["Mario Salas", 6, "", -1, "11:00", "Recorrido escolar", "no", "Ese día hay inventario. Propón otra fecha."],
 ];
 const VERDICTS = { "Edificio A, 203": ["yes", ""], "Oficina de planta 1": ["no", "Dejó de gotear un día y hoy volvió a mojar el escritorio."] }; // lo que contestó la persona cuando se dio por resuelto
 const URGENT = "riesgo"; // el VOC con este tema se muestra como urgente y con fecha estimada
@@ -122,20 +140,28 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
       }
     }
   }
-  for (const [i, [area, topic, place, text, back, status, reply, contact]] of VOCS.entries()) {
+  for (const [i, [area, topic, place, text, back, status, reply, contact, zone]] of VOCS.entries()) {
     const day = addDays(today, -back);
-    const ms = at(day, 11 + random() * 5);
+    const ms = Math.min(at(day, 11 + random() * 5), now - 3600e3);
     const id = newId(ms, bytes(16));
     const path = `areas/${area}/voc/${id}`;
     const { number, key, login } = people[[2, 3, 6].includes(i) ? 0 : i + 1]; // tres son de la persona de ejemplo, ya con respuesta
     const receipt = hex();
-    const slot = slotOf(day, "voc", area);
+    const slot = tilesOf(AREAS[area]).length ? slotOf(day, "ask", area, zone ?? topic) : slotOf(day, "voc", area);
     put(`receipts/${receipt}`, { key, login, number, slot, item: id, createdAt: SERVER_TIME }, ms);
     put(`personal/${key}/sent/${slot}`, { area, kind: "voc", item: id, stars: 0, text: text.slice(0, 120), createdAt: SERVER_TIME }, ms);
-    put(path, { day, week: mondayOf(day), month: monthOf(day), topic, place, text, contact, photo: false, urgent: topic === URGENT, status: "new", reply: "", receipt, createdAt: SERVER_TIME }, ms);
+    put(path, { day, week: mondayOf(day), month: monthOf(day), topic, ...(zone && { zone }), place, text, contact, photo: false, urgent: topic === URGENT, status: "new", reply: "", receipt, createdAt: SERVER_TIME }, ms);
     if (status !== "new") firebase.commit([db.merge(path, { status, reply, due: topic === URGENT ? addDays(today, 2) : "", repliedAt: SERVER_TIME, updatedAt: SERVER_TIME })], new Date(ms + (4 + random() * 20) * 3600e3).toISOString());
     const [verdict, again] = VERDICTS[place] ?? [];
     if (verdict) firebase.commit([db.merge(path, { verdict, again, status: verdict === "no" ? "progress" : "done", verdictAt: SERVER_TIME })], new Date(ms + 30 * 3600e3).toISOString());
+  }
+  for (const [i, [name, count, plates, ahead, time, reason, status, reply]] of GUESTS.entries()) {
+    const ms = now - (26 - i) * 3600e3;
+    const id = newId(ms, bytes(16));
+    const { number, key, ...host } = people[i === 0 ? 0 : i + 9]; // la primera es de la persona de ejemplo
+    put(`visits/${id}`, { name, people: count, plates, day: addDays(today, ahead), time, reason, number, host: host.name, phone: host.phone, dept: host.dept, status: "new", reply: "", receipt: "", createdAt: SERVER_TIME }, ms);
+    if (i === 0) put(`personal/${key}/sent/${slotOf(dayOf(ms), "visit", "", "0")}`, { area: "vigilancia", kind: "visit", item: id, stars: 0, text: name, createdAt: SERVER_TIME }, ms);
+    if (status !== "new") firebase.commit([db.merge(`visits/${id}`, { status, reply, decidedAt: SERVER_TIME })], new Date(ms + 2 * 3600e3).toISOString());
   }
   const vote = (area, ballot, choices) => { for (const [choice, times] of Object.entries(choices)) for (let n = 0; n < times; n++) put(`areas/${area}/votes/${ballot}-${choice}-${n}`, { tag: `${ballot}|${choice}`, day: today }); };
   for (const [area, ballots] of Object.entries(VOTES)) for (const [ballot, choices] of Object.entries(ballots)) vote(area, ballot.replace("{hoy}", today).replace("{mañana}", addDays(today, 1)), choices);
@@ -171,7 +197,7 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   for (const [n, person] of people.slice(1, 34).entries()) {
     const [title, stops] = ROUTES[[0, 0, 0, 1, 1, 2, 2, 3][n % 8]];
     const route = `ruta${ROUTES.findIndex(([name]) => name === title)}`;
-    put(`bus/${person.number}`, { list: `week|${route}`, when: "week", route, stop: stops[n % (stops.length - 1)][1], days: n % 9 ? [1, 2, 3, 4, 5, 6, 0] : [1, 2, 3, 4, 5], skip: n === 8 ? [today] : [], number: person.number, name: person.name, phone: person.phone, dept: person.dept, at: SERVER_TIME });
+    put(`bus/${person.number}`, { list: `week|${route}`, when: "week", route, stop: stops[n % (stops.length - 1)][1], days: n % 9 ? [1, 2, 3, 4, 5, 6, 0] : [1, 2, 3, 4, 5], skip: n === 8 ? [today] : [], free: false, number: person.number, name: person.name, phone: person.phone, dept: person.dept, at: SERVER_TIME });
   }
 
   for (const [id, data] of Object.entries(menus)) put(`files/menu-${id}`, { area: "comedor", type: "image/jpeg", data, createdAt: SERVER_TIME });
@@ -190,7 +216,7 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
     ...Object.fromEntries(Object.keys(board).map((area) => [area, { posts: [], wall: [], board: board[area] }])),
     settings: { areas: { vigilancia: { on: true, name: AREAS.vigilancia.name, phone: "442 555 0100" } }, medical: "442 555 0111" }, last: "comedor",
     comedor: { wall, board: board.comedor, dishes: [0, 1].flatMap((next) => DISHES.map(([meal, menu, name, kcal, tags], i) => ({ id: `platillo-${next}-${i}`, day: addDays(today, next), meal, menu, name, kcal, tags }))), posts: [{ ...post, id: "postre", kind: "poll", title: "¿Qué postre quieres el viernes?", options: ["Flan napolitano", "Arroz con leche", "Bingsu de frijol rojo"], to: addDays(today, 4), at: now - 60 }, ...AREAS.comedor.menus.map(([id, name], i) => ({ ...post, id: `menu-${id}`, kind: "menu", title: `Menú ${name.toLowerCase()}`, from: monday, to: addDays(monday, 6), pages: [{ id: `menu-${id}`, ...menuSize }], at: now - i }))] },
-    transporte: { wall: [], board: [["ruta0", "bien"], ["ruta2", "retraso", 15]].map(([id, state, minutes = 0]) => ({ ...ROW, id, name: id, state, minutes, at: now - 20 * 60e3 })), posts: [
+    transporte: { wall: [], stops: stopsOf(ROUTES.map(([, stops], i) => ({ id: `ruta${i}`, kind: "route", to: addDays(today, 300), stops: stops.map(([time, name]) => ({ time, name })) }))), board: [["ruta0", "bien"], ["ruta2", "retraso", 15]].map(([id, state, minutes = 0]) => ({ ...ROW, id, name: id, state, minutes, at: now - 20 * 60e3 })), posts: [
       { ...post, id: "retraso", kind: "notice", title: "Ruta 3: hoy sale 15 minutos más tarde", text: "Hay obras en Boulevard Universitario. Mañana vuelve a su horario normal.", urgent: true, ack: true, to: today, at: now },
       { ...post, id: "sin-ruta2", kind: "closed", title: "La unidad entra a servicio mecánico", day: addDays(today, 3), until: addDays(today, 3), routes: ["ruta1"], to: addDays(today, 3), at: now - 2 },
       ...ROUTES.map(([title, stops], i) => ({ ...post, id: `ruta${i}`, kind: "route", title, shift: "Turno 1", stops: stops.map(([time, name]) => ({ time, name })), to: addDays(today, 300), at: now - i, ...(i === 0 && { pages: [{ id: "ruta", ...routeSize }] }) })),

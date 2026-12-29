@@ -46,7 +46,7 @@ function stay() {
   return entered();
 }
 
-export const PRIVACY = ["Usamos tu nombre, número, celular y departamento para tu cuenta, el tiempo extra y el camión.", "Los ve Servicios Generales. Recursos Humanos ve tu nombre y departamento si te inscribes a tiempo extra; transporte ve tu nombre y celular si te inscribes al camión.", "Servicios Generales también puede ver tu contraseña: no uses una personal.", "Para corregir o borrar tus datos, acude a Servicios Generales."];
+export const PRIVACY = ["Usamos tu nombre, número, celular y departamento para tu cuenta, el tiempo extra, el camión y las visitas.", "Los ve Servicios Generales. Recursos Humanos ve tu nombre y departamento si te inscribes a tiempo extra; transporte ve tu nombre y celular si te inscribes al camión, y Vigilancia, si registras una visita.", "Servicios Generales también puede ver tu contraseña: no uses una personal.", "Para corregir o borrar tus datos, acude a Servicios Generales."];
 
 /** Nombre, número, celular, departamento y contraseña. */
 function JoinForm() {

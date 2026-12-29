@@ -3,7 +3,7 @@ import { isRunning } from "./agenda.js";
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { liveRoutes } from "./camion.js";
-import { isRiding, phoneTitle, telOf, whatsappOf } from "./gente.js";
+import { isRiding, peopleTitle, phoneTitle, telOf, whatsappOf } from "./gente.js";
 import { translate } from "./idioma.js";
 import { addDays, dayTitle, routeName, routeTimes, toCsv } from "./logic.js";
 import { loadPortal, useStore } from "./store.js";
@@ -48,7 +48,7 @@ function Boarding({ post, day, whens }) {
   const [aboard, setAboard] = useState(null); // números de quienes subieron
   const [notes, setNotes] = useState({});
   const list = useLoad(async () => {
-    const [riders, saved] = await Promise.all([api.listRiders(post.id, whens), api.readBoarding(day, post.id)]);
+    const [riders, saved] = await Promise.all([api.listRiders(post.id, [...whens, "off"]), api.readBoarding(day, post.id)]); // off: quien dejó su lugar
     setAboard((marked) => marked ?? new Set(saved?.aboard ?? [])); // al actualizar no se pierde lo que ya se marcó
     setNotes((old) => ({ ...Object.fromEntries((saved?.missing ?? []).map(({ number, note }) => [number, note])), ...old }));
     return { riders: [...new Map(riders.map((rider) => [rider.number, rider])).values()], saved }; // quien va toda la semana y además ese día sale una vez
@@ -67,14 +67,24 @@ function Boarding({ post, day, whens }) {
       toast("Lista guardada"); list.setData({ riders, saved: { at: api.serverNow() } });
     };
     const told = away.length > 0 && html`<p class="hint"><span>Avisaron que no suben: <span class="text">${away.map(({ name }) => name).join(", ")}</span></span></p>`;
-    if (!expected.length) return html`<${Empty} title="Nadie inscrito para ese día" />${told}`;
-    return html`<div class="buttons"><button type="button" class="button outline small" onClick=${() => setAboard(new Set(expected.map(({ number }) => number)))}>Subieron todos</button><span class="hint">${aboard.size} de ${expected.length}</span><button type="button" class="link" onClick=${list.reload}><${Icon} name="refresh" />Actualizar</button></div>
-      ${[...new Set(expected.map(({ stop }) => stop))].map((stop) => html`<div key=${stop}><h3 class="text">${[post.stops[order(stop)]?.time, stop].filter(Boolean).join(" ")}</h3><ul>${expected.filter((rider) => rider.stop === stop).map((rider) => html`<li key=${rider.number}><label class="check"><input type="checkbox" checked=${aboard.has(rider.number)} onChange=${() => toggle(rider.number)} /><span class="text">${rider.name}</span></label></li>`)}</ul></div>`)}
+    const release = html`<${Release} riders=${riders.filter(({ when }) => when === "week")} onDone=${list.reload} />`;
+    const refresh = html`<button type="button" class="link" onClick=${list.reload}><${Icon} name="refresh" />Actualizar</button>`;
+    if (!expected.length) return html`<${Empty} title="Nadie inscrito para ese día" /><div class="buttons">${refresh}</div>${told}${release}`;
+    return html`<div class="buttons"><button type="button" class="button outline small" onClick=${() => setAboard(new Set(expected.map(({ number }) => number)))}>Subieron todos</button><span class="hint">${aboard.size} de ${expected.length}</span>${refresh}</div>
+      ${[...new Set(expected.map(({ stop }) => stop))].map((stop) => html`<div key=${stop}><h3><span class="text">${[post.stops[order(stop)]?.time, stop].filter(Boolean).join(" ")}</span> <small>${peopleTitle(expected.filter((rider) => rider.stop === stop).length)}</small></h3><ul>${expected.filter((rider) => rider.stop === stop).map((rider) => html`<li key=${rider.number}><label class="check"><input type="checkbox" checked=${aboard.has(rider.number)} onChange=${() => toggle(rider.number)} /><span class="text">${rider.name}</span></label></li>`)}</ul></div>`)}
       ${told}
       <${ProblemText}>${problem}<//><div class="buttons"><button type="button" class="button" disabled=${busy} onClick=${() => save()}>${busy ? "Guardando" : "Guardar quién subió"}</button></div>
       ${saved && missing.length > 0 && html`<h3>No subieron: ${missing.length}</h3><ul class="rows missing">${missing.map((rider) => html`<li key=${rider.number} class="record"><div><strong class="text">${rider.name}</strong><p class="hint"><span class="text">${rider.stop}</span><span>${phoneTitle(rider.phone)}</span></p></div>
           <div class="buttons"><a class="button small" href=${telOf(rider.phone)} aria-label=${`Llamar a ${rider.name}`}><${Icon} name="phone" />Llamar</a><a class="button outline small" href=${whatsappOf(rider.phone, missingText(rider, routeName(post)))} target="_blank" rel="noopener noreferrer" aria-label=${`WhatsApp a ${rider.name}`}>WhatsApp</a>
             <select aria-label=${`Motivo de ${rider.name}`} value=${notes[rider.number] ?? ""} onChange=${(event) => { const next = { ...notes, [rider.number]: event.target.value }; setNotes(next); save(next); }}><option value="">Motivo</option>${[...REASONS, ...(notes[rider.number] && !REASONS.includes(notes[rider.number]) ? [notes[rider.number]] : [])].map((reason) => html`<option key=${reason} value=${reason}>${reason}</option>`)}</select></div></li>`)}</ul>`}
-      ${saved && !missing.length && html`<p class="hint">Subieron todos. Guardado ${dayTitle(day, today).toLowerCase()}.</p>`}`;
+      ${saved && !missing.length && html`<p class="hint">Subieron todos. Guardado ${dayTitle(day, today).toLowerCase()}.</p>`}${release}`;
   }}<//>`;
+}
+
+/** Cada persona elige su parada una sola vez. Aquí se le permite elegir otra. */
+function Release({ riders, onDone }) {
+  const { busy, problem, run } = useAction();
+  const free = async (rider) => { if (!(await run(() => api.freeRider(rider)))) { toast("Listo. Ya puede elegir otra parada."); onDone(); } };
+  return riders.length > 0 && html`<details class="avoid"><summary>Permitir que alguien elija otra parada</summary><ul class="rows">${[...riders].sort((a, b) => a.name.localeCompare(b.name)).map((rider) => html`<li key=${rider.number} class="record"><div><strong class="text">${rider.name}</strong><p class="hint"><span class="text">${rider.stop}</span>${!rider.days.length && html`<span>Dejó su lugar</span>`}</p></div>
+      ${rider.free ? html`<span class="badge good">Ya puede elegir otra</span>` : html`<button type="button" class="button outline small" disabled=${busy} aria-label=${`Permitir otra parada a ${rider.name}`} onClick=${() => free(rider)}>Permitir</button>`}</li>`)}</ul><${ProblemText}>${problem}<//></details>`;
 }

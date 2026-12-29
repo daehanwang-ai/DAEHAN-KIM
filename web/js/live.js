@@ -2,6 +2,7 @@
 import { isRunning } from "./agenda.js";
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
+import { isRiding } from "./gente.js";
 import { AREAS, arrivalOf, CONTAINS, dayTitle, findMaterials, isMealOpen, labelOf, leftTitle, menuTitle, reminderOf, routeName, rowState, sinceTitle } from "./logic.js";
 import { areaOf, loadPortal, useStore } from "./store.js";
 import { Await, Choices, Dialog, Empty, Icon, saveFile, toast, useAction, useLoad } from "./ui.js";
@@ -33,9 +34,6 @@ export function LiveBoard({ area, place }) {
 }
 
 // ---------------------------------------------------------------- Mi camión
-const STOP = "semex-parada"; // { route: "Ruta 1 Centro, Turno 1", stop: "Alameda Hidalgo" }
-export const readStop = () => readMemory(STOP);
-export const writeStop = (value) => writeMemory(STOP, value);
 const rowOf = (area, post) => area.board.find((row) => row.id === post.id);
 export const routeState = (area, post, now) => rowState("transporte", rowOf(area, post), now);
 
@@ -64,16 +62,23 @@ export function Remind({ post, stop }) {
         : html`<p class="hint">Elige al menos un día.</p>`}
       <p class="hint">Usa el horario publicado. Si transporte cambia la ruta, vuelve a agregarlo.</p></div><//>`}`;
 }
+/** La parada que eligió la persona: { post, stop }, o null si no tiene o si ya no está publicada. */
+export function myStop(today) {
+  const area = areaOf("transporte");
+  const { week } = api.knownRides();
+  const post = area.on && week?.days.length > 0 && area.posts.find((each) => each.kind === "route" && each.id === week.route && each.from <= today && today <= each.to);
+  const stop = post && post.stops.find(({ name }) => name === week.stop);
+  return stop ? { post, stop } : null;
+}
 /** En el inicio, el día que le toca: a qué hora pasa por su parada y cuánto falta. */
 export function MyBus() {
   const data = useStore();
   const { today } = data;
   const now = useNow();
-  const mine = readStop();
+  const mine = myStop(today);
+  if (!mine || !isRiding(api.knownRides().week, today)) return null;
+  const { post, stop } = mine;
   const area = areaOf("transporte");
-  const post = area.on && mine && area.posts.find((each) => each.kind === "route" && routeName(each) === mine.route && each.from <= today && today <= each.to);
-  const stop = post && post.stops.find(({ name }) => name === mine.stop);
-  if (!stop) return null;
   const runs = isRunning(data, post.id, today, today);
   const { left, isCancelled, late, time } = arrivalOf(stop.time, rowOf(area, post), now);
   if (runs && !isCancelled && (left < 0 || left > 720)) return null;

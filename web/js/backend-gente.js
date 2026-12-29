@@ -1,5 +1,6 @@
-// Segunda parte de backend.js: registro, datos de las personas, tiempo extra, camión y reglamento.
-// [core]: lo que presta backend.js: open y panel (sin sesión y con la del panel), sign, changePortal y lo demás
+// Segunda parte de backend.js: registro, datos de las personas, tiempo extra, camión, visitas y reglamento.
+// [core]: lo que presta backend.js: open y panel (sin sesión y con la del panel), send, sign, changePortal y lo demás
+import { VISITS_A_DAY } from "./gente.js";
 import { addDays, dayOf, newId, Problem, randomDigits } from "./logic.js";
 import { fromBase64, numbersIn, SERVER_TIME, toBase64 } from "./rest.js";
 
@@ -9,7 +10,7 @@ const GATES = 8; // copias de la llave del reglamento: así muchos teléfonos la
 const QUESTIONS = 5; // preguntas sin respuesta que una persona puede dejar al día
 
 export function createPeople(core) {
-  const { open, panel, storage, files, crypto, sha256, random, loginOf, me, sign, changePortal, serverNow, now, isRecent } = core;
+  const { open, panel, storage, files, crypto, sha256, random, loginOf, me, send, sign, changePortal, serverNow, now, isRecent } = core;
   const today = () => dayOf(serverNow());
   const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   const profileOf = ({ name = "", phone = "", dept = "" }) => ({ name, phone, dept });
@@ -105,32 +106,54 @@ export function createPeople(core) {
   }
 
   // ------------------------------------------------------------ Camión
-  const rideWrite = (id, when, { route, stop, days, skip }) => { const { number, name, phone, dept } = me(); return open.set(`bus/${id}`, { list: `${when}|${route}`, when, route, stop, days, skip, number, name, phone, dept, at: SERVER_TIME }); };
+  /** Quien ya no sube conserva su parada, sin días: sale de la cuenta, pero no puede elegir otra por su lado. */
+  const listOf = (when, { route, days }) => `${when === "week" && !days.length ? "off" : when}|${route}`;
+  const rideWrite = (id, when, { route, stop, days, skip, free = false }) => { const { number, name, phone, dept } = me(); return open.set(`bus/${id}`, { list: listOf(when, { route, days }), when, route, stop, days, skip, free, number, name, phone, dept, at: SERVER_TIME }); };
   const rememberRide = (when, ride) => { changes++; const { [when]: _, ...others } = storage.get("rides") ?? {}; storage.set("rides", ride ? { ...others, [when]: ride } : others); };
   /** Lo que este teléfono ya sabe de sus inscripciones, sin preguntar. */
   const knownRides = () => (me() ? storage.get("rides") ?? {} : {});
-  /** Inscripciones de la persona: { week: { route, stop, days, skip }, "2027-01-10": {...} }. [days]: fechas sueltas en que pudo pedir camión desde otro teléfono. */
-  async function readRides(days = []) {
+  /** Inscripciones de la persona: { week: { route, stop, days, skip, free }, "2027-01-10": {...} }. [days]: fechas sueltas en que pudo pedir camión desde otro teléfono. [isForced]: pregunta aunque lo haya hecho hace poco. */
+  async function readRides(days = [], isForced = false) {
+    if (isForced) storage.remove("ridesAt");
     const known = storage.get("rides");
     if (!me()) return known ?? {};
     const whens = [...new Set(["week", ...days, ...Object.keys(known ?? {}).filter((when) => when >= today())])];
     try {
       const rows = await readMine("ridesAt", whens.map((when) => `bus/${when}`), (_, id) => `bus/${id}`);
-      if (rows) storage.set("rides", Object.fromEntries(rows.flatMap((row, i) => (row ? [[whens[i], { route: row.route, stop: row.stop, days: row.days, skip: row.skip }]] : []))));
+      if (rows) storage.set("rides", Object.fromEntries(rows.flatMap((row, i) => (row ? [[whens[i], { route: row.route, stop: row.stop, days: row.days, skip: row.skip, free: row.free === true }]] : []))));
     } catch (error) {
       if (!known) throw error; // sin red se muestra lo último que se supo
     }
     return storage.get("rides") ?? {};
   }
-  /** [when]: "week" o una fecha. */
-  async function saveRide(when, { route, stop, days, skip }) {
-    const ride = { route, stop, days, skip: skip.filter((day) => day >= today()) };
+  /** [when]: "week" o una fecha. La parada de todas las semanas se elige una vez; después solo cambian los días. */
+  async function saveRide(when, { route, stop, days, skip, free = false }) {
+    const ride = { route, stop, days, skip: skip.filter((day) => day >= today()), free };
     await sign([{ about: `bus/${when}`, write: (id) => rideWrite(id, when, ride) }]);
     rememberRide(when, ride);
   }
-  async function leaveRide(when) {
-    await sign([{ about: `bus/${when}`, write: (id) => open.remove(`bus/${id}`) }]);
-    rememberRide(when, null);
+  /** Deja su lugar de un día suelto. Para no subir ninguna semana, saveRide("week") sin días. */
+  async function leaveRide(day) {
+    await sign([{ about: `bus/${day}`, write: (id) => open.remove(`bus/${id}`) }]);
+    rememberRide(day, null);
+  }
+
+  // ------------------------------------------------------------ Visitas
+  /** Registra una visita para que el propietario la autorice. [visit]: { name, people, plates, day, time, reason }. [sent]: cuántas registró hoy. */
+  async function sendVisit(visit, sent = 0) {
+    for (let n = sent; n < VISITS_A_DAY; n++) {
+      try {
+        return await send("visit", "vigilancia", { tile: String(n), text: visit.name, build: () => { const { number, name: host, phone, dept } = me(); return { ...visit, number, host, phone, dept, status: "new", reply: "" }; } });
+      } catch (error) {
+        if (error.code !== "used") throw error; // ese lugar ya lo usó desde otro teléfono
+      }
+    }
+    throw new Problem("full", `Hoy ya registraste ${VISITS_A_DAY} visitas. Mañana puedes registrar más.`);
+  }
+  /** Visitas de la persona, con lo que decidió el propietario: Map de identificador a datos. */
+  async function readVisits(ids) {
+    const found = await open.getMany(ids.map((id) => `visits/${id}`));
+    return new Map(ids.map((id) => [id, found.has(`visits/${id}`) ? { id, ...found.get(`visits/${id}`) } : null]));
   }
 
   // ------------------------------------------------------------ Reglamento, cifrado
@@ -221,9 +244,28 @@ export function createPeople(core) {
   // ------------------------------------------------------------ Panel: pasajeros
   const listRiders = async (route, whens) => (await Promise.all(whens.map((when) => panel.list("bus", { where: ["list", "EQUAL", `${when}|${route}`], limit: 500 })))).flat().map(({ id, data }) => ({ id, ...data }));
   const countRiders = (route, when) => panel.count("bus", ["list", "EQUAL", `${when}|${route}`]);
+  /** Inscritos de todas las semanas por ruta y parada: { ruta: { total, stops: { parada: personas } } }. Una lectura por parada. */
+  async function countStops(routes) {
+    return Object.fromEntries(await Promise.all(routes.map(async ({ id, stops }) => {
+      const names = [...new Set(stops.map(({ name }) => name))];
+      const [total, ...counts] = await Promise.all([countRiders(id, "week"), ...names.map((stop) => panel.count("bus", [["list", "EQUAL", `week|${id}`], ["stop", "EQUAL", stop]]))]);
+      return [id, { total, stops: Object.fromEntries(names.map((name, i) => [name, counts[i]])) }];
+    })));
+  }
+  /** Transporte permite que la persona elija otra parada, una vez. */
+  const freeRider = ({ id }) => panel.commit([panel.merge(`bus/${id}`, { free: true })]);
   const readBoarding = async (day, route) => (await panel.get(`boarding/${day}_${route}`)).data;
   const saveBoarding = ({ day, route, name, aboard, missing }) => panel.commit([panel.set(`boarding/${day}_${route}`, { day, month: day.slice(0, 7), route, name, aboard, missing, at: SERVER_TIME })]);
   const listBoarding = async (month) => (await panel.list("boarding", { where: ["month", "EQUAL", month], limit: 1000 })).map(({ data }) => data);
+
+  // ------------------------------------------------------------ Panel: visitas
+  const visitsOf = (rows) => rows.map(({ id, data }) => ({ id, ...data }));
+  const listNewVisits = async () => visitsOf(await panel.list("visits", { where: ["status", "EQUAL", "new"], limit: 200 }));
+  const countNewVisits = () => panel.count("visits", ["status", "EQUAL", "new"]);
+  /** Visitas que llegan entre dos fechas, incluidas las dos. */
+  const listVisits = async (from, to = from) => visitsOf(await panel.list("visits", { where: [["day", "GREATER_THAN_OR_EQUAL", from], ["day", "LESS_THAN_OR_EQUAL", to]], limit: 1000 }));
+  /** [status]: "yes" o "no". Solo el propietario; la persona lo ve en su teléfono. */
+  const decideVisit = ({ id }, status, reply = "") => panel.commit([panel.merge(`visits/${id}`, { status, reply: reply.trim(), decidedAt: SERVER_TIME })]);
 
   // ------------------------------------------------------------ Panel: empleados
   /** { password, login, key, name, phone, dept, changedAt } o null. */
@@ -311,9 +353,9 @@ export function createPeople(core) {
   const saveDepts = (depts) => changePortal("settings", () => ({ depts }));
 
   return {
-    signUp, saveProfile, changePassword, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, readRules, leaveQuestion,
+    signUp, saveProfile, changePassword, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, sendVisit, readVisits, readRules, leaveQuestion,
     openRules, saveRules, listQuestions, countQuestions, removeQuestion, saveExtra, listExtra, readExtra, listSigned, removeExtra, saveWorked, joinExtraFor,
-    listRiders, countRiders, readBoarding, saveBoarding, listBoarding,
+    listRiders, countRiders, countStops, freeRider, listNewVisits, countNewVisits, listVisits, decideVisit, readBoarding, saveBoarding, listBoarding,
     readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, newEmployeePassword, removePerson, saveJoin, saveDepts,
   };
 }

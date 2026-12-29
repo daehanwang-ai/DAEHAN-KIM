@@ -40,6 +40,25 @@ test("camión: quién se espera ese día", () => {
   assert.deepEqual(gente.rideDays(rider, "2027-01-07", 4), ["2027-01-07", "2027-01-08", "2027-01-11", "2027-01-12"], "los siguientes días que le toca");
 });
 
+test("camión: la parada se elige una vez; se puede mover si transporte lo permite o si ya no está publicada", () => {
+  const routes = [{ id: "ruta1", stops: [{ name: "Alameda" }, { name: "Centro" }] }];
+  const ride = { route: "ruta1", stop: "Alameda", free: false };
+  assert.equal(gente.canMove(ride, routes), false);
+  assert.equal(gente.canMove({ ...ride, free: true }, routes), true);
+  assert.equal(gente.canMove({ ...ride, stop: "La que quitaron" }, routes), true);
+  assert.equal(gente.canMove({ ...ride, route: "ruta9" }, routes), true);
+});
+
+test("visitas: revisa los datos y limpia las placas", () => {
+  const today = "2026-12-28";
+  const visit = { name: "Juan Pérez", people: "2", plates: "", day: "2026-12-29", time: "", reason: "" };
+  const wrong = (change) => gente.visitProblem({ ...visit, ...change }, today)?.field ?? null;
+  assert.equal(wrong({}), null);
+  assert.deepEqual([wrong({ name: "J" }), wrong({ people: "0" }), wrong({ people: "2.5" }), wrong({ people: "51" }), wrong({ people: "" }), wrong({ day: "" }), wrong({ day: "2026-12-27" }), wrong({ day: "2027-02-01" })], ["name", "people", "people", "people", "people", "day", "day", "day"]);
+  assert.equal(gente.cleanPlates(" abc-123-d,  xyz.987 "), "ABC-123-D, XYZ 987");
+  assert.deepEqual([gente.peopleTitle(1), gente.peopleTitle(3)], ["1 persona", "3 personas"]);
+});
+
 test("lista de personas: columnas en cualquier orden, encabezados en español o coreano, y departamentos nuevos", () => {
   const read = (raw) => padron.readPeople(raw, depts);
   const own = read("No. empleado\tNombre\tDepartamento\tCelular\tContraseña\n00451\tAna López\tManufactura\t442 123 4567\tclave-1a\n452\tJuan Pérez\tlogistica\t\t\n453\tKim\tCalidad\t\t\n454\tEva\tCALIDAD\t123\t\n");

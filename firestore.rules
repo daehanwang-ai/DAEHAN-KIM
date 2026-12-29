@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // =============================================================================
-// SEMEX web · Reglas de seguridad de Firestore (v7)
+// SEMEX web · Reglas de seguridad de Firestore (v8)
 //
 // Empleados: su número y una contraseña. El teléfono calcula con ambos una clave de 256 bits (login); solo quien
 //   conoce la contraseña puede abrir login/{clave}, que entrega la llave de la persona, su nombre y su departamento.
@@ -9,13 +9,16 @@ rules_version = '2';
 //   números de su lista (roster). Un número dado de baja (left) no se puede volver a registrar.
 //   Cada envío gasta un recibo (receipts) que depende de la llave, del día y del área: por eso cabe un solo envío por
 //   persona y día. La llave no cambia con la contraseña, así que tampoco cambian el historial ni ese límite.
+//   En limpieza, mantenimiento y dormitorio se pide por zona o por servicio: un recibo al día por cada uno.
 //   Al cambiar la contraseña o eliminar la cuenta, login/{clave} desaparece y los teléfonos anteriores ya no envían.
 // Quién escribió: el envío no lleva número, el proveedor no puede saberlo. El propietario sí ve de quién es un VOC
 //   (el recibo lo dice), pero no una calificación, un ánimo ni un voto.
 // Votos (encuestas, "voy a comer", "me gustó", "enterado", reportes del camión): uno por persona y pregunta, que puede
 //   cambiar. El talón (stubs) demuestra quién vota y nadie lo puede leer; el voto que se cuenta solo dice qué eligió.
 // Tiempo extra: RH y el propietario ven quién se inscribió; los demás, solo cuántos (el total sale de los votos).
-// Camión: quien se inscribe acepta que transporte vea su nombre y su celular. Nadie más los ve.
+// Camión: cada persona elige su parada una sola vez; transporte puede permitirle elegir otra. Quien se inscribe acepta
+//   que transporte vea su nombre y su celular. Nadie más los ve.
+// Visitas: las registra quien tiene cuenta y solo el propietario las autoriza. Vigilancia las ve, sin poder decidir.
 // Reglamento: se guarda cifrado. La llave está en gate y solo la recibe quien tiene cuenta, al firmar con su talón.
 // Paneles: una contraseña por área (cuenta de Firebase Authentication). access/{área} dice qué cuenta vale.
 //   Al cambiar la contraseña cambia la cuenta, y las sesiones anteriores dejan de servir en ese momento.
@@ -60,14 +63,14 @@ service cloud.firestore {
 
     match /receipts/{id} {
       allow create: if isReceipt(id, request.resource.data);
-      allow get: if isOwner() && resource.data.slot.matches('^.{10}_voc$'); // quién escribió un VOC
+      allow get: if isOwner() && resource.data.slot.matches('^.{10}_(voc|ask_[a-z]+_[a-z]+)$'); // quién escribió un VOC
     }
     function isReceipt(id, d) {
       return d.keys().hasOnly(['key', 'login', 'number', 'slot', 'item', 'createdAt'])
         && d.createdAt == request.time
         && isNewId(d.item)
         && d.slot[0:10] == today()
-        && d.slot[10:d.slot.size()].matches('^_(voc|(rate|cheer)_[a-z]+)$')
+        && d.slot[10:d.slot.size()].matches('^_(voc|(rate|cheer)_[a-z]+|ask_[a-z]+_[a-z]+|visit_[0-9])$')
         && isHex(d.key)
         && id == receiptOf(d.key, d.slot)
         && isPerson(d);
@@ -104,7 +107,7 @@ service cloud.firestore {
         && d.keys().hasOnly(['area', 'kind', 'item', 'stars', 'text', 'createdAt'])
         && d.createdAt == request.time
         && isArea(d.area)
-        && d.kind in ['rate', 'voc', 'cheer']
+        && d.kind in ['rate', 'voc', 'cheer', 'visit']
         && d.stars is int
         && d.text is string && d.text.size() <= 120
         && receipt(receiptOf(key, slot)).item == d.item;
@@ -239,19 +242,36 @@ service cloud.firestore {
     match /bus/{id} {
       allow get: if isHex(id); // solo la persona puede calcular su identificador
       allow list: if manages('transporte');
-      allow create: if isRider(id, request.resource.data);
-      allow update: if isRider(id, request.resource.data) || (isOwner() && onlyChanges(['name', 'phone', 'dept']));
-      allow delete: if isOwner() || freshStub(id).at == request.time;
+      allow create: if isRider(id, request.resource.data) && request.resource.data.free == false;
+      allow update: if (isRider(id, request.resource.data) && keepsStop(request.resource.data))
+        || (isOwner() && onlyChanges(['name', 'phone', 'dept'])) || (manages('transporte') && onlyChanges(['free']));
+      // Borrar la inscripción de todas las semanas serviría para elegir otra parada: quien ya no sube la deja sin días
+      allow delete: if isOwner() || (resource.data.when != 'week' && freshStub(id).at == request.time);
+    }
+    // La ruta y la parada se eligen una vez. Se pueden cambiar si transporte lo permitió (free) o si esa parada ya no está publicada
+    function keepsStop(d) {
+      let old = resource.data;
+      let isSame = [d.route, d.stop] == [old.route, old.stop];
+      return d.when != 'week'
+        || (isSame && (d.free == false || d.free == old.free))
+        || (d.free == false && (old.free || isGone(old.route + '|' + old.stop)));
+    }
+    // stops: "ruta|parada" y el último día en que se publica; lo escribe la página con cada ruta que se guarda
+    function isGone(stop) {
+      let part = portal().get('transporte', {});
+      return 'stops' in part && (!(stop in part.stops) || part.stops[stop] < today());
     }
     // when: "week", todas las semanas, o una fecha, por ejemplo un domingo de tiempo extra
     function isRider(id, d) {
       let stub = freshStub(id);
       let person = get(/databases/$(database)/documents/login/$(stub.login)).data;
-      return d.keys().hasOnly(['list', 'when', 'route', 'stop', 'days', 'skip', 'number', 'name', 'phone', 'dept', 'at'])
+      return d.keys().hasOnly(['list', 'when', 'route', 'stop', 'days', 'skip', 'free', 'number', 'name', 'phone', 'dept', 'at'])
         && d.at == request.time && stub.at == request.time
         && stub.about == 'bus/' + d.when
         && d.when.matches('^(week|20[0-9]{2}-[0-9]{2}-[0-9]{2})$')
-        && d.route.matches('^[0-9a-z-]{1,40}$') && d.list == d.when + '|' + d.route
+        && d.route.matches('^[0-9a-z-]{1,40}$')
+        && d.list == (d.when == 'week' && d.days.size() == 0 ? 'off' : d.when) + '|' + d.route // sin días: ya no sube, no se cuenta
+        && d.free is bool
         && d.stop is string && d.stop.size() >= 1 && d.stop.size() <= 80
         && d.days is list && d.days.size() <= 7
         && d.skip is list && d.skip.size() <= 60
@@ -269,6 +289,37 @@ service cloud.firestore {
         && d.at == request.time
         && d.aboard is list && d.aboard.size() <= 300
         && d.missing is list && d.missing.size() <= 300;
+    }
+
+    // ---------------------------------------------------------- Visitas
+    match /visits/{id} {
+      allow get: if isNewId(id); // el identificador es secreto y solo lo recibe quien registró la visita
+      allow list: if manages('vigilancia');
+      allow create: if isNewId(id) && isVisit(id, request.resource.data);
+      allow update: if isOwner() && isDecision(request.resource.data);
+      allow delete: if isOwner();
+    }
+    // Quién la pide sale de su cuenta: nadie registra una visita a nombre de otra persona
+    function isVisit(id, d) {
+      let paper = receipt(d.receipt);
+      let host = get(/databases/$(database)/documents/login/$(paper.login)).data;
+      return d.keys().hasOnly(['name', 'people', 'plates', 'day', 'time', 'reason', 'number', 'host', 'phone', 'dept', 'status', 'reply', 'receipt', 'createdAt'])
+        && d.createdAt == request.time
+        && isHex(d.receipt) && paper.item == id && paper.slot.matches('^' + today() + '_visit_[0-9]$')
+        && [d.number, d.host, d.phone, d.dept] == [paper.number, host.name, host.phone, host.dept] && isComplete(host)
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 60
+        && d.people is int && d.people >= 1 && d.people <= 50
+        && d.plates.matches('^[A-Z0-9 ,-]{0,60}$')
+        && d.day.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') && d.day >= today()
+        && d.time.matches('^([0-9]{2}:[0-9]{2})?$')
+        && d.reason is string && d.reason.size() <= 120
+        && d.status == 'new' && d.reply == '';
+    }
+    function isDecision(d) {
+      return onlyChanges(['status', 'reply', 'decidedAt'])
+        && d.status in ['yes', 'no']
+        && d.reply is string && d.reply.size() <= 1000
+        && d.decidedAt == request.time;
     }
 
     // ---------------------------------------------------------- Reglamento
@@ -309,8 +360,9 @@ service cloud.firestore {
         allow get: if isNewId(id);
         allow list: if manages(area);
         allow create: if isArea(area) && isNewId(id) && isVoc(request.resource.data)
-          && usesReceipt(request.resource.data, today() + '_voc', id);
-        allow update: if (manages(area) && (isReply(request.resource.data) || isSeen(request.resource.data))) || isVerdict(id, request.resource.data);
+          && (usesReceipt(request.resource.data, today() + '_voc', id)
+            || (isAsk(area, request.resource.data) && usesReceipt(request.resource.data, askSlot(area, request.resource.data), id)));
+        allow update: if (manages(area) && (isReply(request.resource.data) || isSeen(request.resource.data))) || isVerdict(area, id, request.resource.data);
         allow delete: if isOwner();
 
         match /photo/{n} { // 1: la que envió la persona. 2: la del trabajo terminado
@@ -372,10 +424,22 @@ service cloud.firestore {
       let day = today();
       return d.createdAt == request.time && d.day == day && d.week == week() && d.month == day[0:7];
     }
+    // Solicitudes: una al día por zona de la planta o por servicio del dormitorio, aparte del VOC del día
+    function zones() {
+      return ['lobby', 'comedor', 'cleanroom', 'lockers', 'dock', 'oficinas', 'almacen', 'banos', 'comunes', 'otra'];
+    }
+    function services() {
+      return ['internet', 'agua', 'gas', 'luz', 'clima', 'muebles', 'limpieza', 'llaves', 'mantenimiento', 'convivencia', 'seguridad', 'otro'];
+    }
+    function isAsk(area, d) {
+      return area == 'dormitorio' ? d.topic in services() : area in ['limpieza', 'mantenimiento'] && d.get('zone', '') in zones();
+    }
+    function askSlot(area, d) { return d.day + '_ask_' + area + '_' + (area == 'dormitorio' ? d.topic : d.get('zone', '')); }
     function isVoc(d) {
-      return d.keys().hasOnly(['day', 'week', 'month', 'topic', 'place', 'text', 'photo', 'urgent', 'contact', 'status', 'reply', 'receipt', 'createdAt'])
+      return d.keys().hasOnly(['day', 'week', 'month', 'topic', 'zone', 'place', 'text', 'photo', 'urgent', 'contact', 'status', 'reply', 'receipt', 'createdAt'])
         && isDated(d)
         && d.topic.matches('^[a-z]{1,20}$')
+        && d.get('zone', '').matches('^[a-z]{0,20}$')
         && d.place is string && d.place.size() <= 80
         && d.text is string && d.text.size() >= 5 && d.text.size() <= 1000
         && d.photo is bool
@@ -394,7 +458,7 @@ service cloud.firestore {
         && d.keys().hasOnly(['data']) && d.data is bytes && d.data.size() <= 700000;
     }
     // La persona que lo envió dice si quedó resuelto. Si no, el VOC se vuelve a abrir
-    function isVerdict(id, d) {
+    function isVerdict(area, id, d) {
       let stub = freshStub(d.proof);
       return d.diff(resource.data).affectedKeys().hasOnly(['verdict', 'again', 'verdictAt', 'proof', 'status'])
         && resource.data.status == 'done'
@@ -404,7 +468,7 @@ service cloud.firestore {
         && d.verdictAt == request.time
         && stub.at == request.time
         && stub.about == 'voc/' + id
-        && receiptOf(stub.key, resource.data.day + '_voc') == resource.data.receipt;
+        && resource.data.receipt in [receiptOf(stub.key, resource.data.day + '_voc'), receiptOf(stub.key, askSlot(area, resource.data))];
     }
     function isVote(area, id, d) {
       let stub = freshStub(id);
@@ -455,7 +519,8 @@ service cloud.firestore {
     function isMyPart(d) {
       return isArea(d.last) && holds(d.last)
         && d.diff(resource.data).affectedKeys().hasOnly([d.last, 'last'])
-        && d[d.last].keys().hasOnly(['posts', 'wall', 'board', 'dishes', 'rulesAt'])
+        && d[d.last].keys().hasOnly(['posts', 'wall', 'board', 'dishes', 'rulesAt', 'stops'])
+        && d[d.last].get('stops', {}) is map && d[d.last].get('stops', {}).size() <= 3200
         && fits(d[d.last], 'posts', 40) && fits(d[d.last], 'wall', 12)
         && fits(d[d.last], 'board', 40) && fits(d[d.last], 'dishes', 200);
     }

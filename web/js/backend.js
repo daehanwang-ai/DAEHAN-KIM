@@ -1,7 +1,7 @@
 // Único archivo que conoce Firebase. El resto de la página usa las funciones que devuelve createBackend().
 // La versión de demostración (demo/backend.js) ofrece las mismas funciones con datos de ejemplo.
 import { createPeople } from "./backend-gente.js";
-import { addDays, AREA_IDS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, Problem, ratingTags, slotOf } from "./logic.js";
+import { addDays, AREA_IDS, AREAS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, Problem, ratingTags, slotOf, stopsOf, tilesOf } from "./logic.js";
 import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 
 const FILE_BYTES = 900_000;
@@ -95,21 +95,21 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
     return sentOf(await open.list(path, { after: open.nameOf(`${path}/${day}`) }));
   }
 
-  /** Guarda un envío y gasta el recibo de hoy. Si ya había uno: Problem("used"). */
-  async function send(kind, area, { stars = 0, text = "", build, more = () => [] }, isRetry = false) {
+  /** Guarda un envío y gasta el recibo de hoy. Si ya había uno: Problem("used"). [tile]: la zona, el servicio o el número de visita, si el límite va por eso. */
+  async function send(kind, area, { stars = 0, text = "", tile = "", build, more = () => [] }, isRetry = false) {
     const session = me();
     if (!session) throw new Problem("stale");
     const day = dayOf(serverNow());
-    const slot = slotOf(day, kind, area);
+    const slot = slotOf(day, kind, area, tile);
     const item = newId(serverNow(), random(16));
     const receipt = await sha256(`${session.key}|${slot}`);
-    const collection = { rate: "ratings", voc: "voc", cheer: "cheers" }[kind];
+    const path = kind === "visit" ? `visits/${item}` : `areas/${area}/${{ rate: "ratings", voc: "voc", ask: "voc", cheer: "cheers" }[kind]}/${item}`;
     const sentPath = `personal/${session.key}/sent/${slot}`;
     try {
       await open.commit([
         open.create(`receipts/${receipt}`, { key: session.key, login: session.login, number: session.number, slot, item, createdAt: SERVER_TIME }),
-        open.create(`areas/${area}/${collection}/${item}`, { ...build(day), receipt, createdAt: SERVER_TIME }),
-        open.create(sentPath, { area, kind, item, stars, text: text.slice(0, 120), createdAt: SERVER_TIME }),
+        open.create(path, { ...build(day), receipt, createdAt: SERVER_TIME }),
+        open.create(sentPath, { area, kind: kind === "ask" ? "voc" : kind, item, stars, text: text.slice(0, 120), createdAt: SERVER_TIME }),
         ...more(item),
       ]);
       return item;
@@ -123,7 +123,8 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
       if (error.code !== "denied") throw error;
       if (isRetry) throw new Problem("stale");
       await openPortal(); // pudo cambiar el día a medianoche
-      return send(kind, area, { stars, text, build, more }, true);
+      await checkMe(true); // o el propietario cambió su departamento
+      return send(kind, area, { stars, text, tile, build, more }, true);
     }
   }
   const dated = (day) => ({ day, week: mondayOf(day), month: monthOf(day) });
@@ -132,9 +133,10 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
     const clean = { stars, option, menu, aspect, comment: comment.trim() };
     return send("rate", area, { stars, text: clean.comment, build: (day) => ({ day, ...clean, tags: ratingTags({ day, ...clean }) }) });
   };
-  const sendVoc = (area, { topic, place, text, contact, photo, urgent = false }) => send("voc", area, {
-    text: text.trim(),
-    build: (day) => ({ ...dated(day), topic, place: place.trim(), text: text.trim(), contact: contact.trim(), photo: Boolean(photo), urgent, status: "new", reply: "" }),
+  /** Un VOC o, en las áreas con zonas o servicios, una solicitud: una al día por cada uno. */
+  const sendVoc = (area, { topic, zone = "", place, text, contact, photo, urgent = false }) => send(tilesOf(AREAS[area]).length ? "ask" : "voc", area, {
+    text: text.trim(), tile: zone || topic,
+    build: (day) => ({ ...dated(day), topic, ...(zone && { zone }), place: place.trim(), text: text.trim(), contact: contact.trim(), photo: Boolean(photo), urgent, status: "new", reply: "" }),
     more: (item) => (photo ? [open.create(`areas/${area}/voc/${item}/photo/1`, { data: photo })] : []),
   });
   const sendCheer = (area, text) => send("cheer", area, { text: text.trim(), build: (day) => ({ ...dated(day), text: text.trim() }) });
@@ -311,6 +313,7 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
       const portal = await panel.get("public/portal");
       const old = portal.data?.[key] ?? {};
       const data = { [key]: { ...old, ...change(old) }, ...(key !== "settings" && { last: key }) };
+      if (key === "transporte") data.transporte.stops = stopsOf(data.transporte.posts ?? []); // el servidor sabe si la parada de cada quien sigue publicada
       try {
         await panel.commit([portal.data ? panel.merge("public/portal", data, portal.updateTime) : panel.create("public/portal", data), ...more]);
         return;
@@ -447,7 +450,7 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
   const readVocAuthor = async (voc) => (await panel.get(`receipts/${voc.receipt}`)).data?.number ?? null;
   const saveAreas = (areas, medical) => changePortal("settings", () => ({ areas, medical }));
   const saveDesign = (design) => changePortal("settings", () => ({ design }));
-  const people = createPeople({ open, panel, storage, files, crypto, sha256, random, loginOf, me, checkMe, sign, changePortal, serverNow, now, isRecent });
+  const people = createPeople({ open, panel, storage, files, crypto, sha256, random, loginOf, me, checkMe, send, sign, changePortal, serverNow, now, isRecent });
 
   return {
     serverNow, openPortal, readFile,

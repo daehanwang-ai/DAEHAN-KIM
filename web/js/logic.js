@@ -14,6 +14,11 @@ const CLOSED = ["closed", "Sin servicio"]; // un día en que el área no opera: 
 const OTHER = ["otro", "Otro"];
 const WINDOW = { title: "Atención ahora", example: "Ventanilla principal", daily: true, states: [["abierta", "Abierta", "good"], ["cerrada", "Cerrada", "bad"]] };
 
+/** Zonas de la planta para reportar en Limpieza y en Mantenimiento: [id, nombre, icono]. Las mismas que acepta firestore.rules. */
+const ZONES = [["lobby", "Lobby", "door"], ["comedor", "Comedor", "food"], ["cleanroom", "Cuarto limpio", "lab"], ["lockers", "Lockers", "locker"], ["dock", "Dock de carga", "truck"], ["oficinas", "Oficinas", "desk"], ["almacen", "Almacén", "store"], ["banos", "Baños", "toilet"], ["comunes", "Áreas comunes", "walk"], ["otra", "Otra zona", "more"]];
+/** Lo que la empresa atiende en el dormitorio. */
+const SERVICES = [["internet", "Internet", "wifi"], ["agua", "Agua", "water"], ["gas", "Gas", "fire"], ["luz", "Luz", "bulb"], ["clima", "Clima", "cold"], ["muebles", "Muebles y aparatos", "chair"], ["limpieza", "Limpieza y blancos", "laundry"], ["llaves", "Llaves y accesos", "key"], ["mantenimiento", "Reparaciones", "tools"], ["convivencia", "Ruido o convivencia", "sound"], ["seguridad", "Seguridad", "shield"], ["otro", "Otro", "more"]];
+
 /** Los identificadores (comedor, sabor...) se guardan en la base de datos: no cambiarlos. */
 export const AREAS = {
   comedor: {
@@ -35,27 +40,27 @@ export const AREAS = {
   },
   limpieza: {
     name: "Limpieza y baños", hint: "Baños, pasillos y áreas comunes", color: "#2F7D32", icon: "clean", kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
-    question: "¿Qué tan limpio estuvo hoy?", place: "Baño o zona",
-    options: [["banos", "Baños"], ["comunes", "Áreas comunes"]],
+    question: "¿Qué tan limpio estuvo hoy?", place: "Lugar exacto", zones: ZONES,
+    options: ZONES,
     aspects: [["limpieza", "Limpieza"], ["insumos", "Papel y jabón"], ["olor", "Olor"], ["frecuencia", "Frecuencia"]],
     board: { title: "Estado de baños y áreas", example: "Baño planta 1", states: [["limpio", "Limpio", "good"], ["proceso", "En limpieza", "warn"], ["cerrado", "Fuera de servicio", "bad"]] },
     topics: [["bano", "Baño sucio"], ["insumos", "Falta papel o jabón"], ["basura", "Basura"], ["olor", "Mal olor"], ["plagas", "Plagas"], OTHER],
   },
   mantenimiento: {
     name: "Mantenimiento", hint: "Luz, agua, clima y reparaciones", color: "#92580C", icon: "tools", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
-    question: "¿Cómo te atendió mantenimiento?", place: "Lugar exacto",
+    question: "¿Cómo te atendió mantenimiento?", place: "Lugar exacto", zones: ZONES,
     options: [],
     aspects: [["rapidez", "Rapidez"], ["calidad", "Calidad del trabajo"], ["trato", "Trato"]],
     board: { title: "Equipos e instalaciones", example: "Clima del comedor", states: [["bien", "Funciona", "good"], ["reparacion", "En reparación", "warn"], ["fuera", "Fuera de servicio", "bad"]] },
     topics: [["luz", "Luz o electricidad"], ["agua", "Agua o fugas"], ["clima", "Clima"], ["mobiliario", "Puertas y muebles"], ["riesgo", "Riesgo de accidente"], OTHER],
   },
   dormitorio: {
-    name: "Dormitorio", hint: "Habitaciones y convivencia", color: "#4F46E5", icon: "bed", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
-    question: "¿Cómo estuvo tu estancia hoy?", place: "Edificio y habitación",
+    name: "Dormitorio", hint: "Internet, agua, gas y reparaciones", color: "#4F46E5", icon: "bed", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, DOCUMENT],
+    question: "¿Cómo estuvo tu estancia hoy?", place: "Edificio y habitación", services: SERVICES,
     options: [],
     aspects: [["limpieza", "Limpieza"], ["ruido", "Ruido"], ["agua", "Agua y clima"], ["seguridad", "Seguridad"], ["muebles", "Muebles"]],
     board: { title: "Servicios del dormitorio", example: "Lavadora 1", states: [["libre", "Disponible", "good"], ["ocupado", "Ocupado", "warn"], ["fuera", "Fuera de servicio", "bad"]] },
-    topics: [["mantenimiento", "Mantenimiento"], ["limpieza", "Limpieza"], ["agua", "Agua o clima"], ["convivencia", "Ruido o convivencia"], ["seguridad", "Seguridad"], OTHER],
+    topics: SERVICES,
   },
   vigilancia: {
     name: "Vigilancia y accesos", hint: "Entradas, gafetes y estacionamiento", color: "#334155", icon: "shield", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, FOUND, DOCUMENT],
@@ -91,6 +96,8 @@ export const AREAS = {
   },
 };
 export const AREA_IDS = Object.keys(AREAS);
+/** Lo que se elige con un botón al reportar en un área: su zona o el servicio del dormitorio. Vacío en las demás. */
+export const tilesOf = ({ zones, services }) => zones ?? services ?? [];
 
 export const STAR_WORDS = ["", "Muy malo", "Malo", "Regular", "Bueno", "Excelente"];
 export const STATUS = { new: "Recibido", progress: "En proceso", done: "Resuelto" };
@@ -101,7 +108,7 @@ export const REPLIES = [
   ["Atendido", "Ya quedó atendido. Si vuelve a ocurrir, envíanos otro VOC.", "done"],
   ["Sugerencia", "Gracias por tu sugerencia. La tomaremos en cuenta en la planeación de este mes.", "done"],
 ];
-export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, password: 40, stops: 80, stop: 80, board: 40, row: 40, note: 80, dish: 80, dishes: 200, catalog: 4000, phone: 20, again: 300, options: 6, option: 60 };
+export const LIMITS = { comment: 300, voc: 1000, place: 80, contact: 80, plates: 60, reason: 120, people: 50, cheer: 200, reply: 1000, title: 80, post: 1000, notice: 1000, posts: 40, wall: 12, password: 40, stops: 80, stop: 80, board: 40, row: 40, note: 80, dish: 80, dishes: 200, catalog: 4000, phone: 20, again: 300, options: 6, option: 60 };
 export const LATE_HOURS = 72;
 
 // ---------------------------------------------------------------- Fechas (Querétaro: UTC-6 todo el año)
@@ -141,7 +148,7 @@ export function likelyOption(areaId, ms) {
   const hour = Number(clockOf(ms).slice(0, 2));
   if (areaId === "comedor") return hour >= 4 && hour < 11 ? "desayuno" : hour >= 11 && hour < 18 ? "comida" : "cena";
   if (areaId === "transporte") return hour >= 4 && hour < 13 ? "entrada" : "salida";
-  return AREAS[areaId].options[0]?.[0] ?? "";
+  return ""; // la zona la elige la persona
 }
 
 // ---------------------------------------------------------------- Periodos del tablero
@@ -185,8 +192,11 @@ export const isClosedTag = (tag, today) => {
 };
 
 // ---------------------------------------------------------------- Envíos de los empleados
-/** Espacio que ocupa un envío: solo cabe uno por persona. VOC: uno al día en total; estrellas y ánimos: uno al día por área. */
-export const slotOf = (day, kind, areaId) => (kind === "voc" ? `${day}_voc` : `${day}_${kind}_${areaId}`);
+/**
+ * Espacio que ocupa un envío: solo cabe uno por persona. VOC: uno al día en total; estrellas y ánimos: uno al día por área;
+ * solicitudes: una al día por zona o servicio ([item]); visitas: de la 0 a la 9.
+ */
+export const slotOf = (day, kind, areaId, item = "") => ({ voc: `${day}_voc`, ask: `${day}_ask_${areaId}_${item}`, visit: `${day}_visit_${item}` })[kind] ?? `${day}_${kind}_${areaId}`;
 
 /** Identificador imposible de adivinar que ordena lo más nuevo primero. */
 export function newId(ms, random) {
@@ -209,13 +219,16 @@ export function ratingTags({ day, stars, option, menu = "", aspect, comment }) {
 export function ratingProblem(areaId, { stars, option, aspect, comment }) {
   const { options } = AREAS[areaId];
   if (!(stars >= 1 && stars <= 5)) return "Toca las estrellas para calificar.";
-  if (options.length && !options.some(([id]) => id === option)) return "Elige qué servicio calificas.";
+  if (options.length && !options.some(([id]) => id === option)) return "Elige qué calificas.";
   if (stars <= 2 && !aspect) return "Elige qué falló. Así el proveedor sabe qué corregir.";
   if (comment.trim().length > LIMITS.comment) return `El comentario no puede pasar de ${LIMITS.comment} caracteres.`;
   return null;
 }
-export function vocProblem({ topic, text }) {
-  if (!topic) return "Elige de qué se trata.";
+export function vocProblem({ topic, text, zone, place = "" }, areaId = "general") {
+  const { zones, services } = AREAS[areaId];
+  if (zones && !zone) return "Elige la zona.";
+  if (!topic) return services ? "Elige qué necesitas." : "Elige de qué se trata.";
+  if (services && place.trim().length < 2) return "Escribe tu edificio y habitación.";
   if (text.trim().length < 5) return "Cuéntanos un poco más: al menos 5 caracteres.";
   return null;
 }
@@ -303,6 +316,9 @@ export const isExpired = (post, today) => post.to < today;
 export const routeName = ({ title, shift }) => [title, shift].filter(Boolean).join(", ");
 /** "Turno 1, 05:50 a 07:15" */
 export const routeTimes = ({ shift, stops }) => [shift, stops.length > 0 && `${stops[0].time} a ${stops.at(-1).time}`].filter(Boolean).join(", ");
+
+/** "ruta|parada" → último día en que se publica. Con esto el servidor sabe si la parada que alguien eligió sigue existiendo. */
+export const stopsOf = (posts) => Object.fromEntries(posts.filter(({ kind }) => kind === "route").flatMap(({ id, stops = [], to }) => stops.map(({ name }) => [`${id}|${name}`, to])));
 
 // ---------------------------------------------------------------- Estado en vivo, platillos y materiales
 export const CONTAINS = [["gluten", "Gluten"], ["leche", "Leche"], ["huevo", "Huevo"], ["soya", "Soya"], ["cacahuate", "Cacahuate"], ["nueces", "Nueces"], ["pescado", "Pescado"], ["mariscos", "Mariscos"], ["ajonjoli", "Ajonjolí"], ["cerdo", "Cerdo"], ["res", "Res"], ["picante", "Picante"]];
@@ -474,7 +490,7 @@ export function searchPortal(areas, search, today) {
   const found = [];
   for (const area of areas) {
     const add = (title, note, query = "") => found.push({ area, title, note, query });
-    const { name, hint, topics, options } = AREAS[area.id];
+    const { name, hint, topics, options, zones = [] } = AREAS[area.id];
     if (matches(area.name, name, hint, area.words)) add(area.name, hint);
     for (const post of area.posts.filter((each) => isLive(each, today))) {
       const stop = post.stops.find((each) => matches(each.name));
@@ -484,6 +500,7 @@ export function searchPortal(areas, search, today) {
     for (const dish of area.dishes.filter(({ day }) => day >= today)) if (matches(dish.name)) add(dish.name, `${dayTitle(dish.day, today)}, ${labelOf(options, dish.meal)}`);
     for (const row of area.board) if (matches(row.name)) add(row.name, area.name);
     for (const [id, label] of topics) if (id !== OTHER[0] && matches(label, area.topicWords?.[id])) add(`Reportar: ${label}`, area.name, `t=${id}`);
+    for (const [id, label] of zones) if (matches(label, area.topicWords?.[id])) add(`Reportar: ${label}`, area.name, `z=${id}`);
   }
   const mro = areas.find(({ id }) => id === "mro");
   if (mro) found.push({ area: mro, title: "Buscar en la lista de MRO", note: search.trim(), query: `q=${encodeURIComponent(search.trim())}` });
@@ -511,6 +528,15 @@ export function vocStats(vocs, now) {
     reopened: open.filter(isReopened).length,
     hours: answered.length ? answered.reduce((sum, voc) => sum + (voc.repliedAt - voc.createdAt), 0) / answered.length / HOUR : null,
   };
+}
+/** Cuántas solicitudes hay por zona o servicio, de más a menos: [{ id, label, count, open }]. Las de antes de elegir zona van al final. */
+export function countTiles(area, vocs) {
+  const tiles = tilesOf(area);
+  const tileOf = (voc) => (area.zones ? voc.zone ?? "" : voc.topic);
+  const rows = tiles.map(([id, label]) => ({ id, label, own: vocs.filter((voc) => tileOf(voc) === id) })).sort((a, b) => b.own.length - a.own.length);
+  const others = vocs.filter((voc) => !tiles.some(([id]) => id === tileOf(voc)));
+  return [...rows, { id: "", label: area.zones ? "Sin zona" : "Otro", own: others }].filter(({ own }) => own.length)
+    .map(({ id, label, own }) => ({ id, label, count: own.length, open: own.filter(({ status }) => status !== "done").length }));
 }
 /** El proveedor lo dio por resuelto y la persona todavía no dice si quedó. */
 export const needsVerdict = (voc) => voc.status === "done" && !(voc.verdictAt >= voc.updatedAt);

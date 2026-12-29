@@ -51,7 +51,7 @@ function App() {
   return html`<${Header} page=${page} /><main>
     ${page === "mis" ? html`<${AccountPage} />` : page === "extra" ? html`<${ExtraPage} />` : page === "calendario" ? html`<${CalendarPage} />` : page === "aviso" ? html`<${NoticePage} key=${id} id=${id} />` : page === "buscar" ? html`<${SearchPage} />`
       : page === "reglas" ? html`<${Later} load=${loadChat} name="ChatPage" />`
-      : isArea ? html`<${AreaPage} key=${`${id}?${params}`} id=${id} place=${params.get("l") ?? ""} search=${params.get("q") ?? ""} topic=${params.get("t") ?? ""} />` : html`<${Home} />`}
+      : isArea ? html`<${AreaPage} key=${`${id}?${params}`} id=${id} place=${params.get("l") ?? ""} search=${params.get("q") ?? ""} topic=${params.get("t") ?? ""} zone=${params.get("z") ?? ""} />` : html`<${Home} />`}
   </main><${TabBar} page=${page} /><${Pops} /><${Toasts} />`;
 }
 

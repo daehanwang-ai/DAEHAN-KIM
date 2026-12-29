@@ -212,6 +212,51 @@ test("VOC: foto con límite, respuesta solo del área y sin tocar lo que escribi
   assert.deepEqual([last.status, last.reply, last.repliedAt], ["done", "Ya quedó.", first.repliedAt]);
 });
 
+test("solicitudes: una al día por zona o por servicio, aparte del VOC del día; el propietario sabe de quién son", async () => {
+  const [phone, other] = [await site.employee("2610"), await site.employee("2611")];
+  const ask = (who, area, change) => who.sendVoc(area, { ...voc, place: "Edificio A, 203", ...change });
+  await phone.sendVoc("comedor", voc); // el VOC del día no estorba
+  const wifi = await ask(phone, "dormitorio", { topic: "internet" });
+  await ask(phone, "dormitorio", { topic: "gas" });
+  await assert.rejects(ask(phone, "dormitorio", { topic: "internet" }), problem("used"), "el mismo servicio");
+  await ask(phone, "limpieza", { topic: "basura", zone: "lobby" });
+  await ask(phone, "limpieza", { topic: "basura", zone: "dock" });
+  await ask(phone, "mantenimiento", { topic: "luz", zone: "lobby", photo: bytes(100) });
+  await assert.rejects(ask(phone, "limpieza", { topic: "olor", zone: "lobby" }), problem("used"), "la misma zona, con otro tema");
+  const [sent] = (await site.owner.listVoc("dormitorio", "status", "new")).filter(({ id: item }) => item === wifi);
+  assert.deepEqual([sent.topic, sent.place, "zone" in sent, await site.owner.readVocAuthor(sent)], ["internet", "Edificio A, 203", false, "2610"]);
+  assert.deepEqual((await site.owner.listVoc("limpieza", "status", "new")).map(({ zone }) => zone).sort(), ["dock", "lobby"]);
+  const vendor = await site.vendor("comedor");
+  await denied(vendor.readVocAuthor(sent), "un proveedor no sabe de quién es");
+  await site.owner.replyVoc(sent, { status: "done", reply: "Ya hay señal" });
+  await assert.rejects(other.judgeVoc("dormitorio", wifi, true), problem("refused"), "la confirma otra persona");
+  await phone.judgeVoc("dormitorio", wifi, false, "Se volvió a ir");
+  assert.equal((await phone.readVoc("dormitorio", wifi)).verdict, "no");
+});
+
+test("directo: una solicitud solo entra con el recibo de su zona o servicio, y solo en las áreas y zonas que existen", async () => {
+  const phone = await site.employee("2620");
+  const { key, login, number } = phone.me();
+  const today = dayOf(Date.now());
+  const write = async (area, slot, change) => {
+    const item = id();
+    const receipt = await sha(`${key}|${slot}`);
+    return [
+      server.create(`receipts/${receipt}`, { key, login, number, slot, item, createdAt: SERVER_TIME }),
+      server.create(`areas/${area}/voc/${item}`, { day: today, week: mondayOf(today), month: monthOf(today), topic: "basura", place: "", text: "Hay basura", contact: "", photo: false, urgent: false, status: "new", reply: "", receipt, createdAt: SERVER_TIME, ...change }),
+    ];
+  };
+  const slot = (area, tile) => `${today}_ask_${area}_${tile}`;
+  for (const [message, area, used, change] of [
+    ["con el recibo de otra zona", "limpieza", slot("limpieza", "dock"), { zone: "lobby" }], ["con el recibo de otra área", "limpieza", slot("mantenimiento", "lobby"), { zone: "lobby" }],
+    ["zona que no existe", "limpieza", slot("limpieza", "azotea"), { zone: "azotea" }], ["sin zona", "limpieza", slot("limpieza", ""), {}], ["servicio que no existe", "dormitorio", slot("dormitorio", "alberca"), { topic: "alberca" }],
+    ["un área sin zonas", "comedor", slot("comedor", "lobby"), { zone: "lobby" }], ["zona mal escrita en un VOC", "comedor", `${today}_voc`, { zone: "Lobby 1" }], ["recibo mal escrito", "limpieza", `${today}_ask_limpieza_lobby_2`, { zone: "lobby" }],
+  ]) await denied(intruder.commit(await write(area, used, change)), message);
+  await denied(intruder.commit((await write("limpieza", `${today}_ask_limpieza_lobby_2`, { zone: "lobby" })).slice(0, 1)), "apartar un recibo mal escrito");
+  await intruder.commit(await write("limpieza", slot("limpieza", "lobby"), { zone: "lobby" })); // escrita a mano, pero correcta
+  await denied(intruder.commit(await write("limpieza", slot("limpieza", "lobby"), { zone: "lobby" })), "dos veces la misma");
+});
+
 test("votos: uno por persona y pregunta, se puede cambiar y nadie sabe de quién es", async () => {
   const [phone, other] = [await site.employee("2800", "clave-2800"), await site.employee("2801")];
   const count = () => site.owner.countVotes("comedor", "post-1", ["o1", "o2"]);
@@ -317,6 +362,7 @@ test("publicar: cada proveedor cambia solo su parte del portal y sus archivos", 
   await denied(vendor.saveDesign("clasico"), "diseño");
   await denied(vendor.direct.commit([server.merge("public/portal", { transporte: { posts: [], wall: [] }, last: "comedor" })]), "disfrazar el área");
   await denied(vendor.direct.commit([server.merge("public/portal", { comedor: { posts: Array(41).fill({ id: "x" }), wall: [] }, last: "comedor" })]), "demasiadas");
+  await denied(vendor.direct.commit([server.merge("public/portal", { comedor: { posts: [], wall: [], stops: [] }, last: "comedor" })]), "paradas que no son una lista de nombres");
   await denied(vendor.direct.commit([server.create(`files/${id()}`, { area: "transporte", type: "image/jpeg", data: bytes(10), createdAt: SERVER_TIME })]), "archivo de otra área");
   await denied(vendor.direct.commit([server.create(`files/${id()}`, { area: "comedor", type: "text/html", data: bytes(10), createdAt: SERVER_TIME })]), "tipo no permitido");
   await denied(vendor.direct.commit([server.create(`files/${id()}`, { area: "comedor", type: "image/jpeg", data: bytes(950_001), createdAt: SERVER_TIME })]), "archivo enorme");
@@ -594,7 +640,7 @@ test("prueba real del instalador: pasa, no deja rastro y avisa si algo está mal
   const before = await Promise.all(["receipts", "accounts", "login", "roster", "left", "areas/general/ratings", "areas/general/voc", "areas/general/votes", "stubs"].map((path) => server.count(path)));
   const good = check(OWNER_PASSWORD);
   assert.equal(good.status, 0, good.text);
-  assert.equal(good.text.match(/✔/g).length, 15, good.text);
+  assert.equal(good.text.match(/✔/g).length, 17, good.text);
   assert.deepEqual(await Promise.all(["receipts", "accounts", "login", "roster", "left", "areas/general/ratings", "areas/general/voc", "areas/general/votes", "stubs"].map((path) => server.count(path))), before);
   const bad = check("no-es-la-clave");
   assert.equal(bad.status, 1);

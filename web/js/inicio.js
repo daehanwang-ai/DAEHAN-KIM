@@ -4,9 +4,9 @@ import { api } from "./api.js";
 import { Week } from "./calendario.js";
 import { PRIVACY, ProfileSheet } from "./identity.js";
 import { said, translate } from "./idioma.js";
-import { AREA_IDS, AREAS, isLive, menuTitle, nextMeal, searchPortal } from "./logic.js";
+import { AREA_IDS, AREAS, isLive, menuTitle, nextMeal, searchPortal, tilesOf } from "./logic.js";
 import { MyBus, useNow } from "./live.js";
-import { activeAreas, areaOf, sentToday, useStore } from "./store.js";
+import { activeAreas, areaOf, pendingCount, sentToday, useStore } from "./store.js";
 import { Dialog, Empty, Icon, Sign, Title, TitleBar } from "./ui.js";
 import { MealAsk } from "./votes.js";
 
@@ -26,7 +26,7 @@ export function Home() {
     ${urgent.map(([href, title, post]) => html`<a class="strip" key=${post.id} href=${href}><${Icon} name="warning" label="Urgente" /><span><strong class="text">${title}</strong></span><${Icon} name="next" /></a>`)}
     <div class="spread"><${Week} />
     <div class="side"><section class="block services"><h2 class="hidden">Servicios</h2>
-        <nav class="signs" aria-label="Servicios">${activeAreas().map((area) => html`<${Tile} key=${area.id} area=${area} hasNews=${news.some((voc) => voc.area === area.id)} />`)}</nav><${Emergency} /></section>
+        <nav class="signs" aria-label="Servicios">${activeAreas().map((area) => html`<${Tile} key=${area.id} area=${area} hasNews=${news.some((voc) => voc.area === area.id)} />`)}</nav><${Pending} /></section>
       <${MyBus} /><${TodayMenu} /></div>
     ${(polls.length > 0 || others.length > 0) && html`<section class="block"><h2>De los servicios</h2><ul class="rows">${[...polls, ...others].map((post) => html`<li key=${post.id}><a class="row-link" href=${`#/a/${post.area.id}`}><span><span><span class="tag">${post.kind === "poll" ? "[Encuesta]" : `[${translate(post.area.name)}]`}</span> <strong class="text">${post.title}</strong></span></span><${Icon} name="next" /></a></li>`)}</ul></section>`}</div>
     <${InstallHint} /><${Foot} />
@@ -45,7 +45,7 @@ export function SearchPage() {
   const { today } = useStore();
   const [text, setText] = useState("");
   // También se busca por el nombre en el otro idioma
-  const areas = activeAreas().map((area) => ({ ...area, words: translate(area.name), topicWords: Object.fromEntries(AREAS[area.id].topics.map(([id, label]) => [id, translate(label)])) }));
+  const areas = activeAreas().map((area) => ({ ...area, words: translate(area.name), topicWords: Object.fromEntries([...AREAS[area.id].topics, ...tilesOf(area)].map(([id, label]) => [id, translate(label)])) }));
   const found = text.trim().length > 1 ? searchPortal(areas, text, today) : null;
   return html`<div class="sheet"><${TitleBar}>Buscar<//><section class="block"><label class="search"><${Icon} name="search" /><input type="search" placeholder="Platillo, parada o servicio" aria-label="Busca un platillo, parada o servicio" value=${text} onInput=${(event) => setText(event.target.value)} /></label>
     <div aria-live="polite">${found && (found.length ? html`<ul class="rows">${found.map(({ area, title, note, query }, i) => html`<li key=${i}><a class="row-link" href=${`#/a/${area.id}${query && `?${query}`}`}><${Sign} area=${area} size="small" /><span><strong>${title}</strong><small>${note}</small></span><${Icon} name="next" /></a></li>`)}</ul>`
@@ -64,13 +64,11 @@ function TodayMenu() {
     <${MealAsk} area=${area} day=${day} meal=${meal} dishes=${dishes} /></section>`;
 }
 
-function Emergency() {
-  const { medical } = useStore();
-  const [isOpen, setOpen] = useState(false);
-  const guard = areaOf("vigilancia").phone;
-  const calls = [["911", "Emergencias 911", "Ambulancia, bomberos o policía"], medical && [medical, "Servicio médico de la planta", medical], guard && [guard, "Vigilancia", guard]].filter(Boolean);
-  return html`<button type="button" class="row-link emergency" onClick=${() => setOpen(true)}><${Icon} name="sos" /><span><strong>Emergencia</strong><small>Teléfonos para pedir ayuda</small></span><${Icon} name="next" /></button>
-    ${isOpen && html`<${Dialog} title="Emergencia" onClose=${() => setOpen(false)}><ul class="rows">${calls.map(([number, name, note]) => html`<li key=${name}><a class="row-link" href=${`tel:${number.replace(/[^\d+]/g, "")}`}><${Icon} name="phone" /><span><strong>${name}</strong><small>${note}</small></span></a></li>`)}</ul><//>`}`;
+/** Cómo va lo que la persona pidió: VOC, solicitudes y visitas. Sin nada en espera no ocupa lugar. */
+function Pending() {
+  useStore();
+  const count = pendingCount();
+  return count > 0 && html`<a class="row-link pending" href="#/mis"><${Icon} name="send" /><span><strong>Mis solicitudes</strong><small>${count} en espera de respuesta</small></span><${Icon} name="next" /></a>`;
 }
 function Foot() {
   const [isOpen, setOpen] = useState(false);

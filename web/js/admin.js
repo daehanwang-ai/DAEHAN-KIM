@@ -1,10 +1,10 @@
 // Panel: una contraseña por área. Resumen, VOC, opiniones y publicaciones del proveedor.
 import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
-import { AverageChart, Change, Distribution, hours, OptionBars, Opposites, Tile } from "./charts.js";
+import { AverageChart, Change, CountBars, Distribution, hours, OptionBars, Opposites, Tile } from "./charts.js";
 import {
   addCounts, addDays, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, isReopened, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
-  periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, toCsv, vocStats,
+  periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, tilesOf, toCsv, vocStats,
 } from "./logic.js";
 import { DishesPanel, LivePanel, MaterialsPanel } from "./board.js";
 import { compressImage } from "./files.js";
@@ -16,8 +16,10 @@ import { Passengers } from "./pasajeros.js";
 import { Publications } from "./publish.js";
 import { RulesPanel } from "./reglas.js";
 import { activeAreas, areaOf, loadPortal, useStore, useWatch } from "./store.js";
+import { askRows, BusBoard } from "./tablero.js";
 import { Translate, TranslateDraft } from "./traducir.js";
 import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, LanguageButton, ProblemText, saveFile, Segments, StarRow, StatusBadge, Title, toast, useAction, useLoad } from "./ui.js";
+import { VisitsPanel } from "./visitas-panel.js";
 
 const STARS = [1, 2, 3, 4, 5];
 const go = (hash) => { location.hash = hash; };
@@ -120,7 +122,7 @@ function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
   const countQuestions = () => (id === "nomina" ? api.countQuestions().then(setQuestions, () => {}) : undefined);
   useEffect(() => { countQuestions(); }, []);
   useNews(area, { onVoc: () => pending.reload(), onNotice: () => notices.reload() });
-  const own = { transporte: [["pasajeros", "Pasajeros"]], nomina: [["extra", "Tiempo extra"], ["reglas", "Reglamento", questions]], comedor: [["platillos", "Platillos"]], mro: [["materiales", "Materiales"]] }[id] ?? [];
+  const own = { transporte: [["pasajeros", "Pasajeros"]], vigilancia: [["visitas", "Visitas"]], nomina: [["extra", "Tiempo extra"], ["reglas", "Reglamento", questions]], comedor: [["platillos", "Platillos"]], mro: [["materiales", "Materiales"]] }[id] ?? [];
   const service = area.on || id !== "nomina" ? [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["publicar", "Publicar"], ["vivo", "En vivo"], ["opiniones", "Opiniones"]] : [];
   const tabs = id === "nomina" ? [...own, ...service] : [...service.slice(0, 3), ...own, ...service.slice(3)];
   if (!isOwner) tabs[0] = [tabs[0][0], tabs[0][1], notices.data?.filter(({ readAt }) => !readAt).length]; // los avisos sin leer están en la primera pestaña
@@ -133,6 +135,7 @@ function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
       : now === "platillos" ? html`<${DishesPanel} area=${area} />`
       : now === "materiales" ? html`<${MaterialsPanel} />`
       : now === "pasajeros" ? html`<${Passengers} />`
+      : now === "visitas" ? html`<${VisitsPanel} isOwner=${isOwner} />`
       : now === "extra" ? html`<${ExtraPanel} item=${item} base="#/admin/nomina/extra" />`
       : now === "reglas" ? html`<${RulesPanel} onQuestions=${countQuestions} />`
       : now === "publicar" ? html`<${Publications} area=${area} />`
@@ -203,6 +206,7 @@ function Dashboard({ area, pending }) {
       <div class="period-tools"><button type="button" class="link" onClick=${refresh}><${Icon} name="refresh" />Actualizar</button>
         ${period.kind !== "year" && html`<button type="button" class="link" disabled=${exporting.busy || !board.data} onClick=${() => exporting.run(() => exportPeriod(area, period, board.data), "No se pudo preparar el archivo.")}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar para Excel"}</button>`}</div><//>
     <${ProblemText}>${exporting.problem}<//>
+    ${area.id === "transporte" && html`<${BusBoard} />`}
     <${Await} of=${board}>${({ rows, counts, before, options, menus, aspects, vocs }) => {
       const { total, average } = summarize(counts);
       const stats = vocs && vocStats(vocs, api.serverNow());
@@ -215,10 +219,11 @@ function Dashboard({ area, pending }) {
           <${Tile} label="Primera respuesta" value=${hours(stats.hours)} note="Tiempo promedio" />`}
           <${Tile} label="VOC sin resolver" value=${pending.data?.length ?? "–"} tone=${late ? "late" : ""} note=${late ? `${late} con más de 3 días` : "De cualquier fecha"} />
         </div>
+        ${vocs?.length > 0 && tilesOf(area).length > 0 && html`<div class="charts"><section class="chart"><h2>${area.zones ? "Solicitudes por zona" : "Solicitudes por servicio"}</h2><${CountBars} rows=${askRows(area, vocs)} /></section></div>`}
         ${total === 0 && html`<${Empty} title="Sin calificaciones en este periodo" />`}
         ${total > 0 && html`<div class="charts"><${AverageChart} key=${period.start} title=${period.kind === "year" ? "Promedio por mes" : "Promedio por día"} rows=${rows} />
           <${Distribution} counts=${counts} />
-          ${options.length > 0 && period.kind !== "year" && html`<${OptionBars} title="Por servicio" rows=${options} />`}
+          ${options.length > 0 && period.kind !== "year" && html`<${OptionBars} title=${area.zones ? "Por zona" : "Por servicio"} rows=${options.filter(({ counts: each }) => !area.zones || summarize(each).total > 0)} />`}
           ${menus.length > 0 && period.kind !== "year" && html`<${OptionBars} title="Por menú" rows=${menus} />`}
           ${period.kind !== "year" && html`<${Opposites} rows=${aspects} />`}</div>`}`;
     }}<//></section>`;
@@ -228,13 +233,13 @@ function Dashboard({ area, pending }) {
 async function exportPeriod(area, period, { rows, vocs }) {
   const tag = periodTag(period);
   const [comments, cheers] = await Promise.all([api.listRatings(area.id, [`${tag}|comment|good`, `${tag}|comment|bad`], { limit: 2000 }), api.listCheers(area.id, period.kind, period.start)]);
-  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Menú", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta", "Urgente", "Confirmación del empleado"]];
+  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Menú", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta", "Urgente", "Confirmación del empleado", "Zona"]];
   for (const row of rows.filter(({ counts }) => counts)) {
     const { total, average } = summarize(row.counts);
     table.push([row.tag.slice(1), "Resumen del día", total, average === null ? "" : average.toFixed(2)]);
   }
   for (const item of comments) table.push([item.day, "Comentario", 1, item.stars, labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect), item.comment]);
-  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : "", voc.urgent ? "Sí" : "", { yes: "Quedó resuelto", no: "No quedó resuelto" }[voc.verdict] ?? ""]);
+  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : "", voc.urgent ? "Sí" : "", { yes: "Quedó resuelto", no: "No quedó resuelto" }[voc.verdict] ?? "", labelOf(tilesOf(area), voc.zone)]);
   for (const cheer of cheers) table.push([cheer.day, "Ánimo", 1, "", "", "", "", cheer.text]);
   const written = ["Texto", "Lugar", "Contacto", "Respuesta"].map((name) => table[0].indexOf(name)); // lo que escribieron las personas no se traduce
   const cells = table.map((row, line) => row.map((cell, i) => (line && (written.includes(i) || row[1] !== "VOC" && i === 7) ? cell : translate(cell))));
@@ -242,6 +247,8 @@ async function exportPeriod(area, period, { rows, vocs }) {
 }
 
 // ---------------------------------------------------------------- VOC
+/** "Lobby, Luz o electricidad, junto a la recepción" */
+const subjectOf = (area, { zone, topic, place }) => [labelOf(tilesOf(area), zone), labelOf(area.topics, topic)].filter(Boolean).map((part) => translate(part)).concat(place || []).join(", ");
 function VocInbox({ area, pending, isOwner }) {
   const [filter, setFilter] = useState("open");
   const [chosen, setChosen] = useState(null);
@@ -256,7 +263,7 @@ function VocInbox({ area, pending, isOwner }) {
       const sorted = [...(vocs ?? [])].sort((a, b) => (filter === "open" ? (Boolean(b.urgent) || isReopened(b)) - (Boolean(a.urgent) || isReopened(a)) || a.createdAt - b.createdAt : b.createdAt - a.createdAt)); // primero lo urgente, lo reabierto y lo que lleva más tiempo esperando
       return sorted.length ? html`<ul class="rows inbox">${sorted.map((voc) => html`<li key=${voc.id}><button type="button" class="inbox-item" onClick=${() => setChosen(voc)}>
           <span class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}${isReopened(voc) && html`<span class="badge bad">Reabierto</span>`}${isLate(voc, api.serverNow()) && html`<span class="badge late">Más de 3 días</span>`}<span>${momentTitle(voc.createdAt, today)}</span></span>
-          <strong>${translate(labelOf(area.topics, voc.topic))}${voc.place && `, ${voc.place}`}</strong><span class="excerpt">${voc.text}</span>${voc.photo && html`<span class="hint"><${Icon} name="camera" />Con foto</span>`}</button></li>`)}</ul>`
+          <strong>${subjectOf(area, voc)}</strong><span class="excerpt">${voc.text}</span>${voc.photo && html`<span class="hint"><${Icon} name="camera" />Con foto</span>`}</button></li>`)}</ul>`
         : html`<${Empty} title=${filter === "open" ? "No hay VOC pendientes" : "Sin VOC en este periodo"} />`;
     }}<//>
     ${chosen && html`<${VocDialog} key=${chosen.id} area=${area} voc=${chosen} isOwner=${isOwner} onChanged=${changed} onClose=${() => setChosen(null)} />`}
@@ -290,7 +297,7 @@ function VocDialog({ area, voc, isOwner, onChanged, onClose }) {
   };
   return html`<${Dialog} title=${`VOC ${folio(voc.id)}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate>
     <p class="meta"><${StatusBadge} status=${voc.status} />${voc.urgent && html`<span class="badge bad">Urgente</span>`}${isReopened(voc) && html`<span class="badge bad">Reabierto</span>`}${voc.status === "done" && voc.verdict === "yes" && html`<span class="badge good">Confirmado por el empleado</span>`}<span>${momentTitle(voc.createdAt, today)}</span></p>
-    <p><strong>${labelOf(area.topics, voc.topic)}</strong>${voc.place && `, ${voc.place}`}</p><p class="text quoted">${voc.text}</p><${Translate} text=${voc.text} />
+    <p><strong>${subjectOf(area, voc)}</strong></p><p class="text quoted">${voc.text}</p><${Translate} text=${voc.text} />
     ${isReopened(voc) && html`<div class="quoted again"><p><strong>El empleado dice que no quedó resuelto</strong></p>${voc.again && html`<p class="text">${voc.again}</p><${Translate} text=${voc.again} />`}</div>`}
     ${isOwner ? html`<p>Número de empleado: <strong>${author.loading ? "buscando" : author.data ?? "no disponible"}</strong></p>${voc.contact && html`<p class="hint">Contacto: ${voc.contact}</p>`}`
       : html`<p class="hint">${voc.contact ? `Contacto: ${voc.contact}` : "La persona no dejó sus datos de contacto."}</p>`}

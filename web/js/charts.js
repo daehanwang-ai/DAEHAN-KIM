@@ -45,6 +45,12 @@ export const OptionBars = ({ title, rows }) => html`<figure class="chart"><figca
   return html`<div key=${label}><dt class="long">${label}</dt><dd><span class="track"><span class="bar" style=${{ width: `${(average ?? 0) * 20}%` }}></span></span><span class="value">${oneDecimal(average)} (${total})</span></dd></div>`;
 })}</dl></figure>`;
 
+/** Cuántos hay de cada cosa. [rows]: { label, count, note }. [top]: la barra completa, si varias gráficas se comparan entre sí. [isWritten]: los nombres los escribió una persona y no se traducen. */
+export function CountBars({ rows, top = Math.max(1, ...rows.map(({ count }) => count)), isWritten, empty = "Sin registros en este periodo" }) {
+  if (!rows.length) return html`<p class="hint">${empty}</p>`;
+  return html`<dl class="bars wide">${rows.map(({ label, count, note }) => html`<div key=${label}><dt class=${`long ${isWritten ? "text" : ""}`}>${label}</dt><dd><span class="track"><span class="bar" style=${{ width: `${(count / top) * 100}%` }}></span></span><span class="value"><strong>${count}</strong>${note && html` (<span>${note}</span>)`}</span></dd></div>`)}</dl>`;
+}
+
 /** Lo que falló contra lo que gustó. [rows]: { label, bad, good }. */
 export function Opposites({ rows }) {
   const top = Math.max(1, ...rows.flatMap(({ bad, good }) => [bad, good]));

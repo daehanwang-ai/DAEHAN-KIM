@@ -91,11 +91,28 @@ if (config) {
     for (const { id } of await server.list(`areas/${AREA}/votes`, { where: ["tag", "EQUAL", `${ballot}|o2`] })) created.push(`areas/${AREA}/votes/${id}`, `stubs/${id}`);
     if (o1 !== 0 || o2 !== 1) throw new Error(`${o1 + o2}표로 집계되었습니다`);
   });
+  await check("통근버스 정류장은 한 사람이 한 번만 고를 수 있습니다", async () => {
+    const { stops } = (await server.get("public/portal")).data?.transporte ?? {}; // "노선|정류장": 게시 마지막 날
+    const live = Object.entries(stops ?? {}).find(([, to]) => to >= dayOf(phone.serverNow()))?.[0].split("|");
+    const [route, stop] = live ?? ["prueba", "Parada de prueba"];
+    const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${phone.me().key}|bus/week`))), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    created.push(`bus/${id}`, `stubs/${id}`);
+    await phone.saveRide("week", { route, stop, days: [1], skip: [] });
+    if (live || !stops) await mustFail(() => phone.saveRide("week", { route, stop: `${stop} (otra)`, days: [1], skip: [] }), ["refused"]); // 게시된 정류장이 없으면 바꿀 수 있는 것이 맞습니다
+  });
+  await check("방문자 등록은 저장되고, 신청자나 외부인은 스스로 허가할 수 없습니다", async () => {
+    const day = dayOf(phone.serverNow());
+    const id = await phone.sendVisit({ name: "Visita de prueba", people: 1, plates: "", day, time: "", reason: "" });
+    created.push(`visits/${id}`, `personal/${phone.me().key}/sent/${slotOf(day, "visit", "", "0")}`, `receipts/${(await server.get(`visits/${id}`)).data.receipt}`);
+    await mustFail(() => stranger.commit([stranger.merge(`visits/${id}`, { status: "yes", reply: "", decidedAt: SERVER_TIME })]), ["denied"]);
+    await server.commit([server.merge(`visits/${id}`, { status: "yes" })]);
+    if ((await phone.readVisits([id])).get(id).status !== "yes") throw new Error("신청자 휴대폰에 결과가 보이지 않습니다");
+  });
   await check("직원 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get(`accounts/${NUMBER}`), ["denied"]));
   await check("업체 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get("vault/comedor"), ["denied"]));
   await check("외부인은 의견을 볼 수 없습니다", () => mustFail(() => stranger.list(`areas/${AREA}/ratings`, { limit: 1 }), ["denied"]));
-  await check("외부인은 직원 명단, 연장근무·버스 명단, 규정 암호를 볼 수 없습니다", async () => {
-    for (const read of [() => stranger.list("roster", { limit: 1 }), () => stranger.list("extra", { limit: 1 }), () => stranger.list("bus", { limit: 1 }), () => stranger.list("boarding", { limit: 1 }), () => stranger.list("asked", { limit: 1 }), () => stranger.get("gate/0")]) await mustFail(read, ["denied"]);
+  await check("외부인은 직원·방문자 명단, 연장근무·버스 명단, 규정 암호를 볼 수 없습니다", async () => {
+    for (const read of [() => stranger.list("roster", { limit: 1 }), () => stranger.list("extra", { limit: 1 }), () => stranger.list("bus", { limit: 1 }), () => stranger.list("visits", { limit: 1 }), () => stranger.list("boarding", { limit: 1 }), () => stranger.list("asked", { limit: 1 }), () => stranger.get("gate/0")]) await mustFail(read, ["denied"]);
   });
   if (OWNER_PASSWORD) await check("1차 관리자로 로그인해 통계를 읽습니다", async () => {
     const owner = device(config);
@@ -108,6 +125,8 @@ if (config) {
     await owner.countAccounts();
     await owner.listLeft();
     await owner.listQuestions();
+    await owner.countNewVisits();
+    await owner.listVisits(dayOf(owner.serverNow()));
   });
   if (created.length) await check("점검용 자료를 지웁니다", () => server.commit(created.map((path) => server.remove(path))));
 }

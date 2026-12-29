@@ -2,10 +2,11 @@
 import { html } from "./html.js";
 import { Attachments } from "./adjuntos.js";
 import { said, translate } from "./idioma.js";
-import { areaOf, changedExtra, changedRide, closePop, sawExtra, sawRides, useStore, wasClosed, watchVoc } from "./store.js";
+import { areaOf, changedExtra, changedRide, closePop, decidedVisit, sawExtra, sawRides, useStore, wasClosed, watchVisit, watchVoc } from "./store.js";
 import { dayTitle, isLive, momentTitle, rangeTitle } from "./logic.js";
 import { Translate } from "./traducir.js";
 import { Empty, Icon, ShareLink, TitleBar } from "./ui.js";
+import { VisitFacts } from "./visitas.js";
 import { DueDate, newsOf, VocSteps } from "./voc.js";
 import { Ack } from "./votes.js";
 
@@ -23,15 +24,22 @@ export function NoticePage({ id }) {
 }
 
 const CHANGES = { cancelled: "Se canceló tu tiempo extra", back: "Sí habrá tiempo extra", hours: "Cambió el horario de tu tiempo extra", out: "Ya no estás en la lista de tiempo extra" };
-/** Una ventana a la vez: primero la respuesta de un VOC, después un cambio en el tiempo extra o en el camión de la persona y al final los avisos que piden abrirse solos. */
+/** Una ventana a la vez: primero la respuesta de un VOC y la de una visita, después un cambio en el tiempo extra o en el camión de la persona y al final los avisos que piden abrirse solos. */
 export function Pops() {
   const { news, master, today } = useStore();
   const [voc] = news;
   if (voc) {
     const close = () => watchVoc(voc.id, voc.area, voc);
-    return html`<aside class="pop" role="region" aria-live="polite" aria-label="Respuesta a tu VOC"><header><div><strong>${newsOf(voc)}</strong><p class="hint">${areaOf(voc.area).name}</p></div><button type="button" class="icon-button" onClick=${close}><${Icon} name="close" label="Cerrar" /></button></header>
+    return html`<aside class="pop" role="region" aria-live="polite" aria-label="Respuesta a lo que enviaste"><header><div><strong>${newsOf(voc)}</strong><p class="hint">${areaOf(voc.area).name}</p></div><button type="button" class="icon-button" onClick=${close}><${Icon} name="close" label="Cerrar" /></button></header>
       <${VocSteps} voc=${voc} /><${DueDate} voc=${voc} />${voc.reply && html`<p class="text">${voc.reply}</p><${Translate} text=${voc.reply} />`}
-      <div class="buttons wide"><a class="button" href="#/mis" onClick=${close}>${voc.status === "done" ? "Decir si quedó resuelto" : "Ver mi VOC"}</a><button type="button" class="button outline" onClick=${close}>Cerrar</button></div></aside>`;
+      <div class="buttons wide"><a class="button" href="#/mis" onClick=${close}>${voc.status === "done" ? "Decir si quedó resuelto" : "Ver cómo va"}</a><button type="button" class="button outline" onClick=${close}>Cerrar</button></div></aside>`;
+  }
+  const visit = decidedVisit();
+  if (visit) {
+    const close = () => watchVisit(visit);
+    return html`<aside class="pop" role="region" aria-live="polite" aria-label="Respuesta a tu visita"><header><div><strong>${visit.status === "yes" ? "Tu visita quedó autorizada" : "Tu visita no fue autorizada"}</strong><p class="hint text">${visit.name}</p></div><button type="button" class="icon-button" onClick=${close}><${Icon} name="close" label="Cerrar" /></button></header>
+      <${VisitFacts} visit=${visit} />${visit.reply && html`<p class="text">${visit.reply}</p><${Translate} text=${visit.reply} />`}
+      <div class="buttons wide"><a class="button" href="#/a/vigilancia" onClick=${close}>Ver mis visitas</a><button type="button" class="button outline" onClick=${close}>Cerrar</button></div></aside>`;
   }
   const changed = changedExtra();
   if (changed) {
