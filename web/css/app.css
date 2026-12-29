@@ -229,7 +229,7 @@ button.day:not(:disabled):hover { background: var(--blue-soft); }
 .dishes .contains { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--danger-ink); }
 .dishes .contains .icon { width: 18px; height: 18px; }
 .avoid summary { min-height: 44px; padding: 10px 0; cursor: pointer; color: var(--blue); }
-.avoid .hint { margin-top: 8px; }
+.avoid .hint, .choices > .hint { margin-top: 8px; }
 .meal { display: grid; gap: 0 12px; grid-template-columns: 4.6em minmax(0, 1fr); padding: 5px 0; }
 .meal dt { color: var(--ink-2); }
 .verdict { display: grid; gap: 8px; padding: 12px; background: var(--paper); }
