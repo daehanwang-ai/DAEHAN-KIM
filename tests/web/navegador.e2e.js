@@ -17,6 +17,7 @@ const sample = (name) => new URL(`../../demo/archivos/${name}`, import.meta.url)
 let browser;
 let site;
 let errors = [];
+const asked = new WeakMap(); // por página: lo que pidió a la base de datos y todavía no llega, con su hora
 
 before(async () => {
   site = await serve();
@@ -33,6 +34,9 @@ async function open(address = "/", { mobile = true } = {}) {
   // Las respuestas 4xx esperadas (contraseña incorrecta, segundo intento) también salen en la consola; no son fallas de la página
   page.on("console", (message) => { if (message.type() === "error" && !/Failed to load resource|status of 4\d\d|network connection was lost|Could not connect|access control checks/i.test(message.text())) errors.push(message.text()); });
   page.on("pageerror", (error) => errors.push(String(error)));
+  asked.set(page, new Map());
+  page.on("request", (request) => { if (request.url().includes("firestore")) asked.get(page).set(request, Date.now()); });
+  for (const end of ["requestfinished", "requestfailed"]) page.on(end, (request) => asked.get(page).delete(request));
   await page.goto(address.startsWith("http") ? address : SITE + address);
   return page;
 }
@@ -42,6 +46,13 @@ const dialog = (page) => page.getByRole("dialog").last();
 const press = async (scope, name) => button(scope, name).first().click();
 const go = (page, hash) => page.evaluate((next) => { location.hash = next; }, hash);
 const reload = async (page) => { await page.reload(); await see(page.locator("#app > *")); };
+/** Espera a que llegue todo lo que pidió la página: lo que pase después sí es nuevo para esa pantalla y lo avisa, en vez de contarlo con lo que ya había. */
+const settle = async (page) => {
+  for (let calm = 0; calm < 3;) {
+    await page.waitForTimeout(100);
+    calm = [...asked.get(page).values()].some((at) => Date.now() - at < 21_000) ? 0 : calm + 1; // a los 20 segundos la página ya no espera esa respuesta: la pide otra vez
+  }
+};
 const hasPixels = async (locator) => {
   await see(locator);
   await locator.first().evaluate((image) => image.decode());
@@ -730,6 +741,7 @@ for (let round = 1; round <= ROUNDS; round++) {
     });
 
     await t.test("VOC con foto desde el QR de un lugar; el segundo VOC del día no pasa", async () => {
+      await settle(vendor);
       await go(employee, "#/a/comedor?l=Barra%202");
       await reload(employee);
       await see(popOf(employee, "Cambió la hora de tu camión").getByText("Ahora pasa a las 05:45. Antes: 05:50.")); // la que acaban de corregir es la de su parada
@@ -871,6 +883,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(owner, "#/admin/owner/accesos");
       const waiting = owner.locator('.tabs a[href$="/resumen"] .dot');
       await see(owner.locator(".settings-list"));
+      await settle(owner);
       assert.equal(await waiting.count(), 0);
       const worker = await open("/#/a/mantenimiento");
       await login(worker, "7002", "clave-7002");
@@ -943,6 +956,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       const guard = await open("/", { mobile: false });
       await enterPanel(guard, "vigilancia", passwords.vigilancia);
 
+      await settle(owner);
       await go(employee, "#/a/vigilancia");
       const register = async (name, people, plates, day) => {
         await press(employee, "Registrar visita");
