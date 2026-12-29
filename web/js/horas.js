@@ -142,7 +142,7 @@ function ExtraDay({ id, isOwner, base }) {
     const riding = stops.reduce((sum, row) => sum + row.count, 0);
     const download = () => {
       const titles = ["Número de empleado", "Nombre", "Departamento", "Apoyo de otro departamento", "Se inscribió", ...(isChecked ? ["Resultado"] : []), ...(isOwner ? ["Celular", "Camión", "Ruta", "Hora", "Parada", "Domicilio"] : [])];
-      const lines = rows.map(({ trip, ...row }) => [row.number, row.name, translate(deptName(depts, row.dept)), translate(isSupport(row) ? "Sí" : "No"), row.at ? translate(momentTitle(row.at, today)) : "", ...(isChecked ? [translate(RESULTS[row.result][0])] : []), ...(isOwner ? [phoneTitle(row.phone), translate(RIDES[trip.kind]), trip.route, trip.time, trip.stop, row.address] : [])]);
+      const lines = rows.map(({ trip, ...row }) => [row.number, row.name, translate(deptName(depts, row.dept)), translate(isSupport(row) ? "Sí" : "No"), row.at ? `${dayOf(row.at)} ${clockOf(row.at)}` : "", ...(isChecked ? [translate(RESULTS[row.result][0])] : []), ...(isOwner ? [phoneTitle(row.phone), translate(RIDES[trip.kind]), trip.route, trip.time, trip.stop, row.address] : [])]);
       saveFile(new Blob([toCsv([titles.map((title) => translate(title)), ...lines])], { type: "text/csv;charset=utf-8" }), `semex-tiempo-extra-${event.day}.csv`);
     };
     const remove = (number) => run(async () => { await api.joinExtraFor(number, id, "no"); await day.reload(); toast(`${number} ya no está en la lista`); });

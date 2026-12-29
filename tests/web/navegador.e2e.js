@@ -1489,7 +1489,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       const lines = fs.readFileSync(await download.path(), "utf8").trim().split("\r\n");
       assert.equal(lines[0], '"Número de empleado","Nombre","Departamento","Apoyo de otro departamento","Se inscribió","Celular","Camión","Ruta","Hora","Parada","Domicilio"');
       const line = (name) => lines.find((each) => each.includes(name));
-      assert.match(line("Eva Paz"), /^"7002","Eva Paz","Almacén","Sí","[^"]+","[\d ]+","Lo pidió para ese día","Ruta 1 Centro, Turno 1","06:20","Plaza del Parque",""$/);
+      assert.match(line("Eva Paz"), /^"7002","Eva Paz","Almacén","Sí","\d{4}-\d{2}-\d{2} \d{2}:\d{2}","[\d ]+","Lo pidió para ese día","Ruta 1 Centro, Turno 1","06:20","Plaza del Parque",""$/);
       assert.match(line("Ana Ruiz"), /"Todas las semanas","Ruta 1 Centro, Turno 1","05:45","Alameda Hidalgo",""$/);
       assert.match(line("Marta Lima"), /"442 123 7010","No lo pidió","","","","Calle Pino 14, Col. Centro"$/);
       await go(owner, "#/admin/owner/empleados"); // también se ve y se corrige en su ficha
