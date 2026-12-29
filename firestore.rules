@@ -254,7 +254,7 @@ service cloud.firestore {
       let isSame = [d.route, d.stop] == [old.route, old.stop];
       return d.when != 'week'
         || (isSame && (d.free == false || d.free == old.free))
-        || (d.free == false && (old.free || isGone(old.route + '|' + old.stop)));
+        || (d.free == false && (old.get('free', false) || isGone(old.route + '|' + old.stop)));
     }
     // stops: "ruta|parada" y el último día en que se publica; lo escribe la página con cada ruta que se guarda
     function isGone(stop) {

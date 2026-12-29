@@ -81,7 +81,7 @@ const SABOTAGE = [
   ["lugares que quita cualquiera", "allow delete: if isOwner() || (resource.data.when != 'week' && freshStub(id).at == request.time);", "allow delete: if true;"],
   ["borrar la inscripción para elegir otra parada", "resource.data.when != 'week' && freshStub(id)", "freshStub(id)"],
   ["elegir parada más de una vez", "isRider(id, request.resource.data) && keepsStop(request.resource.data)", "isRider(id, request.resource.data)"],
-  ["permiso para elegir otra parada que no se gasta", "(d.free == false && (old.free ||", "((old.free ||"],
+  ["permiso para elegir otra parada que no se gasta", "(d.free == false && (old.get('free', false) ||", "((old.get('free', false) ||"],
   ["permiso para elegir otra parada que se da la misma persona", "(isSame && (d.free == false || d.free == old.free))", "isSame"],
   ["paradas que ya no están y no se pueden cambiar", " || isGone(old.route + '|' + old.stop)", ""],
   ["rutas vencidas que no se pueden cambiar", " || part.stops[stop] < today()", ""],

@@ -1383,6 +1383,7 @@ Camión: quién sube y dónde => 통근버스: 노선·정류장별 인원
 inscritos en todas las rutas => 전체 신청 인원(명)
 Ver nombres => 명단 보기
 Todavía no hay rutas publicadas. => 아직 등록된 노선이 없습니다.
+Publicar la primera ruta => 첫 노선 등록하기
 Falta que elijan otra parada: {n} => 정류장을 다시 선택해야 하는 인원: {}명
 {}: por zona => {}: 구역별
 {}: por servicio => {}: 항목별

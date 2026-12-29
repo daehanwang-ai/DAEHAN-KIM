@@ -5,7 +5,7 @@ import { closingOf } from "../../web/js/agenda.js";
 import { loginOf } from "../../web/js/backend.js";
 import { addDays, dayOf, newId } from "../../web/js/logic.js";
 import { SERVER_TIME } from "../../web/js/rest.js";
-import { device, intruder, server, start } from "../apoyo.js";
+import { deploy, device, intruder, server, start } from "../apoyo.js";
 
 const denied = (work, message) => assert.rejects(work, (error) => ["denied", "exists", "conflict"].includes(error.code), message);
 const problem = (code) => (error) => error.code === code;
@@ -348,6 +348,34 @@ test("camión: cada persona elige su parada una sola vez; puede elegir otra si t
   await choose(other, "Av. 5 de Febrero");
   await bus.removePost("transporte", await read());
   await choose(phone, "Alameda", "ruta9");
+});
+
+test("camión: lo que se guardó antes de la parada única sirve igual después de instalar esta versión", async () => {
+  const bus = await site.vendor("transporte");
+  await bus.publish("transporte", { kind: "route", title: "Ruta 8", text: "", from: today, to: addDays(today, 90), urgent: false, shift: "", stops: [{ time: "05:50", name: "Alameda" }, { time: "06:05", name: "Centro" }] });
+  const { id } = (await device().openPortal()).transporte.posts.find(({ title }) => title === "Ruta 8");
+  const [phone, other] = [await joined("5022"), await joined("5023")];
+  const choose = (who, stop) => who.saveRide("week", { route: id, stop, days: [1], skip: [] });
+  await Promise.all([phone, other].map((who) => choose(who, "Alameda")));
+  // Como estaba en la base: inscripciones sin permiso anotado, una en una parada que ya habían quitado, y rutas sin su lista de paradas
+  const { settings, transporte: { stops, ...routes } } = (await server.get("public/portal")).data;
+  const { join, ...chosen } = settings;
+  const rides = await server.list("bus", { where: ["list", "EQUAL", `week|${id}`] });
+  await server.commit([
+    server.merge("public/portal", { settings: chosen, transporte: routes }),
+    ...rides.map(({ id: ride, data: { free, ...data } }) => server.set(`bus/${ride}`, { ...data, at: SERVER_TIME, ...(data.number === "5023" && { stop: "Plaza" }) })),
+  ]);
+  await choose(phone, "Alameda");
+  await assert.rejects(choose(other, "Centro"), problem("refused"), "sin la lista, el servidor no puede saber que Plaza ya no está");
+  deploy("preparar");
+  const ready = (await server.get("public/portal")).data;
+  assert.deepEqual([ready.transporte, ready.settings], [{ ...routes, stops }, { ...chosen, join: "closed" }], "completa lo que falta y no toca lo demás");
+  await choose(other, "Centro");
+  await assert.rejects(choose(phone, "Centro"), problem("refused"), "quien ya tenía una parada publicada la conserva");
+  await server.commit([server.merge("public/portal", { settings: { ...chosen, join: "list" } })]);
+  deploy("preparar");
+  assert.equal((await server.get("public/portal")).data.settings.join, "list", "lo que eligió el propietario no cambia al volver a instalar");
+  await server.commit([server.merge("public/portal", { settings })]);
 });
 
 test("camión de tiempo extra: a quien sacan de la lista tampoco lo esperan ese día", async () => {

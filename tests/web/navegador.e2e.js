@@ -353,6 +353,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       bus = await open("/");
       await enterPanel(bus, "transporte", passwords.transporte);
       await see(bus.locator(".panel-title h1", { hasText: "Transporte" }));
+      await bus.getByRole("link", { name: "Publicar la primera ruta" }).click(); // sin rutas, el tablero lleva a donde se crean
+      await see(button(bus, "Nueva publicación"));
       const stranger = await open("/#/admin"); // con la entrada ya abierta, el enlace del mensaje también lleva a su área
       await see(stranger.getByRole("heading", { name: "Administración" }));
       await enterPanel(stranger, "limpieza", "cualquiera-1");

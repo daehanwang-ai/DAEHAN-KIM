@@ -19,7 +19,7 @@ export function BusBoard() {
   useReturn(counts.reload);
   const total = counts.data && routes.reduce((sum, { id }) => sum + (counts.data[id]?.total ?? 0), 0);
   return html`<${Card} title="Camión: quién sube y dónde" href="#/admin/transporte/pasajeros" link="Ver nombres" value=${total ?? "–"} note="inscritos en todas las rutas">
-    ${!routes.length ? html`<p class="hint">Todavía no hay rutas publicadas.</p>` : html`<${Await} of=${counts}>${(data) => routes.map((post, _, all) => {
+    ${!routes.length ? html`<p class="hint">Todavía no hay rutas publicadas.</p><p><a class="link" href="#/admin/transporte/publicar">Publicar la primera ruta</a></p>` : html`<${Await} of=${counts}>${(data) => routes.map((post, _, all) => {
       const { total: people, stops } = data[post.id];
       const top = Math.max(1, ...all.flatMap(({ id }) => Object.values(data[id].stops))); // la misma escala en todas las rutas
       const rows = post.stops.map(({ time, name }) => ({ label: `${time} ${name}`, count: stops[name] }));

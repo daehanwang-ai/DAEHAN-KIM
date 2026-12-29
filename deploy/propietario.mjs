@@ -1,10 +1,11 @@
 // Contraseña del propietario (1차 관리자) y datos iniciales de la web. Lo ejecuta deploy/desplegar.sh en Cloud Shell.
 //   node deploy/propietario.mjs estado   → {"owner":true}
 //   node deploy/propietario.mjs crear    → lee la contraseña por la entrada estándar
+//   node deploy/propietario.mjs preparar → completa los datos que pide esta versión
 // Variables: TOKEN (gcloud), PROJECT, DATABASE. AUTH_URL y FIRESTORE_URL solo para pruebas con los emuladores.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { newId, OWNER, passwordProblem } from "../web/js/logic.js";
+import { newId, OWNER, passwordProblem, stopsOf } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
 
 const { TOKEN, PROJECT, DATABASE, AUTH_URL = "https://identitytoolkit.googleapis.com", FIRESTORE_URL = "https://firestore.googleapis.com" } = process.env;
@@ -30,16 +31,16 @@ if (process.argv[2] === "crear") {
     db.set(`access/${OWNER}`, { account, uid: created.localId, changedAt: SERVER_TIME }),
     ...(portal ? [] : [db.create("public/portal", { settings: { areas: {} } })]),
   ]);
-} else if (process.argv[2] === "cerrar") {
-  // Deja el registro como "solo el administrador" si nadie eligió otra cosa. No cambia una elección previa.
-  const portal = (await db.get("public/portal")).data ?? { settings: { areas: {} } };
-  const settings = portal.settings ?? { areas: {} };
-  if (settings.join === undefined) {
-    await db.commit([db.set("public/portal", { ...portal, settings: { ...settings, join: "closed" } })]);
-    console.log("회원가입을 1차 관리자 전용으로 설정했습니다.");
-  } else {
-    console.log(`회원가입 설정은 '${settings.join}' 그대로 둡니다.`);
-  }
+} else if (process.argv[2] === "preparar") {
+  // Solo agrega lo que falta: lo que alguien ya eligió no cambia al volver a instalar
+  const { data: portal, updateTime } = await db.get("public/portal");
+  const { settings = { areas: {} }, transporte } = portal ?? {};
+  const isUnset = settings.join === undefined; // cómo se registran los empleados: si nadie eligió, solo el administrador
+  const isOld = Boolean(transporte?.posts && !transporte.stops); // rutas publicadas antes de que cada persona eligiera su parada una sola vez
+  const missing = { ...(isUnset && { settings: { ...settings, join: "closed" } }), ...(isOld && { transporte: { ...transporte, stops: stopsOf(transporte.posts) } }) };
+  if (isUnset || isOld) await db.commit([portal ? db.merge("public/portal", missing, updateTime) : db.create("public/portal", missing)]);
+  console.log(isUnset ? "  회원가입을 1차 관리자 전용으로 설정했습니다." : `  회원가입 설정은 '${settings.join}' 그대로 둡니다.`);
+  if (isOld) console.log(`  이미 게시된 통근버스 정류장 ${Object.keys(missing.transporte.stops).length}곳을 새 신청 방식에 맞게 준비했습니다.`);
 } else {
   console.log(JSON.stringify({ owner: Boolean(owner) }));
 }
