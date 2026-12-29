@@ -436,6 +436,19 @@ test("camión: lo que se guardó antes de la parada única sirve igual después 
   await server.commit([server.merge("public/portal", { settings })]);
 });
 
+test("RH publica después de instalar esta versión, aunque la base traiga la marca del asistente que se retiró", async () => {
+  const readPart = async () => (await server.get("public/portal")).data.nomina ?? {};
+  await server.commit([server.merge("public/portal", { nomina: { ...(await readPart()), rulesAt: 1798561766307 } })]);
+  const notice = { kind: "notice", title: "Vales de despensa", text: "", from: today, to: addDays(today, 3), urgent: false };
+  await denied(hr.publish("nomina", notice), "con la marca, las reglas no reconocen su parte");
+  const { rulesAt, ...rest } = await readPart();
+  assert.equal(rulesAt, 1798561766307);
+  deploy("preparar");
+  assert.deepEqual(await readPart(), rest, "quita la marca y no toca lo demás");
+  await hr.publish("nomina", notice);
+  assert.deepEqual((await device().openPortal()).nomina.posts.map(({ title }) => title).slice(-1), ["Vales de despensa"]);
+});
+
 test("camión de tiempo extra: a quien sacan de la lista tampoco lo esperan ese día", async () => {
   const [id] = await site.owner.saveExtra([extra()]);
   const { day } = extra();

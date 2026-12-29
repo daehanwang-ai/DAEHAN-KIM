@@ -32,13 +32,14 @@ if (process.argv[2] === "crear") {
     ...(portal ? [] : [db.create("public/portal", { settings: { areas: {} } })]),
   ]);
 } else if (process.argv[2] === "preparar") {
-  // Solo agrega lo que falta: lo que alguien ya eligió no cambia al volver a instalar
+  // Solo completa lo que falta: lo que alguien ya eligió no cambia al volver a instalar
   const { data: portal, updateTime } = await db.get("public/portal");
-  const { settings = { areas: {} }, transporte } = portal ?? {};
+  const { settings = { areas: {} }, transporte, nomina } = portal ?? {};
   const isUnset = settings.join === undefined; // cómo se registran los empleados: si nadie eligió, solo el administrador
   const isOld = Boolean(transporte?.posts && !transporte.stops); // rutas publicadas antes de que cada persona eligiera su parada una sola vez
-  const missing = { ...(isUnset && { settings: { ...settings, join: "closed" } }), ...(isOld && { transporte: { ...transporte, stops: stopsOf(transporte.posts) } }) };
-  if (isUnset || isOld) await db.commit([portal ? db.merge("public/portal", missing, updateTime) : db.create("public/portal", missing)]);
+  const { rulesAt, ...hr } = nomina ?? {}; // marca del asistente del reglamento, que se retiró: con ella, las reglas no dejarían publicar a RH
+  const missing = { ...(isUnset && { settings: { ...settings, join: "closed" } }), ...(isOld && { transporte: { ...transporte, stops: stopsOf(transporte.posts) } }), ...(rulesAt !== undefined && { nomina: hr }) };
+  if (Object.keys(missing).length) await db.commit([portal ? db.merge("public/portal", missing, updateTime) : db.create("public/portal", missing)]);
   console.log(isUnset ? "  회원가입을 1차 관리자 전용으로 설정했습니다." : `  회원가입 설정은 '${settings.join}' 그대로 둡니다.`);
   if (isOld) console.log(`  이미 게시된 통근버스 정류장 ${Object.keys(missing.transporte.stops).length}곳을 새 신청 방식에 맞게 준비했습니다.`);
 } else {
