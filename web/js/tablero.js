@@ -21,15 +21,15 @@ function ExtraBoard() {
   const count = () => { for (const { id } of coming) countExtra(id); };
   useEffect(count, [coming.length]);
   useReturn(count);
-  const total = coming.reduce((sum, { id }) => sum + (counts[id]?.people ?? 0), 0);
-  return html`<${Card} title="Tiempo extra: quién va, por departamento" href="#/admin/owner/extra" link="Ver días" value=${total} note="inscritos en los días que vienen">
-    ${coming.length ? coming.map((event, i) => html`<${ExtraFold} key=${event.id} event=${event} people=${counts[event.id]?.people} isFirst=${i < OPEN} />`) : html`<p class="hint">No hay días de tiempo extra abiertos.</p>`}<//>`;
+  const people = coming.map(({ id }) => counts[id]?.people ?? null);
+  return html`<${Card} title="Tiempo extra: quién va, por departamento" href="#/admin/owner/extra" link="Ver días" value=${people.includes(null) ? "–" : people.reduce((sum, count) => sum + count, 0)} note="inscritos en los días que vienen">
+    ${coming.length ? coming.map((event, i) => html`<${ExtraFold} key=${event.id} event=${event} people=${people[i]} isFirst=${i < OPEN} />`) : html`<p class="hint">No hay días de tiempo extra abiertos.</p>`}<//>`;
 }
 function ExtraFold({ event, people, isFirst }) {
   const { today } = useStore();
   const [isOpen, setOpen] = useState(isFirst);
   const day = translate(dayTitle(event.day, today));
-  return html`<details class="fold" open=${isOpen} onToggle=${({ currentTarget }) => setOpen(currentTarget.open)}><summary><span><b>${openerOf(event)}</b> <small>${`${day}, ${translate(`${event.start} a ${event.end}`)}`}</small></span><strong>${people === undefined || people === null ? "–" : peopleTitle(people)}</strong></summary>
+  return html`<details class="fold" open=${isOpen} onToggle=${({ currentTarget }) => setOpen(currentTarget.open)}><summary><span><b>${openerOf(event)}</b> <small>${`${day}, ${translate(`${event.start} a ${event.end}`)}`}</small></span><strong>${people === null ? "–" : peopleTitle(people)}</strong></summary>
     ${isOpen && html`<${ExtraRows} event=${event} people=${people} />`}<p><a class="link" href=${`#/admin/owner/extra/${event.id}`} aria-label=${`Ver lista del ${day}, ${openerOf(event)}`}>Ver lista</a></p></details>`;
 }
 function ExtraRows({ event, people }) {

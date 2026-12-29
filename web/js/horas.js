@@ -1,7 +1,7 @@
 // Panel: tiempo extra. El propietario abre los días de cada departamento; RH y él ven quién se inscribió, de dónde es, y lo comparan con quien trabajó.
 import { closingOf, hoursOf, isOther } from "./agenda.js";
 import { TwoTexts } from "./anuncios.js";
-import { html, useEffect, useState } from "./html.js";
+import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { Month } from "./calendario.js";
 import { readTextFile } from "./files.js";
@@ -21,11 +21,14 @@ export function ExtraPanel({ item, isOwner, base }) {
   return item ? html`<${ExtraDay} key=${item} id=${item} isOwner=${isOwner} base=${base} />` : html`<${ExtraDays} isOwner=${isOwner} base=${base} />`;
 }
 
-/** Cuántos van de cada departamento: { isSupport } marca a los que no son del que abrió el día. Se vuelve a contar cuando cambia el total ([people]). */
+/** Cuántos van de cada departamento: { isSupport } marca a los que no son del que abrió el día. Se cuenta otra vez cuando cambia el total ([people]); mientras tanto se sigue viendo la cuenta anterior. */
 export function useSigned(event, people) {
   const { depts } = useStore();
-  const counts = useLoad(async () => (people ? api.countSigned(event.id, depts.map(({ id }) => id)) : {}), [event.id, people, depts.length]);
-  return { ...counts, data: counts.data && deptRows(counts.data, event, depts) };
+  const isCounted = people !== null && people !== undefined;
+  const counts = useLoad(async () => (people ? api.countSigned(event.id, depts.map(({ id }) => id)) : isCounted && {}), [event.id, people, depts.length]);
+  const last = useRef(null);
+  if (counts.data) last.current = counts.data;
+  return { ...counts, loading: !last.current && !counts.error, data: last.current && deptRows(last.current, event, depts) };
 }
 function From({ event, people }) {
   const { data } = useSigned(event, people);
