@@ -637,11 +637,13 @@ test("semana y mes: el servidor y la página calculan lo mismo", async () => {
 });
 
 test("prueba real del instalador: pasa, no deja rastro y avisa si algo está mal", async () => {
-  const before = await Promise.all(["receipts", "accounts", "login", "roster", "left", "areas/general/ratings", "areas/general/voc", "areas/general/votes", "stubs"].map((path) => server.count(path)));
+  const [day] = await site.owner.saveExtra([{ day: addDays(dayOf(Date.now()), 3), start: "08:00", end: "16:00", need: 0, depts: ["hr"], text: "", textKo: "", bus: true, closes: Date.now() + 3600e3 }]); // la cuenta de prueba es de otro departamento
+  const collections = ["receipts", "accounts", "login", "roster", "left", "areas/general/ratings", "areas/general/voc", "areas/general/votes", "stubs", `extra/${day}/people`];
+  const before = await Promise.all(collections.map((path) => server.count(path)));
   const good = check(OWNER_PASSWORD);
   assert.equal(good.status, 0, good.text);
-  assert.equal(good.text.match(/✔/g).length, 17, good.text);
-  assert.deepEqual(await Promise.all(["receipts", "accounts", "login", "roster", "left", "areas/general/ratings", "areas/general/voc", "areas/general/votes", "stubs"].map((path) => server.count(path))), before);
+  assert.equal(good.text.match(/✔/g).length, 19, good.text);
+  assert.deepEqual(await Promise.all(collections.map((path) => server.count(path))), before);
   const bad = check("no-es-la-clave");
   assert.equal(bad.status, 1);
   assert.match(bad.text, /✖.*1차 관리자/);

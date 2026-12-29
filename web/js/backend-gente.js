@@ -1,23 +1,22 @@
-// Segunda parte de backend.js: registro, datos de las personas, tiempo extra, camión, visitas y reglamento.
+// Segunda parte de backend.js: registro, datos de las personas, tiempo extra, camión y visitas.
 // [core]: lo que presta backend.js: open y panel (sin sesión y con la del panel), send, sign, changePortal y lo demás
 import { VISITS_A_DAY } from "./gente.js";
-import { addDays, dayOf, newId, Problem, randomDigits } from "./logic.js";
-import { fromBase64, numbersIn, SERVER_TIME, toBase64 } from "./rest.js";
+import { addDays, dayOf, newId, passwordOf, Problem } from "./logic.js";
+import { SERVER_TIME } from "./rest.js";
 
 const ACCOUNT_BATCH = 50;
 const PAGE = 1000;
-const GATES = 8; // copias de la llave del reglamento: así muchos teléfonos la piden a la vez sin estorbarse
-const QUESTIONS = 5; // preguntas sin respuesta que una persona puede dejar al día
 
 export function createPeople(core) {
-  const { open, panel, storage, files, crypto, sha256, random, loginOf, me, send, sign, changePortal, serverNow, now, isRecent } = core;
+  const { open, panel, storage, crypto, sha256, random, loginOf, me, send, sign, changePortal, serverNow, now, isRecent } = core;
   const today = () => dayOf(serverNow());
   const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   const profileOf = ({ name = "", phone = "", dept = "" }) => ({ name, phone, dept });
 
   // ------------------------------------------------------------ Registro y datos de la persona
   /** Crea la cuenta y deja la sesión abierta en este teléfono. */
-  async function signUp({ number, name, phone, dept, password }) {
+  async function signUp({ number, name, phone, dept, password: written }) {
+    const password = passwordOf(number, written);
     const login = await loginOf(number, password, crypto);
     const key = hex(random(32));
     const profile = { name, phone, dept };
@@ -30,7 +29,7 @@ export function createPeople(core) {
       const saved = error.code === "offline" && (await open.get(`login/${login}`).catch(() => null))?.data; // la respuesta pudo perderse después de guardar
       if (saved?.key !== key) throw ["denied", "exists", "conflict"].includes(error.code) ? new Problem("taken") : error;
     }
-    storage.set("me", { number, key, login, checkedAt: now(), ...profile });
+    storage.set("me", { number, key, login, checkedAt: now(), usesNumber: password === number, ...profile });
   }
   /** Completa los datos de una cuenta que creó el propietario, o cambia el celular. */
   async function saveProfile(change) {
@@ -47,8 +46,9 @@ export function createPeople(core) {
     for (const [when, ride] of Object.entries(await readRides())) await saveRide(when, ride); // transporte ve el celular nuevo
   }
   /** La persona cambia su contraseña: conserva su historial y en sus otros teléfonos se vuelve a pedir la entrada. */
-  async function changePassword(current, password) {
+  async function changePassword(current, written) {
     const { login: old, number, key, ...profile } = me();
+    const password = passwordOf(number, written);
     if (await loginOf(number, current, crypto) !== old) throw new Problem("password");
     const login = await loginOf(number, password, crypto);
     try {
@@ -64,7 +64,7 @@ export function createPeople(core) {
         throw new Problem(me() ? "conflict" : "stale");
       }
     }
-    storage.set("me", { ...me(), login, checkedAt: now() });
+    storage.set("me", { ...me(), login, checkedAt: now(), usesNumber: password === number });
   }
 
   // ------------------------------------------------------------ Tiempo extra
@@ -156,62 +156,6 @@ export function createPeople(core) {
     return new Map(ids.map((id) => [id, found.has(`visits/${id}`) ? { id, ...found.get(`visits/${id}`) } : null]));
   }
 
-  // ------------------------------------------------------------ Reglamento, cifrado
-  const seal = (key, use) => crypto.subtle.importKey("raw", key, "AES-GCM", false, [use]);
-  const keyOf = (numbers) => new Uint8Array(new Uint32Array(numbers).buffer);
-  async function unseal(numbers, packed) {
-    const bytes = fromBase64(packed);
-    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12) }, await seal(keyOf(numbers), "decrypt"), bytes.subarray(12))));
-  }
-  /** Lo que contesta el asistente: [{ id, title, text, ... }]. [version]: portal.nomina.rulesAt. Se descarga una vez por versión. */
-  async function readRules(version) {
-    if (!version) return [];
-    const saved = await files.get(`reglas-${version}`);
-    if (saved) return JSON.parse(await saved.text());
-    let numbers = null;
-    const gate = Math.floor(random(1)[0] / 256 * GATES);
-    for (let attempt = 0; !numbers; attempt++) {
-      try {
-        numbers = numbersIn(await sign([{ about: "gate/reglas", write: (by) => open.signFor(`gate/${gate}`, { by }, ["a", "b", "c", "d"]) }]));
-      } catch (error) {
-        if (attempt === 4 || !["busy", "conflict"].includes(error.code)) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 200 + Math.random() * 600 * (attempt + 1)));
-      }
-    }
-    const entries = await unseal(numbers, (await open.get("catalog/reglas")).data?.text ?? "");
-    await files.set(`reglas-${version}`, new Blob([JSON.stringify(entries)], { type: "application/json" }));
-    return entries;
-  }
-  /** Deja una pregunta que el reglamento no contestó, para que RH la agregue. No guarda de quién es. */
-  async function leaveQuestion(text) {
-    const asked = storage.get("asked");
-    const n = asked?.day === today() ? asked.n : 0;
-    if (!me() || n >= QUESTIONS) return;
-    storage.set("asked", { day: today(), n: n + 1 });
-    await sign([{ about: `ask/${today()}/${n}`, write: (id) => open.create(`asked/${id}`, { text: text.trim().slice(0, 200), at: SERVER_TIME }) }]).catch(() => {});
-  }
-  /** Para el panel de RH: el contenido completo, sin firmar. */
-  async function openRules() {
-    const [gate, saved] = await Promise.all([panel.get("gate/0"), panel.get("catalog/reglas")]);
-    if (!gate.data || !saved.data) return [];
-    const { a, b, c, d } = gate.data;
-    return unseal([a, b, c, d], saved.data.text);
-  }
-  /** Reemplaza todo el contenido. Cada vez cambia la llave: quien ya no tiene cuenta no puede leer lo nuevo. */
-  async function saveRules(entries) {
-    const version = Math.round(serverNow());
-    const numbers = [...new Uint32Array(random(16).buffer)];
-    const iv = random(12);
-    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await seal(keyOf(numbers), "encrypt"), new TextEncoder().encode(JSON.stringify(entries))));
-    const text = toBase64(Uint8Array.from([...iv, ...sealed]));
-    if (text.length > 600_000) throw new Problem("full", "El reglamento es demasiado largo. Quita artículos que no hagan falta para contestar preguntas.");
-    const [a, b, c, d] = numbers;
-    await changePortal("nomina", () => ({ rulesAt: version }), [panel.set("catalog/reglas", { text, at: SERVER_TIME }), ...Array.from({ length: GATES }, (_, n) => panel.set(`gate/${n}`, { a, b, c, d, v: version }))]);
-  }
-  const listQuestions = async () => (await panel.list("asked", { orderBy: "at", descending: true, limit: 200 })).map(({ id, data }) => ({ id, ...data }));
-  const countQuestions = () => panel.count("asked");
-  const removeQuestion = (id) => panel.commit([panel.remove(`asked/${id}`)]);
-
   // ------------------------------------------------------------ Panel: tiempo extra
   /** Guarda uno o varios días. Los que pasaron hace más de un mes salen de la página; su lista se conserva. Devuelve los identificadores. */
   async function saveExtra(events) {
@@ -225,6 +169,12 @@ export function createPeople(core) {
   const listExtra = async (month) => (await panel.list("extra", { where: ["month", "EQUAL", month], limit: 100 })).map(({ id, data }) => ({ id, worked: [], ...data }));
   const readExtra = async (id) => { const { data } = await panel.get(`extra/${id}`); return data && { id, worked: [], ...data }; };
   const listSigned = async (event) => (await panel.list(`extra/${event}/people`, { limit: 5000 })).map(({ id, data }) => ({ id, ...data }));
+  /** Cuántos se inscribieron de cada departamento, sin bajar la lista: { departamento: personas }. En "" quedan los de un departamento que ya no existe. */
+  async function countSigned(event, depts) {
+    const count = (...where) => panel.count(`extra/${event}/people`, [["state", "EQUAL", "yes"], ...where]);
+    const [total, ...counts] = await Promise.all([count(), ...depts.map((dept) => count(["dept", "EQUAL", dept]))]);
+    return { ...Object.fromEntries(depts.map((dept, i) => [dept, counts[i]])), "": total - counts.reduce((sum, n) => sum + n, 0) };
+  }
   /** Borra el día y su lista. Si ya hay inscritos conviene cancelarlo: así se enteran. */
   async function removeExtra(event) {
     const people = await listSigned(event);
@@ -296,13 +246,14 @@ export function createPeople(core) {
   }
   /**
    * Da de alta o corrige personas. [rows]: { number, name, phone, dept, password }; lo que venga vacío conserva lo que había.
-   * Sin cuenta y sin contraseña, la persona queda en la lista de quienes pueden registrarse. Repetir la misma lista no cambia nada.
+   * Sin cuenta y sin contraseña: si solo el propietario crea las cuentas, la contraseña inicial es el número de empleado; si no, la persona
+   * queda en la lista de quienes pueden registrarse. Repetir la misma lista no cambia nada.
    * [keepsOwn]: respeta la contraseña de quien ya la cambió (una lista de Excel suele traer la anterior).
    * Devuelve { created, changed, same, waiting }.
    */
   async function savePeople(rows, onProgress = () => {}, keepsOwn = false) {
     const result = { created: 0, changed: 0, same: 0, waiting: 0 };
-    const selfJoin = ["open", "list"].includes((await panel.get("public/portal")).data?.settings?.join ?? "open"); // "closed"면 아무도 스스로 가입하지 않으므로 비번을 자동 생성
+    const selfJoin = ["open", "list"].includes((await panel.get("public/portal")).data?.settings?.join ?? "open");
     for (let i = 0; i < rows.length; i += ACCOUNT_BATCH) {
       const batch = rows.slice(i, i + ACCOUNT_BATCH);
       const saved = await panel.getMany(batch.flatMap(({ number }) => [`accounts/${number}`, `roster/${number}`, `left/${number}`]));
@@ -313,8 +264,8 @@ export function createPeople(core) {
         const profile = { name: row.name || before.name || "", phone: row.phone || before.phone || "", dept: row.dept || before.dept || "" };
         const isSame = JSON.stringify(profileOf(before)) === JSON.stringify(profile);
         const back = saved.has(`left/${number}`) ? [panel.remove(`left/${number}`)] : [];
-        const password = (keepsOwn && old?.own && old.password) || row.password || old?.password || (selfJoin ? "" : newEmployeePassword());
-        if (!password) { // open/list: 비번이 없으면 명단에 넣고 본인이 가입하게 둔다
+        const password = passwordOf(number, (keepsOwn && old?.own && old.password) || row.password || old?.password || (selfJoin ? "" : number));
+        if (!password) { // se registra sola
           if (waiting && isSame) { result.same++; return []; }
           result.waiting++;
           return [panel.set(`roster/${number}`, profile), ...back];
@@ -334,8 +285,6 @@ export function createPeople(core) {
     }
     return result;
   }
-  /** Contraseña nueva de ocho cifras para dictarla. */
-  const newEmployeePassword = () => randomDigits(random(8));
   /** La persona deja de entrar y de enviar en ese momento. Lo que ya envió se conserva en los paneles. [isLeaving]: tampoco se puede volver a registrar. */
   async function removePerson(number, isLeaving) {
     const account = await readAccount(number);
@@ -353,9 +302,9 @@ export function createPeople(core) {
   const saveDepts = (depts) => changePortal("settings", () => ({ depts }));
 
   return {
-    signUp, saveProfile, changePassword, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, sendVisit, readVisits, readRules, leaveQuestion,
-    openRules, saveRules, listQuestions, countQuestions, removeQuestion, saveExtra, listExtra, readExtra, listSigned, removeExtra, saveWorked, joinExtraFor,
+    signUp, saveProfile, changePassword, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, sendVisit, readVisits,
+    saveExtra, listExtra, readExtra, listSigned, countSigned, removeExtra, saveWorked, joinExtraFor,
     listRiders, countRiders, countStops, freeRider, listNewVisits, countNewVisits, listVisits, decideVisit, readBoarding, saveBoarding, listBoarding,
-    readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, newEmployeePassword, removePerson, saveJoin, saveDepts,
+    readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, removePerson, saveJoin, saveDepts,
   };
 }

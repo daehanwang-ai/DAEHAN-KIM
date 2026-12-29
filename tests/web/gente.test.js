@@ -19,7 +19,8 @@ test("registro: dice qué dato falta y en qué campo", () => {
   const person = { name: "Ana López", number: "7001", phone: "4421234567", dept: "manufactura", password: "clave-7001" };
   assert.equal(gente.personProblem(person, depts), null);
   const field = (change) => gente.personProblem({ ...person, ...change }, depts)?.field;
-  assert.deepEqual([{ name: " " }, { name: "7001" }, { number: "" }, { phone: "442" }, { dept: "" }, { dept: "ventas" }, { password: "123" }, { password: "7001" }].map(field), ["name", "name", "number", "phone", "dept", "dept", "password", "password"]);
+  assert.deepEqual([{ name: " " }, { name: "7001" }, { number: "" }, { phone: "442" }, { dept: "" }, { dept: "ventas" }, { password: "123" }].map(field), ["name", "name", "number", "phone", "dept", "dept", "password"]);
+  assert.equal(field({ password: "7001" }), undefined, "puede ser su número de empleado");
   assert.equal(gente.personProblem({ ...person, name: "김대한" }, depts), null);
   assert.equal(gente.cleanName("  ana   lópez "), "ana lópez");
 });
@@ -100,7 +101,12 @@ test("lista de personas: lo que se descarga se vuelve a subir igual, también de
 
 test("tiempo extra: cuenta por departamento y compara inscritos con quienes trabajaron", () => {
   const people = [["1001", "Ana", "manufactura", "yes"], ["1002", "Beto", "manufactura", "yes"], ["1003", "Caro", "logistica", "yes"], ["1004", "Dan", "hr", "no"], ["1005", "Eva", "borrado", "yes"]].map(([number, name, dept, state]) => ({ number, name, dept, state }));
-  assert.deepEqual(padron.countByDept(people, depts), [["Manufactura", 2], ["Logística", 1], ["Sin departamento", 1]]);
+  const counts = padron.countByDept(people);
+  assert.deepEqual(counts, { manufactura: 2, logistica: 1, borrado: 1 });
+  const rows = (event, found = counts) => padron.deptRows(found, event, depts).map(({ name, count, isSupport }) => [name, count, isSupport]);
+  assert.deepEqual(rows({ depts: [] }), [["Manufactura", 2, false], ["Logística", 1, false], ["Sin departamento", 1, false]], "si es de toda la planta nadie va de apoyo");
+  assert.deepEqual(rows({ depts: ["logistica", "hr"] }), [["Recursos Humanos", 0, false], ["Logística", 1, false], ["Manufactura", 2, true], ["Sin departamento", 1, true]], "primero quienes lo abrieron, aunque nadie se haya inscrito; después el apoyo");
+  assert.deepEqual(rows({ depts: ["hr"] }, {}), [["Recursos Humanos", 0, false]]);
   const worked = padron.readWorked("Número\tNombre\n1001\tAna\n01002\n1009\tZoe\n1009\nno\n");
   assert.deepEqual(worked, { rows: [{ number: "1001", name: "Ana" }, { number: "1002", name: "" }, { number: "1009", name: "Zoe" }], wrong: [{ line: 6, text: "no" }] });
   const result = padron.compareWork(people, worked.rows);

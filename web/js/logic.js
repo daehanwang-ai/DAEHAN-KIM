@@ -249,17 +249,17 @@ export function passwordProblem(password) {
 
 /** Contraseña de un empleado: la asigna el propietario. Más corta que la de un panel porque se escribe en el teléfono. */
 export const MIN_EMPLOYEE_PASSWORD = 6;
+/** La contraseña inicial es el número de empleado: vale escrito como aparezca en el gafete, con ceros delante o en minúsculas. */
+export const passwordOf = (number, password) => (cleanNumber(password) === number ? number : password);
 export function employeePasswordProblem(password, number) {
   if (!password) return "Falta la contraseña.";
   if (/\s/.test(password)) return "No uses espacios.";
+  if (passwordOf(number, password) === number) return null;
   if (password.length < MIN_EMPLOYEE_PASSWORD) return `Usa al menos ${MIN_EMPLOYEE_PASSWORD} caracteres.`;
   if (password.length > LIMITS.password) return `Usa ${LIMITS.password} caracteres como máximo.`;
-  if (cleanNumber(password) === number) return "La contraseña no puede ser el número de empleado.";
   if (/^(.)\1+$/.test(password) || "01234567890".includes(password) || "09876543210".includes(password)) return "Es demasiado fácil de adivinar.";
   return null;
 }
-/** Ocho cifras al azar: fáciles de dictar y de escribir. No empieza con 0 porque Excel lo quitaría. */
-export const randomDigits = (random) => Array.from(random, (byte, i) => (i ? byte % 10 : 1 + (byte % 9))).join("");
 
 // ---------------------------------------------------------------- Publicaciones
 const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : "");

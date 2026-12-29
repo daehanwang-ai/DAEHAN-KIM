@@ -69,12 +69,10 @@ export const postedOn = (data, from, to, today) => published(data, today).filter
 export const isRunning = (data, routeId, day, today) => !dated(data, today).some(({ post, area }) => covers(post, day) && (area ? area === "transporte" && post.kind === "closed" && (!post.routes.length || post.routes.includes(routeId)) : post.nobus));
 
 // ---------------------------------------------------------------- Tiempo extra
-/** "open", "other" (es para otro departamento), "closed" (ya venció) o "cancelled". */
-export function extraState({ depts, closes, cancelled }, dept, now) {
-  if (cancelled) return "cancelled";
-  if (now >= closes) return "closed";
-  return depts.length && !depts.includes(dept) ? "other" : "open";
-}
+/** "open", "closed" (ya venció) o "cancelled". */
+export const extraState = ({ closes, cancelled }, now) => (cancelled ? "cancelled" : now >= closes ? "closed" : "open");
+/** ¿Lo abrió otro departamento? La persona se puede inscribir, pero va de apoyo. Sin departamentos, el día es de toda la planta. */
+export const isOther = ({ depts }, dept) => Boolean(dept) && depts.length > 0 && !depts.includes(dept);
 /** Momento en que cierran las inscripciones, con la hora de Querétaro (UTC-6 todo el año). */
 export const closingOf = (day, time) => Date.parse(`${day}T${time}:00Z`) + 6 * 3600e3;
 export function hoursOf({ start, end }) {

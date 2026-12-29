@@ -44,7 +44,8 @@ const SABOTAGE = [
   ["VOC que se reabren sin haberse resuelto", "&& resource.data.status == 'done'\n", "\n"],
   ["fotos del trabajo subidas por cualquiera", "return manages(area)\n        && getAfter", "return getAfter"],
   ["tableros en vivo sin límite", "fits(d[d.last], 'board', 40)", "true"],
-  ["contraseñas de empleado muy cortas", "d.password.size() >= 6 && ", ""],
+  ["contraseñas de empleado muy cortas", "(d.password.size() >= 6 || d.password == number) && ", ""],
+  ["contraseñas cortas que no son el número de la persona", " || d.password == number)", " || isNumber(d.password))"],
   // Registro y datos de las personas
   ["registro con datos a medias", "return d.self == true && isComplete(d)", "return d.self == true"],
   ["registro con una entrada que dice otra cosa", " && profileOf(person) == profileOf(d)\n        && !exists", "\n        && !exists"],
@@ -64,7 +65,7 @@ const SABOTAGE = [
   ["inscritos a la vista de proveedores", "allow list: if isHr();", "allow list: if request.auth != null;"],
   ["inscripciones después del cierre", "request.time.toMillis() < extra.closes && ", ""],
   ["inscripciones a un día cancelado", " && extra.cancelled == false", ""],
-  ["inscripciones de otro departamento", " && (extra.depts.size() == 0 || d.dept in extra.depts)", ""],
+  ["inscripciones con un departamento que no es el suyo", "[d.number, d.name, d.dept] == [person.number, person.name, person.dept]\n        && getAfter", "[d.number, d.name] == [person.number, person.name]\n        && getAfter"],
   ["inscripciones con otro nombre", "\n        && [d.number, d.name, d.dept] == [person.number, person.name, person.dept]", ""],
   ["inscripciones a nombre de otra persona", "\n        && id == receiptOf(stub.key, 'extra/' + event)", ""],
   ["inscripciones que no se suman al total", "\n        && getAfter(/databases/$(database)/documents/areas/general/votes/$(d.vote)).data.tag == 'extra-' + event + '|' + d.state", ""],
@@ -101,12 +102,6 @@ const SABOTAGE = [
 
   ["quién no subió, a la vista de otras áreas", "allow read: if manages('transporte');", "allow read: if request.auth != null;"],
   ["listas de abordaje que escribe otra área", "allow create, update: if manages('transporte') && isBoarding", "allow create, update: if request.auth != null && isBoarding"],
-  // Reglamento
-  ["llave del reglamento a la vista", "match /gate/{n} {\n      allow get: if isHr();", "match /gate/{n} {\n      allow get: if true;"],
-  ["llave del reglamento con un talón de otra cosa", " && stub.about == 'gate/reglas'", ""],
-  ["llave del reglamento que cambia cualquiera", "return onlyChanges(['by']) && stub.at", "return stub.at"],
-  ["preguntas a la vista de proveedores", "allow read, delete: if isHr();", "allow read, delete: if request.auth != null;"],
-  ["preguntas sin límite por día", "'/[0-4]$'", "'/[0-9]+$'"],
   ["VOC que cualquiera marca como leídos", "(manages(area) && (isReply(request.resource.data) || isSeen(request.resource.data)))", "(manages(area) && isReply(request.resource.data)) || isSeen(request.resource.data)"],
   ["proveedores que se hacen propietarios", "allow create, update: if isOwner() && isArea(id) && isAccess", "allow create, update: if request.auth != null && isAccess"],
 ];

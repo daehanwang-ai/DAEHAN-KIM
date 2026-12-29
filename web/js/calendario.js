@@ -1,12 +1,12 @@
 // Calendario: la semana en el inicio, el mes completo y los renglones con lo que pasa cada día.
-import { agendaOf, extraState, holidayOf, monthWeeks, onDay, postedOn, undated, weekDays } from "./agenda.js";
+import { agendaOf, extraState, holidayOf, isOther, monthWeeks, onDay, postedOn, undated, weekDays } from "./agenda.js";
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { JoinExtra } from "./extra.js";
 import { language, said, translate } from "./idioma.js";
 import { addDays, dayTitle, mondayOf, momentTitle, movePeriod, periodTitle, rangeTitle, routeName, weekdayOf } from "./logic.js";
 import { useNow } from "./live.js";
-import { areaOf, countExtra, useStore } from "./store.js";
+import { areaOf, countExtra, openerOf, useStore } from "./store.js";
 import { Icon, TitleBar } from "./ui.js";
 
 const NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
@@ -14,11 +14,13 @@ const NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const TAGS = { extra: ["[Tiempo extra]", "T. extra"], off: ["[Descanso]", "Libre"], holiday: ["[Festivo]", "Festivo"], event: ["[Evento]", "Evento"], closed: ["[Sin servicio]", "Sin serv."], notice: ["[Aviso]", "Aviso"] };
 const CLOSED = { transporte: ["Sin camión", "Sin bus"], comedor: ["Comedor cerrado", "No abre"] };
 const markOf = ({ type, area }) => (type === "closed" && CLOSED[area]?.[1]) || TAGS[type][1];
+/** ¿Es tiempo extra de otro departamento? Se ve más tenue que el propio. */
+const isTheirs = ({ extra }) => Boolean(extra) && isOther(extra, api.me()?.dept);
 
 /** [strong, small] de un renglón. */
-export function wordsOf({ type, area, post, extra, name }) {
+function wordsOf({ type, area, post, extra, name }) {
   const title = post && said(post.title, post.titleKo);
-  if (type === "extra") return [`${extra.start} a ${extra.end}`, said(extra.text, extra.textKo)];
+  if (type === "extra") return [openerOf(extra), `${extra.start} a ${extra.end}`];
   if (type === "holiday") return [name, ""];
   const when = [post.time, post.place].filter(Boolean).join(", ");
   if (type === "off") return [title || holidayOf(post.day) || "Día de descanso", post.nobus ? translate("Sin camiones") : when];
@@ -35,7 +37,7 @@ function Day({ day, items, today, isChosen, onChoose }) {
   const signed = (item) => item.type === "extra" && !item.extra.cancelled && api.myExtra(item.id) === "yes";
   return html`<button type="button" class=${`day ${isRed ? "red" : ""} ${day < today ? "past" : ""} ${day === today ? "today" : ""}`} aria-pressed=${isChosen ? "true" : "false"} aria-current=${day === today ? "date" : undefined} onClick=${() => onChoose(isChosen ? null : day)}>
     <span class="hidden">${dayTitle(day, today)}${marks.length ? `: ${marks.length} ${marks.length === 1 ? "aviso" : "avisos"}` : ""}</span><span class="date" aria-hidden="true">${Number(day.slice(8))}</span>
-    ${marks.slice(0, marks.length > 3 ? 2 : 3).map((item) => html`<span key=${item.id} class=${`mark ${item.type} ${item.extra?.cancelled ? "void" : ""}`} aria-hidden="true">${signed(item) ? "✓ Extra" : markOf(item)}</span>`)}${marks.length > 3 && html`<span class="mark" aria-hidden="true">+${marks.length - 2}</span>`}</button>`;
+    ${marks.slice(0, marks.length > 3 ? 2 : 3).map((item) => html`<span key=${item.id} class=${`mark ${item.type} ${item.extra?.cancelled ? "void" : isTheirs(item) ? "other" : ""}`} aria-hidden="true">${signed(item) ? "✓ Extra" : markOf(item)}</span>`)}${marks.length > 3 && html`<span class="mark" aria-hidden="true">+${marks.length - 2}</span>`}</button>`;
 }
 const Names = () => NAMES.map((name) => html`<span key=${name} class=${`week-names ${name === "Dom" ? "red" : ""}`} aria-hidden="true">${name}</span>`);
 
@@ -45,17 +47,17 @@ const dateOf = (day, today) => { const date = Number(day.slice(8)); return day.s
 function Item({ item, today }) {
   const { type, day, until, area, post, extra } = item;
   const [title, note] = wordsOf(item);
-  const { counts, depts } = useStore();
+  const { counts } = useStore();
   const now = useNow();
   useEffect(() => { if (extra) countExtra(extra.id); }, [extra]); // al traer otra vez lo publicado también se vuelve a contar
   const people = extra && counts[extra.id]?.people;
-  const only = extra?.depts.length > 0 && `${translate("Solo para:")} ${extra.depts.map((id) => translate(depts.find((dept) => dept.id === id)?.name ?? "")).filter(Boolean).join(", ")}`;
-  const isOpen = extra && extraState(extra, "", now) !== "closed" && !extra.cancelled;
+  const details = extra && said(extra.text, extra.textKo);
+  const isOpen = extra && extraState(extra, now) === "open";
   const isRed = day && (["off", "holiday"].includes(type) || weekdayOf(day) === 0);
-  const text = html`<span><span class=${`tag ${type}`}>${TAGS[type][0]}</span> <strong class=${post && title === said(post.title, post.titleKo) ? "text" : undefined}>${title}</strong></span>
-    ${note && html`<small class=${post || extra ? "text" : undefined}>${note}</small>`}
+  const text = html`<span><span class=${`tag ${type} ${isTheirs(item) ? "other" : ""}`}>${TAGS[type][0]}</span> <strong class=${post && title === said(post.title, post.titleKo) ? "text" : undefined}>${title}</strong></span>
+    ${note && html`<small class=${post ? "text" : undefined}>${note}</small>`}${details && html`<small class="text">${details}</small>`}
     ${extra && html`<small>${[people !== null && people !== undefined && `${people} ${people === 1 ? "inscrito" : "inscritos"}`, extra.need > 0 && `se necesitan ${extra.need}`].filter(Boolean).join(", ")}</small>`}
-    ${only && html`<small>${only}</small>`}${isOpen && html`<small>Inscríbete antes del ${momentTitle(extra.closes, today).toLowerCase()}</small>`}`;
+    ${isOpen && html`<small>Inscríbete antes del ${momentTitle(extra.closes, today).toLowerCase()}</small>`}`;
   const href = type === "extra" ? "#/extra" : post && (area ? `#/a/${area}` : `#/aviso/${post.id}`);
   const date = !day ? html`<span class="when"><${Icon} name="notice" /></span>` : html`<span class=${`when ${isRed ? "red" : ""}`}><b aria-hidden="true">${until > day ? `${Number(day.slice(8))}-${Number(until.slice(8))}` : dateOf(day, today)}</b><small aria-hidden="true">${NAMES[(weekdayOf(day) + 6) % 7]}</small><span class="hidden">${rangeTitle(day, until)}</span></span>`;
   return html`<li class=${day && until < today ? "past" : ""}>${date}
@@ -83,9 +85,9 @@ export function Week() {
   const items = agendaOf(data, days[0], days[6], today);
   const marks = [...items, ...postedOn(data, days[0], days[6], today)];
   const isCurrent = monday === mondayOf(today);
-  const coming = agendaOf(data, today, addDays(today, 45), today);
-  const general = undated(data.master, today).map(asItem); // los avisos sin fecha van primero
-  const shown = chosen ? onDay(marks, chosen) : isCurrent ? [...general, ...coming].slice(0, SHOWN) : items;
+  const all = [...undated(data.master, today).map(asItem), ...agendaOf(data, today, addDays(today, 45), today)]; // los avisos sin fecha van primero
+  const mine = all.filter((item) => !isTheirs(item) || api.myExtra(item.id) === "yes"); // el tiempo extra de otros se ve en el calendario y en su página, sin quitar lugar aquí
+  const shown = chosen ? onDay(marks, chosen) : isCurrent ? mine.slice(0, SHOWN) : items;
   const move = (weeks) => { setMonday(weeks ? addDays(monday, 7 * weeks) : mondayOf(today)); setChosen(null); };
   const name = { "-7": "Semana pasada", 0: "Esta semana", 7: "Próxima semana" }[Math.round((Date.parse(monday) - Date.parse(mondayOf(today))) / 86_400_000)];
   return html`<section class="block cal" aria-label="Calendario de la semana">
@@ -93,8 +95,8 @@ export function Week() {
       ${!isCurrent && html`<button type="button" class="link" onClick=${() => move(0)}>Hoy</button>`}<button type="button" class="icon-button" onClick=${() => move(-1)}><${Icon} name="previous" label="Semana anterior" /></button><button type="button" class="icon-button" onClick=${() => move(1)}><${Icon} name="next" label="Semana siguiente" /></button></div>
     <div class="week"><${Names} />${days.map((day) => html`<${Day} key=${day} day=${day} items=${marks} today=${today} isChosen=${day === chosen} onChoose=${setChosen} />`)}</div>
     ${chosen && html`<div class="section-head"><h3>${dayTitle(chosen, today)}</h3><button type="button" class="link" onClick=${() => setChosen(null)}>Ver todo</button></div><${Meals} day=${chosen} />`}
-    ${shown.length ? html`<${Items} items=${shown} />` : html`<p class="hint">${chosen ? "Sin avisos para ese día." : "Sin avisos en estas fechas."}</p>`}
-    ${!chosen && isCurrent && general.length + coming.length > SHOWN && html`<a class="link" href="#/calendario">Ver los ${general.length + coming.length} avisos</a>`}
+    ${shown.length ? html`<${Items} items=${shown} />` : html`<p class="hint">${chosen ? "Sin avisos para ese día." : isCurrent && all.length ? "Por ahora solo hay tiempo extra de otros departamentos." : "Sin avisos en estas fechas."}</p>`}
+    ${!chosen && isCurrent && all.length > shown.length && html`<a class="link" href="#/calendario">${all.length === 1 ? "Ver el aviso" : `Ver los ${all.length} avisos`}</a>`}
   </section>`;
 }
 

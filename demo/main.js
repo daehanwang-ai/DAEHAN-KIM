@@ -11,10 +11,9 @@ import mexicano from "./archivos/menu-mexicano.jpg";
 import routePage from "./archivos/ruta-1-centro.jpg";
 import { DEMO_EMPLOYEE, DEMO_PASSWORDS, fillDemo } from "./datos.js";
 import { createFakeFirebase } from "./firebase-falso.js";
-import { DEMO_RULES } from "./reglas-ejemplo.js";
 
 globalThis.semexPdfjs = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/legacy/build/";
-const PREFIX = "semex-demo8-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
+const PREFIX = "semex-demo9-"; // otro número al cambiar los datos de ejemplo: lo que se guardó antes ya no coincide
 const temporary = new Map();
 const storage = {
   get: (key) => { try { return JSON.parse(localStorage.getItem(PREFIX + key)) ?? temporary.get(key) ?? null; } catch { return temporary.get(key) ?? null; } },
@@ -34,11 +33,6 @@ let isReady = false;
 const firebase = createFakeFirebase({ now, journal: (entry) => { if (isReady) { journal.push(entry); storage.set("diario", journal); } } });
 const config = { apiKey: "demo", projectId: "demo", authDomain: "demo", databaseId: "demo" };
 await fillDemo(firebase, { config, now: start, menus: { coreano, mexicano }, menuSize: { w: 1400, h: 1036 }, routePage, routeSize: { w: 1287, h: 909 } });
-// Las reglas se guardan cifradas, igual que en el panel; con la hora de inicio, el teléfono no las vuelve a descargar
-const hr = new Map();
-const office = createBackend({ config, storage: { get: (key) => hr.get(key) ?? null, set: (key, value) => hr.set(key, value), remove: (key) => hr.delete(key) }, files: { get: async () => undefined, set: async () => {} }, fetch: firebase.fetch, now: () => start });
-await office.signInAdmin("nomina", DEMO_PASSWORDS.nomina);
-await office.saveRules(DEMO_RULES);
 journal.forEach(firebase.replay);
 isReady = true;
 
@@ -65,8 +59,8 @@ bar.querySelector("[data-dia]").textContent = days ? `${days}일 뒤로 이동�
 bar.addEventListener("click", ({ target }) => {
   if (target.dataset.accion === "dia") storage.set("dias", days + 1);
   else if (target.dataset.accion === "borrar") {
-    for (const key of ["inicio", "dias", "diario", "entro", "me", "admin", "votes", "rides", "ridesAt", "extra", "asked", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
-    try { for (const key of ["semex-vistos", "semex-visitas", "semex-avisos", "semex-horario", "semex-mi-camion", "semex-habitacion"]) localStorage.removeItem(key); } catch { /* no había nada guardado */ }
+    for (const key of ["inicio", "dias", "diario", "entro", "me", "admin", "votes", "rides", "ridesAt", "extra", ...[OWNER, ...AREA_IDS].map((id) => `counts-${id}`)]) storage.remove(key);
+    try { for (const key of ["semex-vistos", "semex-visitas", "semex-avisos", "semex-horario", "semex-mi-camion", "semex-habitacion", "semex-instalado", "semex-misma-clave"]) localStorage.removeItem(key); } catch { /* no había nada guardado */ }
   }
   else return;
   location.reload();

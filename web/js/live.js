@@ -63,7 +63,7 @@ export function Remind({ post, stop }) {
       <p class="hint">Usa el horario publicado. Si transporte cambia la ruta, vuelve a agregarlo.</p></div><//>`}`;
 }
 /** La parada que eligió la persona: { post, stop }, o null si no tiene o si ya no está publicada. */
-export function myStop(today) {
+function myStop(today) {
   const area = areaOf("transporte");
   const { week } = api.knownRides();
   const post = area.on && week?.days.length > 0 && area.posts.find((each) => each.kind === "route" && each.id === week.route && each.from <= today && today <= each.to);

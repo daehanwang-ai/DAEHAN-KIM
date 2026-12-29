@@ -2,7 +2,8 @@
 import { html, useState } from "./html.js";
 import { api } from "./api.js";
 import { Week } from "./calendario.js";
-import { PRIVACY, ProfileSheet } from "./identity.js";
+import { ShareRow } from "./compartir.js";
+import { NumberHint, PRIVACY, ProfileSheet } from "./identity.js";
 import { said, translate } from "./idioma.js";
 import { AREA_IDS, AREAS, isLive, menuTitle, nextMeal, searchPortal, tilesOf } from "./logic.js";
 import { MyBus, useNow } from "./live.js";
@@ -22,14 +23,14 @@ export function Home() {
   const polls = posts.filter((post) => post.kind === "poll" && !answered(post.area.id, post)).slice(0, 2);
   const others = posts.filter((post) => post.kind === "notice" && !post.day && !post.urgent).slice(0, 4);
   return html`<div class="sheet home"><${Title} name="" isHidden>SEMEX<//>
-    ${me && !(me.name && me.phone && me.dept) && html`<button type="button" class="strip notice" onClick=${() => setAsks(true)}><${Icon} name="person" /><span><strong>Completa tus datos: nombre, celular y departamento</strong></span><${Icon} name="next" /></button>`}
+    ${me && !(me.name && me.phone && me.dept) && html`<button type="button" class="strip notice" onClick=${() => setAsks(true)}><${Icon} name="person" /><span><strong>Completa tus datos: nombre, celular y departamento</strong></span><${Icon} name="next" /></button>`}<${NumberHint} />
     ${urgent.map(([href, title, post]) => html`<a class="strip" key=${post.id} href=${href}><${Icon} name="warning" label="Urgente" /><span><strong class="text">${title}</strong></span><${Icon} name="next" /></a>`)}
     <div class="spread"><${Week} />
     <div class="side"><section class="block services"><h2 class="hidden">Servicios</h2>
         <nav class="signs" aria-label="Servicios">${activeAreas().map((area) => html`<${Tile} key=${area.id} area=${area} hasNews=${news.some((voc) => voc.area === area.id)} />`)}</nav><${Pending} /></section>
       <${MyBus} /><${TodayMenu} /></div>
     ${(polls.length > 0 || others.length > 0) && html`<section class="block"><h2>De los servicios</h2><ul class="rows">${[...polls, ...others].map((post) => html`<li key=${post.id}><a class="row-link" href=${`#/a/${post.area.id}`}><span><span><span class="tag">${post.kind === "poll" ? "[Encuesta]" : `[${translate(post.area.name)}]`}</span> <strong class="text">${post.title}</strong></span></span><${Icon} name="next" /></a></li>`)}</ul></section>`}</div>
-    <${InstallHint} /><${Foot} />
+    <section class="block"><${ShareRow} /></section><${Foot} />
     ${asks && html`<${ProfileSheet} onClose=${() => setAsks(false)} />`}
   </div>`;
 }
@@ -74,26 +75,4 @@ function Foot() {
   const [isOpen, setOpen] = useState(false);
   return html`<footer class="foot"><span>SEMEX, Servicios Generales</span><button type="button" onClick=${() => setOpen(true)}>Uso de tus datos</button>
     ${isOpen && html`<${Dialog} title="Uso de tus datos" onClose=${() => setOpen(false)}>${[...PRIVACY, "Los proveedores no ven quién envió cada mensaje. Servicios Generales ve el número de empleado de cada VOC, pero no el de las calificaciones, los ánimos ni los votos."].map((line) => html`<p key=${line}>${line}</p>`)}<//>`}</footer>`;
-}
-
-// ---------------------------------------------------------------- Icono en la pantalla del teléfono
-const HIDDEN = "semex-icono";
-let invitation = null; // Chrome y Edge permiten ofrecerlo; iPhone solo deja explicarlo
-let onInvitation = () => {};
-globalThis.addEventListener?.("beforeinstallprompt", (event) => { event.preventDefault(); invitation = event; onInvitation(); });
-const wasHidden = () => { try { return localStorage.getItem(HIDDEN) !== null; } catch { return false; } };
-function InstallHint() {
-  const [, redraw] = useState(0);
-  const [showsSteps, setShowsSteps] = useState(false);
-  onInvitation = () => redraw((n) => n + 1);
-  const hide = () => { try { localStorage.setItem(HIDDEN, "no"); } catch { /* se vuelve a ofrecer otro día */ } invitation = null; redraw((n) => n + 1); };
-  if (wasHidden() || !(invitation || navigator.standalone === false)) return null;
-  const add = async () => {
-    if (!invitation) return setShowsSteps(true);
-    invitation.prompt();
-    await invitation.userChoice;
-    return hide();
-  };
-  return html`<section class="block install"><div class="row-link"><span><strong>Poner SEMEX en tu pantalla</strong><small>Se abre como una aplicación</small></span><button type="button" class="button small outline" onClick=${add}>Agregar</button><button type="button" class="icon-button" onClick=${hide}><${Icon} name="close" label="No mostrar más" /></button></div>
-    ${showsSteps && html`<${Dialog} title="Poner SEMEX en tu pantalla" onClose=${() => setShowsSteps(false)}><ol class="steps"><li>Toca el botón Compartir del navegador.</li><li>Elige "Agregar a inicio".</li><li>Abre SEMEX desde el icono nuevo. Te pedirá tu número y contraseña una vez más.</li></ol><//>`}</section>`;
 }

@@ -8,10 +8,11 @@ import { ExtraPage } from "./extra.js";
 import { Login } from "./identity.js";
 import { startLanguage } from "./idioma.js";
 import { Home, SearchPage } from "./inicio.js";
+import { InstallButton } from "./instalar.js";
 import { AREAS } from "./logic.js";
 import { AccountPage } from "./mine.js";
 import { dressAsBefore, keepFresh, loadMine, loadPortal, useStore } from "./store.js";
-import { Icon, LanguageButton, LoadProblem, Loading, Toasts, useLoad } from "./ui.js";
+import { Icon, LanguageButton, Later, LoadProblem, Loading, Toasts } from "./ui.js";
 
 const readRoute = (hash = location.hash) => {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
@@ -29,15 +30,7 @@ function useRoute() {
   return readRoute(hash);
 }
 
-/** Pantalla que se descarga solo cuando alguien la abre: los empleados no cargan el panel. */
-function Later({ load, name, ...props }) {
-  const module = useLoad(load, [name]);
-  if (module.loading) return html`<${Loading} />`;
-  if (module.error) return html`<${LoadProblem} error=${{ code: "offline" }} onRetry=${() => location.reload()} />`;
-  return html`<${module.data[name]} ...${props} />`;
-}
 const loadAdmin = () => import("./admin.js");
-const loadChat = () => import("./chat.js");
 
 function App() {
   const { path, params } = useRoute();
@@ -45,18 +38,17 @@ function App() {
   const [page, id] = path;
   if (!areas) return html`<div class="center">${error ? html`<${LoadProblem} error=${error} onRetry=${loadPortal} />` : html`<${Loading}>Abriendo SEMEX<//>`}</div>`;
   if (page === "admin") return html`<${Later} load=${loadAdmin} name="Admin" path=${path.slice(1)} /><${Toasts} />`;
-  // Quien administra ve la página sin número de empleado; su cuenta y el reglamento sí lo piden
-  if (!api.me() && (["mis", "reglas"].includes(page) || !api.admin())) return html`<${Header} page=${page} /><main><${Login} /></main><${Toasts} />`;
+  // Quien administra ve la página sin número de empleado; su cuenta sí lo pide
+  if (!api.me() && (page === "mis" || !api.admin())) return html`<${Header} page=${page} /><main><${Login} /></main><${Toasts} />`;
   const isArea = page === "a" && AREAS[id] && areas[id].on;
   return html`<${Header} page=${page} /><main>
     ${page === "mis" ? html`<${AccountPage} />` : page === "extra" ? html`<${ExtraPage} />` : page === "calendario" ? html`<${CalendarPage} />` : page === "aviso" ? html`<${NoticePage} key=${id} id=${id} />` : page === "buscar" ? html`<${SearchPage} />`
-      : page === "reglas" ? html`<${Later} load=${loadChat} name="ChatPage" />`
       : isArea ? html`<${AreaPage} key=${`${id}?${params}`} id=${id} place=${params.get("l") ?? ""} search=${params.get("q") ?? ""} topic=${params.get("t") ?? ""} zone=${params.get("z") ?? ""} />` : html`<${Home} />`}
   </main><${TabBar} page=${page} /><${Pops} /><${Toasts} />`;
 }
 
 // Los servicios (comedor, camión, limpieza...) se abren desde sus iconos del inicio; aquí va lo demás
-const SECTIONS = [["", "home", "Inicio"], ["calendario", "calendar", "Calendario"], ["extra", "extra", "Tiempo extra"], ["reglas", "rules", "Reglamento"], ["mis", "person", "Mi cuenta"]];
+const SECTIONS = [["", "home", "Inicio"], ["calendario", "calendar", "Calendario"], ["extra", "extra", "Tiempo extra"], ["mis", "person", "Mi cuenta"]];
 const isCurrent = (path, page) => (page ?? "") === path;
 /** Respuestas sin ver, junto a "Mi cuenta". */
 const News = () => { const { news } = useStore(); return news.length > 0 && html`<span class="dot">${news.length}<span class="hidden"> con respuesta nueva</span></span>`; };
@@ -66,7 +58,7 @@ function Header({ page }) {
   return html`<header class="top">
     <a class="brand" href="#/" aria-label="SEMEX, inicio"><img src="img/logo.webp" alt="" width="54" height="40" /></a>
     ${isInside && html`<nav class="sections" aria-label="Secciones">${SECTIONS.map(([path, , name]) => html`<a key=${path} href=${`#/${path}`} aria-current=${isCurrent(path, page) ? "page" : undefined}>${name}${path === "mis" && html`<${News} />`}</a>`)}</nav>`}
-    <nav aria-label="Cuenta">${isInside && html`<a class="top-link" href="#/buscar"><${Icon} name="search" label="Buscar" /></a>`}<${LanguageButton} />${isInside && html`<a class="top-link" href="#/admin">Admin</a>`}</nav>
+    <nav aria-label="Cuenta"><${InstallButton} />${isInside && html`<a class="top-link" href="#/buscar"><${Icon} name="search" label="Buscar" /></a>`}<${LanguageButton} />${isInside && html`<a class="top-link" href="#/admin">Admin</a>`}</nav>
   </header>`;
 }
 const TabBar = ({ page }) => html`<nav class="tabbar" aria-label="Menú">${SECTIONS.map(([path, icon, name]) => html`<a key=${path} href=${`#/${path}`} aria-current=${isCurrent(path, page) ? "page" : undefined}><${Icon} name=${icon} />${name}${path === "mis" && html`<${News} />`}</a>`)}</nav>`;

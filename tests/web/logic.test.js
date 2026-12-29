@@ -107,11 +107,13 @@ test("número de empleado: distintas formas de escribirlo son la misma persona",
   assert.deepEqual(["123", "AB0012", "0", "1", "1234567890123"].map(logic.isNumber), [true, true, false, false, false]);
 });
 
-test("contraseña de empleado: ni corta, ni obvia, ni igual al número", () => {
-  const cases = { "": /Falta/, 12345: /al menos 6/, "con espacio": /espacios/, 123456: /adivinar/, 987654: /adivinar/, 777777: /adivinar/, "0070451": /número de empleado/, ["x".repeat(41)]: /máximo/ };
+test("contraseña de empleado: la inicial es su número; otra no puede ser corta ni obvia", () => {
+  const cases = { "": /Falta/, 12345: /al menos 6/, "con espacio": /espacios/, 123456: /adivinar/, 987654: /adivinar/, 777777: /adivinar/, ["x".repeat(41)]: /máximo/ };
   for (const [password, message] of Object.entries(cases)) assert.match(logic.employeePasswordProblem(password, "70451"), message, password);
-  for (const password of ["semex-70", "482913", "a1b2c3"]) assert.equal(logic.employeePasswordProblem(password, "70451"), null);
-  assert.match(logic.randomDigits(new Uint8Array([0, 10, 255, 9, 100, 7, 33, 41])), /^1\d{7}$/);
+  for (const password of ["semex-70", "482913", "a1b2c3", "70451", "0070451"]) assert.equal(logic.employeePasswordProblem(password, "70451"), null);
+  assert.deepEqual([logic.employeePasswordProblem("451", "451"), logic.employeePasswordProblem("12345", "12345"), logic.employeePasswordProblem("ab12", "AB12")], [null, null, null], "su número vale aunque sea corto o fácil");
+  assert.match(logic.employeePasswordProblem("452", "451"), /al menos 6/);
+  assert.deepEqual([logic.passwordOf("451", "00451"), logic.passwordOf("AB12", "ab12"), logic.passwordOf("451", "Mia-0451")], ["451", "AB12", "Mia-0451"], "el número se guarda siempre igual; lo demás, como se escribió");
 });
 
 test("coreano: frases completas, con datos dentro, fechas y listas; lo desconocido se queda igual", async () => {
@@ -123,7 +125,8 @@ test("coreano: frases completas, con datos dentro, fechas y listas; lo desconoci
     "Mar 8 dic": "12월 8일(화)", "28 dic 2026 al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "21 dic al 27 dic 2026": "2026년 12월 21일 ~ 12월 27일", "28 dic al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "21 dic al 27 dic": "12월 21일 ~ 12월 27일", "Diciembre 2026": "2026년 12월", "hoy, 10:30": "오늘, 10:30", Mar: "화", mar: "3월",
     "leche, picante": "우유, 매움", "Activa. Cambió: mar 8 dic, 10:00": "권한 있음. 변경: 12월 8일(화), 10:00", "Se muestran 20 de 35. Escribe más para afinar. Lista de MRO: hace 5 min.": "35개 중 20개를 표시합니다. 더 입력하면 좁혀집니다. MRO 목록 갱신: 5분 전",
     "Por ejemplo: Barra 1.": "예: 배식대 1.", "Comedor o barra (opcional)": "식당 또는 배식대(선택)", "Ruta 1 Centro, Turno 1": "Ruta 1 Centro, 1근무조", "Cambios guardados. Los empleados ya lo pueden ver.": "변경 내용을 저장했습니다. 이제 직원이 볼 수 있습니다.",
-    "Editar 식단 안내": "식단 안내 수정", "Retirar POSADA 행사": "POSADA 행사 내리기", "Quitar documento 취업규칙": "취업규칙 문서 삭제", "Eliminar a Ana López": "Ana López 삭제", "Cancelar Dom 3 ene, 08:00 a 16:00": "1월 3일(일), 08:00 ~ 16:00 취소", "삼성 SEMEX 안내": "삼성 SEMEX 안내", // títulos escritos en coreano
+    "Editar 식단 안내": "식단 안내 수정", "Retirar POSADA 행사": "POSADA 행사 내리기", "Eliminar a Ana López": "Ana López 삭제", "Cancelar Dom 3 ene, 08:00 a 16:00": "1월 3일(일), 08:00 ~ 16:00 취소", "삼성 SEMEX 안내": "삼성 SEMEX 안내", // títulos escritos en coreano
+    "No es de tu departamento (품질). Inscríbete solo si vas a apoyar a 제조, People.": "본인 부서(품질)의 연장근무가 아닙니다. 제조, People에 지원을 가는 경우에만 신청하십시오.", "Ver lista del 1월 3일(일), People": "1월 3일(일), People 명단 보기", // con nombres de departamentos ya traducidos
     "Barra 1": "Barra 1", "La comida estuvo rica": "La comida estuvo rica", // lo que escribe el proveedor no se traduce
   })) assert.equal(translate(es), ko);
   assert.deepEqual([...missing], ["Barra 1", "La comida estuvo rica"]);

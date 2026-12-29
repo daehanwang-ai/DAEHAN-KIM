@@ -3,10 +3,9 @@ import { closingOf } from "../web/js/agenda.js";
 import { loginOf } from "../web/js/backend.js";
 import { addDays, AREA_IDS, AREAS, dayOf, mondayOf, monthOf, newId, OWNER, packCatalog, packDishes, ratingTags, slotOf, stopsOf, tilesOf } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
-import { DEMO_QUESTIONS } from "./reglas-ejemplo.js";
 
 export const DEMO_PASSWORDS = { [OWNER]: "demo-dueno", ...Object.fromEntries(AREA_IDS.map((id) => [id, `demo-${id}`])) };
-export const DEMO_EMPLOYEE = { number: "70001", password: "semex-70" };
+export const DEMO_EMPLOYEE = { number: "70001", password: "70001" }; // la contraseña inicial es el número de empleado
 
 // Siempre los mismos números "al azar"
 function dice(seed) {
@@ -88,7 +87,13 @@ const ROUTES = [
 // Personas inventadas: 48 cuentas; los celulares terminan en 555 01xx, que no existen
 const NAMES = ["Ana López Rangel", "José Luis Mendoza", "María Fernanda Ortiz", "Carlos Hernández Vega", "Daniela Ruiz Soto", "Miguel Ángel Torres", "Laura Jiménez Peña", "Roberto Cruz Díaz", "Karla Morales León", "Jorge Ramírez Luna", "Sofía Castillo Mora", "Luis Enrique Flores", "Paola Guerrero Ríos", "Fernando Aguilar Paz", "Claudia Navarro Gil", "Iván Salazar Cano",
   "Patricia Domínguez", "Óscar Medina Rojas", "Verónica Campos Lara", "Raúl Espinoza Neri", "Gabriela Fuentes Mata", "Héctor Vargas Olvera", "Diana Lozano Trejo", "Arturo Ibarra Solís"];
-const DEPTS = ["manufactura", "manufactura", "manufactura", "logistica", "manufactura", "hr", "logistica", "otro"];
+const DEPTS = ["manufactura", "manufactura", "manufactura", "logistica", "manufactura", "people", "logistica", "calidad"];
+const DEPT_LIST = [["manufactura", "Manufactura"], ["calidad", "Calidad"], ["logistica", "Logística"], ["people", "People"]].map(([id, name]) => ({ id, name }));
+// Tiempo extra: [semanas desde el domingo que viene, personas que se necesitan, departamentos que lo abren, inscritos de ahí, apoyo de otros, texto]
+const EXTRA_DAYS = [
+  [0, 30, ["manufactura"], 17, 3, ["Líneas 1 y 2.", "1·2라인입니다."]], [0, 8, ["calidad"], 4, 0, ["", ""]], [1, 25, ["manufactura", "logistica"], 9, 1, ["Solo línea 2 y embarques.", "2라인과 출하 담당자만 해당합니다."]],
+  [1, 0, [], 12, 0, ["Inventario general.", "전체 재고 조사입니다."]], [-1, 20, ["manufactura"], 16, 2, ["", ""]],
+];
 export async function fillDemo(firebase, { config, now, menus, menuSize, routePage, routeSize }) {
   const db = createRest({ host: "https://firestore.googleapis.com", root: `projects/${config.projectId}/databases/${config.databaseId}/documents`, apiKey: "demo", fetch: null });
   const random = dice(20261224);
@@ -106,17 +111,17 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   const people = await Promise.all(Array.from({ length: 48 }, async (_, n) => {
     const number = String(70001 + n);
     const profile = { name: n < 24 ? NAMES[n] : `${NAMES[n - 24].split(" ")[0]} ${NAMES[(n * 7) % 24].split(" ").slice(1).join(" ")}`, phone: `4425550${100 + n}`, dept: DEPTS[n % 8] };
-    const password = n === 0 ? DEMO_EMPLOYEE.password : String(10_000_000 + Math.floor(random() * 89_999_999));
+    const other = String(10_000_000 + Math.floor(random() * 89_999_999));
+    const own = n % 5 === 2; // la cambió; los de n % 16 === 9 tienen una de antes, que no eligieron
+    const password = own || n % 16 === 9 ? other : number;
     const key = hex();
-    return { number, password, key, login: await loginOf(number, password), ...profile };
+    return { number, password, key, login: await loginOf(number, password), ...profile, ...(own && { own }) };
   }));
-  for (const [n, { number, password, key, login, ...profile }] of people.entries()) {
-    put(`accounts/${number}`, { password, login, key, ...profile, self: true, changedAt: SERVER_TIME }, at(addDays(today, -15 + (n % 4)), 10));
+  for (const [n, { number, password, key, login, own, ...profile }] of people.entries()) {
+    put(`accounts/${number}`, { password, login, key, ...profile, ...(own && { own }), changedAt: SERVER_TIME }, at(addDays(today, -15 + (n % 4)), 10));
     put(`login/${login}`, { number, key, ...profile });
   }
   for (const [n, name] of ["Ricardo Montes Vela", "Silvia Arroyo Paz", "Tomás Quintero Ley"].entries()) put(`roster/${70101 + n}`, { name, phone: "", dept: DEPTS[n] }); // en la lista, todavía sin registrarse
-
-  for (const [text, back] of DEMO_QUESTIONS) put(`asked/${hex()}`, { text, at: SERVER_TIME }, at(addDays(today, -back), 13));
 
   const mood = { comedor: 4.05, transporte: 3.85, limpieza: 4.1, mantenimiento: 4.2, dormitorio: 3.7, vigilancia: 4.4, mro: 3.6, general: 4.3 };
   const visitors = { comedor: 26, transporte: 15, limpieza: 7, mantenimiento: 3, dormitorio: 4, vigilancia: 3, mro: 3, general: 2 };
@@ -178,12 +183,14 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   }
   put(`areas/comedor/notices/${newId(now, bytes(16))}`, { title: "Auditoría de higiene", text: "El lunes a las 10:00 visitaremos la cocina y el almacén. Tengan a la mano las bitácoras de temperatura.", createdAt: SERVER_TIME }, now - 5 * 3600e3);
 
-  // Calendario: posada, descanso y tres domingos de tiempo extra; el que ya pasó tiene la asistencia comparada
+  // Calendario: posada, descanso y tiempo extra de varios departamentos en tres domingos; el que ya pasó tiene la asistencia comparada
   const sunday = addDays(mondayOf(today), today === addDays(mondayOf(today), 6) ? 13 : 6);
-  const extra = Object.fromEntries([[sunday, 40, [], 23], [addDays(sunday, 7), 25, ["manufactura", "logistica"], 9], [addDays(sunday, -7), 20, [], 18]].map(([day, need, depts, signed], n) => {
+  const extra = Object.fromEntries(EXTRA_DAYS.map(([week, need, depts, signed, support, [text, textKo]], n) => {
+    const day = addDays(sunday, 7 * week);
     const id = `0domingo${n}`.padEnd(25, "0");
-    const event = { day, start: "08:00", end: "16:00", need, depts, text: n === 1 ? "Solo línea 2 y embarques." : "", textKo: n === 1 ? "2라인과 출하 담당자만 해당합니다." : "", closes: closingOf(addDays(day, -1), "15:00"), bus: true, cancelled: false, at: now - 3 * 3600e3 };
-    const team = people.filter(({ dept }) => !depts.length || depts.includes(dept)).slice(1, signed + 1);
+    const event = { day, start: "08:00", end: "16:00", need, depts, text, textKo, closes: closingOf(addDays(day, -1), "15:00"), bus: true, cancelled: false, at: now - 3 * 3600e3 };
+    const isOwn = ({ dept }) => !depts.length || depts.includes(dept);
+    const team = [...people.slice(1).filter(isOwn).slice(0, signed), ...people.slice(1).filter((person) => !isOwn(person)).slice(0, support)]; // la persona de ejemplo todavía no se inscribe
     const worked = [...team.slice(2).map(({ number }) => ({ number, name: "" })), { number: "70188", name: "Hugo Mora" }]; // faltaron dos y llegó uno sin inscribirse
     put(`extra/${id}`, { ...event, month: day.slice(0, 7), ...(day < today && { worked, workedAt: SERVER_TIME }) }, now - 3 * 3600e3);
     for (const person of team) {
@@ -214,7 +221,7 @@ export async function fillDemo(firebase, { config, now, menus, menuSize, routePa
   put("public/portal", {
     master, extra,
     ...Object.fromEntries(Object.keys(board).map((area) => [area, { posts: [], wall: [], board: board[area] }])),
-    settings: { areas: { vigilancia: { on: true, name: AREAS.vigilancia.name, phone: "442 555 0100" } }, medical: "442 555 0111" }, last: "comedor",
+    settings: { join: "closed", depts: DEPT_LIST, areas: { vigilancia: { on: true, name: AREAS.vigilancia.name, phone: "442 555 0100" } }, medical: "442 555 0111" }, last: "comedor",
     comedor: { wall, board: board.comedor, dishes: [0, 1].flatMap((next) => DISHES.map(([meal, menu, name, kcal, tags], i) => ({ id: `platillo-${next}-${i}`, day: addDays(today, next), meal, menu, name, kcal, tags }))), posts: [{ ...post, id: "postre", kind: "poll", title: "¿Qué postre quieres el viernes?", options: ["Flan napolitano", "Arroz con leche", "Bingsu de frijol rojo"], to: addDays(today, 4), at: now - 60 }, ...AREAS.comedor.menus.map(([id, name], i) => ({ ...post, id: `menu-${id}`, kind: "menu", title: `Menú ${name.toLowerCase()}`, from: monday, to: addDays(monday, 6), pages: [{ id: `menu-${id}`, ...menuSize }], at: now - i }))] },
     transporte: { wall: [], stops: stopsOf(ROUTES.map(([, stops], i) => ({ id: `ruta${i}`, kind: "route", to: addDays(today, 300), stops: stops.map(([time, name]) => ({ time, name })) }))), board: [["ruta0", "bien"], ["ruta2", "retraso", 15]].map(([id, state, minutes = 0]) => ({ ...ROW, id, name: id, state, minutes, at: now - 20 * 60e3 })), posts: [
       { ...post, id: "retraso", kind: "notice", title: "Ruta 3: hoy sale 15 minutos más tarde", text: "Hay obras en Boulevard Universitario. Mañana vuelve a su horario normal.", urgent: true, ack: true, to: today, at: now },

@@ -14,7 +14,6 @@ import { PhotoDialog } from "./mine.js";
 import { Owner } from "./owner.js";
 import { Passengers } from "./pasajeros.js";
 import { Publications } from "./publish.js";
-import { RulesPanel } from "./reglas.js";
 import { activeAreas, areaOf, loadPortal, useStore, useWatch } from "./store.js";
 import { askRows, BusBoard } from "./tablero.js";
 import { Translate, TranslateDraft } from "./traducir.js";
@@ -23,7 +22,7 @@ import { VisitsPanel } from "./visitas-panel.js";
 
 const STARS = [1, 2, 3, 4, 5];
 const go = (hash) => { location.hash = hash; };
-/** Áreas con panel: las visibles y RH, que lleva la asistencia y el reglamento aunque los empleados no la vean. */
+/** Áreas con panel: las visibles y RH, que lleva la asistencia aunque los empleados no la vean. */
 export const areasWithPanel = () => [...activeAreas(), ...(areaOf("nomina").on ? [] : [areaOf("nomina")])];
 
 // ---------------------------------------------------------------- Entrada
@@ -118,11 +117,8 @@ function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
   const pending = useLoad(async () => (await Promise.all(["new", "progress"].map((status) => api.listVoc(id, "status", status)))).flat(), []);
   useEffect(() => { if (["denied", "expired"].includes(pending.error?.code)) onDenied(); }, [pending.error]);
   const notices = useLoad(() => api.listNotices(id), []);
-  const [questions, setQuestions] = useState(0); // las que el reglamento no contestó
-  const countQuestions = () => (id === "nomina" ? api.countQuestions().then(setQuestions, () => {}) : undefined);
-  useEffect(() => { countQuestions(); }, []);
   useNews(area, { onVoc: () => pending.reload(), onNotice: () => notices.reload() });
-  const own = { transporte: [["pasajeros", "Pasajeros"]], vigilancia: [["visitas", "Visitas"]], nomina: [["extra", "Tiempo extra"], ["reglas", "Reglamento", questions]], comedor: [["platillos", "Platillos"]], mro: [["materiales", "Materiales"]] }[id] ?? [];
+  const own = { transporte: [["pasajeros", "Pasajeros"]], vigilancia: [["visitas", "Visitas"]], nomina: [["extra", "Tiempo extra"]], comedor: [["platillos", "Platillos"]], mro: [["materiales", "Materiales"]] }[id] ?? [];
   const service = area.on || id !== "nomina" ? [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["publicar", "Publicar"], ["vivo", "En vivo"], ["opiniones", "Opiniones"]] : [];
   const tabs = id === "nomina" ? [...own, ...service] : [...service.slice(0, 3), ...own, ...service.slice(3)];
   if (!isOwner) tabs[0] = [tabs[0][0], tabs[0][1], notices.data?.filter(({ readAt }) => !readAt).length]; // los avisos sin leer están en la primera pestaña
@@ -137,7 +133,6 @@ function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
       : now === "pasajeros" ? html`<${Passengers} />`
       : now === "visitas" ? html`<${VisitsPanel} isOwner=${isOwner} />`
       : now === "extra" ? html`<${ExtraPanel} item=${item} base="#/admin/nomina/extra" />`
-      : now === "reglas" ? html`<${RulesPanel} onQuestions=${countQuestions} />`
       : now === "publicar" ? html`<${Publications} area=${area} />`
       : html`<${Dashboard} area=${area} pending=${pending} />`}
   <//>`;

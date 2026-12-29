@@ -28,10 +28,10 @@ export function createFakeFirebase({ now = Date.now, journal = null, delay = 120
     const { update, updateMask, updateTransforms = [] } = change;
     const path = pathOf(update.name);
     const fields = updateMask ? { ...documents.get(path)?.fields, ...update.fields } : { ...update.fields };
-    for (const { fieldPath, increment } of updateTransforms) fields[fieldPath] = increment ? { integerValue: String(Number(fields[fieldPath]?.integerValue ?? 0) + Number(increment.integerValue)) } : { timestampValue: time };
+    for (const { fieldPath } of updateTransforms) fields[fieldPath] = { timestampValue: time };
     collectionOf(path).add(path);
     documents.set(path, { fields, updateTime: stamp() });
-    return { transformResults: updateTransforms.map(({ fieldPath }) => fields[fieldPath]) };
+    return {};
   }
   function commit(writes, time = new Date(now()).toISOString()) {
     for (const { update, currentDocument: need } of writes) {

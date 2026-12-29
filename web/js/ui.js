@@ -126,15 +126,13 @@ export function Toasts() {
 }
 
 /** Manda el enlace por WhatsApp o lo que tenga el teléfono; en una computadora lo copia. */
-export function ShareLink({ title, hash }) {
-  const share = async () => {
-    const url = `${location.origin}${location.pathname}${hash}`;
-    if (navigator.share) return navigator.share({ title, text: title, url }).catch(() => {}); // cancelar no es un error
-    try { await navigator.clipboard.writeText(`${title}\n${url}`); toast("Enlace copiado"); } catch { toast("No se pudo copiar el enlace."); }
-    return undefined;
-  };
-  return html`<button type="button" class="link share" aria-label=${`Compartir ${title}`} onClick=${share}><${Icon} name="share" />Compartir</button>`;
+export async function share(title, hash = "") {
+  const url = `${location.origin}${location.pathname}${hash}`;
+  if (navigator.share) return navigator.share({ title, text: title, url }).catch(() => {}); // cancelar no es un error
+  try { await navigator.clipboard.writeText(`${title}\n${url}`); toast("Enlace copiado"); } catch { toast("No se pudo copiar el enlace."); }
+  return undefined;
 }
+export const ShareLink = ({ title, hash }) => html`<button type="button" class="link share" aria-label=${`Compartir ${title}`} onClick=${() => share(title, hash)}><${Icon} name="share" />Compartir</button>`;
 
 // ---------------------------------------------------------------- Formularios
 export const ProblemText = ({ children }) => (children ? html`<p class="problem" role="alert"><${Icon} name="warning" /><span>${children}</span></p>` : null);
@@ -223,3 +221,10 @@ export const Empty = ({ title, children }) => html`<div class="empty"><p class="
 export const LoadProblem = ({ error, onRetry }) => html`<div class="empty"><p class="empty-title">${messageOf(error, "No se pudo cargar esta información.")}</p>
   <button type="button" class="button outline" onClick=${onRetry}><${Icon} name="refresh" />Volver a intentar</button></div>`;
 export const Await = ({ of, children }) => (of.loading ? html`<${Loading} />` : of.error ? html`<${LoadProblem} error=${of.error} onRetry=${of.reload} />` : children(of.data));
+/** Pantalla que se descarga solo cuando alguien la abre: los empleados no cargan el panel. */
+export function Later({ load, name, ...props }) {
+  const module = useLoad(load, [name]);
+  if (module.loading) return html`<${Loading} />`;
+  if (module.error) return html`<${LoadProblem} error=${{ code: "offline" }} onRetry=${() => location.reload()} />`;
+  return html`<${module.data[name]} ...${props} />`;
+}

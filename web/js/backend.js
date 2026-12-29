@@ -1,7 +1,7 @@
 // Único archivo que conoce Firebase. El resto de la página usa las funciones que devuelve createBackend().
 // La versión de demostración (demo/backend.js) ofrece las mismas funciones con datos de ejemplo.
 import { createPeople } from "./backend-gente.js";
-import { addDays, AREA_IDS, AREAS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, Problem, ratingTags, slotOf, stopsOf, tilesOf } from "./logic.js";
+import { addDays, AREA_IDS, AREAS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, passwordOf, Problem, ratingTags, slotOf, stopsOf, tilesOf } from "./logic.js";
 import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 
 const FILE_BYTES = 900_000;
@@ -14,7 +14,7 @@ const utf8 = (text) => new TextEncoder().encode(text);
 
 /** Clave de 256 bits que sale del número y la contraseña. Se calcula en el equipo: al servidor solo llega el resultado. */
 export async function loginOf(number, password, { subtle } = globalThis.crypto) {
-  const secret = await subtle.importKey("raw", utf8(password), "PBKDF2", false, ["deriveBits"]);
+  const secret = await subtle.importKey("raw", utf8(passwordOf(number, password)), "PBKDF2", false, ["deriveBits"]);
   return hex(await subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: utf8(`semex|${number}`), iterations: KEY_ROUNDS }, secret, 256));
 }
 
@@ -65,7 +65,7 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
     const login = await loginOf(number, password, crypto);
     const account = (await open.get(`login/${login}`)).data;
     if (!account) throw new Problem("login");
-    storage.set("me", { number, key: account.key, login, checkedAt: now(), ...profileOf(account) });
+    storage.set("me", { number, key: account.key, login, checkedAt: now(), usesNumber: passwordOf(number, password) === number, ...profileOf(account) });
   }
   /** ¿Se preguntó hace poco? [at]: hora de este equipo. */
   const isRecent = (at) => Math.abs(now() - at) < RECHECK;
@@ -450,7 +450,7 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
   const readVocAuthor = async (voc) => (await panel.get(`receipts/${voc.receipt}`)).data?.number ?? null;
   const saveAreas = (areas, medical) => changePortal("settings", () => ({ areas, medical }));
   const saveDesign = (design) => changePortal("settings", () => ({ design }));
-  const people = createPeople({ open, panel, storage, files, crypto, sha256, random, loginOf, me, checkMe, send, sign, changePortal, serverNow, now, isRecent });
+  const people = createPeople({ open, panel, storage, crypto, sha256, random, loginOf, me, checkMe, send, sign, changePortal, serverNow, now, isRecent });
 
   return {
     serverNow, openPortal, readFile,

@@ -1,7 +1,9 @@
 // Entrada y registro de los empleados. Una sola vez por teléfono.
 import { html, useState } from "./html.js";
 import { api } from "./api.js";
+import { ShareRow } from "./compartir.js";
 import { cleanName, cleanPhone, NAME, personProblem } from "./gente.js";
+import { InstallStrip } from "./instalar.js";
 import { cleanNumber, employeePasswordProblem, isNumber, LIMITS } from "./logic.js";
 import { entered, useStore } from "./store.js";
 import { Dialog, Field, Icon, ProblemText, Select, Title, toast, useAction } from "./ui.js";
@@ -11,10 +13,10 @@ export function Login() {
   const canJoin = join !== "closed"; // "관리자만 가입"이면 스스로 가입할 수 없음
   const [isNew, setNew] = useState(false);
   const registering = isNew && canJoin;
-  return html`<div class="sheet login"><${Title} isHidden>Entrar a SEMEX<//>
+  return html`<div class="sheet login"><${Title} isHidden>Entrar a SEMEX<//><${InstallStrip} />
     <section class="block">${canJoin && html`<div class="login-tabs" role="group" aria-label="Entrar o registrarse"><button type="button" aria-pressed=${registering ? "false" : "true"} onClick=${() => setNew(false)}>Entrar</button><button type="button" aria-pressed=${registering ? "true" : "false"} onClick=${() => setNew(true)}>Registrarme</button></div>`}
       ${registering ? html`<${JoinForm} />` : html`<${LoginForm} ended=${ended} />`}</section>
-    <section class="block">${!registering && html`<p class="hint">${canJoin ? "¿Olvidaste tu contraseña? Pídela en Servicios Generales." : "Tu cuenta y tu contraseña las crea Servicios Generales; después puedes cambiar la contraseña en Mi cuenta. Si no puedes entrar, pide ayuda ahí."}</p>`}<a class="row-link" href="#/admin"><span>Entrar como administrador</span><${Icon} name="next" /></a></section></div>`;
+    <section class="block">${!registering && html`<p class="hint">${canJoin ? "¿Olvidaste tu contraseña? Pídela en Servicios Generales." : "Tu cuenta y tu contraseña las crea Servicios Generales; después puedes cambiar la contraseña en Mi cuenta. Si no puedes entrar, pide ayuda ahí."}</p>`}<${ShareRow} /><a class="row-link" href="#/admin"><span>Entrar como administrador</span><${Icon} name="next" /></a></section></div>`;
 }
 
 /** Quien solo entró a un panel ve todo, pero para enviar algo hace falta una cuenta de empleado. */
@@ -100,6 +102,19 @@ export function ProfileSheet({ onClose, onSaved = onClose }) {
       <${Field} label="Celular" type="tel" value=${person.phone} max=${LIMITS.phone} autocomplete="tel" isWrong=${wrong?.field === "phone"} onInput=${edit("phone")} />
       ${"dept" in person && html`<${Select} label="Departamento" options=${depts.map(({ id, name }) => [id, name])} value=${person.dept} isWrong=${wrong?.field === "dept"} onChange=${edit("dept")} />`}
       <${ProblemText}>${wrong?.text ?? problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar"}</button></form><//>`;
+}
+
+const KEPT = "semex-misma-clave"; // número de quien prefirió quedarse con la contraseña inicial
+const readKept = () => { try { return localStorage.getItem(KEPT); } catch { return null; } };
+/** Mientras la contraseña sea su número de empleado, se le sugiere cambiarla. Si no quiere, no se insiste. */
+export function NumberHint() {
+  const me = api.me();
+  const [kept, setKept] = useState(readKept);
+  const [isOpen, setOpen] = useState(false);
+  if (!me?.usesNumber || kept === me.number) return null;
+  const keep = () => { try { localStorage.setItem(KEPT, me.number); } catch { /* se vuelve a sugerir al abrir la página */ } setKept(me.number); };
+  return html`<div class="strip tip"><${Icon} name="key" /><span><strong>Tu contraseña es tu número de empleado</strong><small>Quien lo sepa puede entrar en tu lugar. Cámbiala cuando quieras.</small></span><button type="button" class="button small outline" aria-label="Cambiar mi contraseña" onClick=${() => setOpen(true)}>Cambiar</button><button type="button" class="icon-button" onClick=${keep}><${Icon} name="close" label="No mostrar más" /></button></div>
+    ${isOpen && html`<${PasswordSheet} onClose=${() => setOpen(false)} />`}`;
 }
 
 /** La persona cambia su contraseña. Pide la actual por si alguien más tiene su teléfono en la mano. */

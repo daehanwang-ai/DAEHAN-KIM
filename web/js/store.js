@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState } from "./html.js";
 import { cleanAgenda } from "./agenda.js";
 import { api } from "./api.js";
-import { deptsOf, joinOf } from "./gente.js";
-import { changeLanguage } from "./idioma.js";
+import { deptName, deptsOf, joinOf } from "./gente.js";
+import { changeLanguage, translate } from "./idioma.js";
 import { addDays, AREA_IDS, AREAS, cleanPortal, dayOf, DESIGNS, designOf, isLive, medicalOf, slotOf } from "./logic.js";
 
 const state = {
-  areas: null, master: [], extra: [], depts: [], join: "open", rulesAt: 0, medical: "", design: DESIGNS[0], error: null, today: null, sent: [],
-  vocs: new Map(), news: [], visits: [], counts: {}, rides: null, ended: false, // vocs: última versión conocida de cada VOC abierto; news: respuestas sin ver; ended: la cuenta dejó de valer en este teléfono
+  areas: null, master: [], extra: [], depts: [], join: "open", medical: "", design: DESIGNS[0], error: null, today: null, sent: [],
+  vocs: new Map(), news: [], visits: [], counts: {}, rides: null, ended: false, hasIcon: false, invitation: null, // vocs: última versión conocida de cada VOC abierto; news: respuestas sin ver; ended: la cuenta dejó de valer en este teléfono
 };
 const listeners = new Set();
 let version = 0; // sube con cada cambio
@@ -51,7 +51,7 @@ export async function loadPortal() {
     loadedAt = Date.now();
     const design = designOf(portal);
     dress(design);
-    change({ areas: cleanPortal(portal), ...cleanAgenda(portal), depts: deptsOf(portal), join: joinOf(portal), rulesAt: Number(portal.nomina?.rulesAt) || 0, medical: medicalOf(portal), design, error: null, today: dayOf(api.serverNow()) });
+    change({ areas: cleanPortal(portal), ...cleanAgenda(portal), depts: deptsOf(portal), join: joinOf(portal), medical: medicalOf(portal), design, error: null, today: dayOf(api.serverNow()) });
     loadSigned();
     noteRides();
   } catch (error) {
@@ -111,6 +111,8 @@ export function useWatch(look, every, isLoaded = false) {
 /** Datos de un área: los fijos más el nombre y las publicaciones que vienen del portal. */
 export const areaOf = (id) => ({ menus: [], ...AREAS[id], ...state.areas[id], id });
 export const activeAreas = () => AREA_IDS.filter((id) => state.areas[id].on).map(areaOf);
+/** Quién abrió un día de tiempo extra, ya en el idioma de la página: "Manufactura", "Calidad, Compras" o "Toda la planta". */
+export const openerOf = ({ depts }) => (depts.length ? depts.map((id) => translate(deptName(state.depts, id))).join(", ") : translate("Toda la planta"));
 
 // ---------------------------------------------------------------- Lo enviado por esta persona
 const readMemory = (name) => { try { return JSON.parse(localStorage.getItem(name)) ?? {}; } catch { return {}; } };
@@ -208,7 +210,10 @@ export async function countExtra(id, isForced = false) {
   const known = state.counts[id];
   if (!isForced && known && Date.now() - known.at < 60e3) return;
   state.counts[id] = { at: Date.now(), people: known?.people ?? null };
-  try { change({ counts: { ...state.counts, [id]: { at: Date.now(), people: (await api.countVotes("general", `extra-${id}`, ["yes"])).yes } } }); } catch { /* el renglón se ve sin el total */ }
+  try {
+    const { yes: people } = await api.countVotes("general", `extra-${id}`, ["yes"]);
+    change({ counts: { ...state.counts, [id]: { at: Date.now(), people } } }); // después de esperar: mientras tanto llegó la cuenta de otros días
+  } catch { /* el renglón se ve sin el total */ }
 }
 
 // ---------------------------------------------------------------- Tiempo extra de la persona: lo que cambió desde la última vez que lo vio
@@ -274,3 +279,19 @@ export function closePop({ id, at }) {
   writeMemory(POPS, Object.fromEntries([...Object.entries(readMemory(POPS)).slice(-60), [id, at]]));
   change({});
 }
+
+// ---------------------------------------------------------------- Icono en la pantalla del teléfono (instalar.js)
+const ICON = "semex-instalado";
+state.hasIcon = Boolean(readMemory(ICON).at) || navigator.standalone === true || Boolean(globalThis.matchMedia?.("(display-mode: standalone)").matches); // o ya se abrió desde el icono
+/** El teléfono ya tiene el icono: se deja de ofrecer. */
+export function gotIcon() {
+  writeMemory(ICON, { at: Date.now() });
+  change({ hasIcon: true, invitation: null });
+}
+/** Chrome, Edge y Samsung Internet mandan una invitación cuando se puede instalar con un toque. También si la persona quitó el icono: entonces se vuelve a ofrecer. */
+export function offerInstall(invitation) {
+  if (invitation) writeMemory(ICON, {});
+  change({ invitation, hasIcon: false });
+}
+globalThis.addEventListener?.("beforeinstallprompt", (event) => { event.preventDefault(); offerInstall(event); });
+globalThis.addEventListener?.("appinstalled", gotIcon);

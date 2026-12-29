@@ -64,14 +64,16 @@ test("¿pasa el camión ese día?", () => {
   assert.equal(agenda.isRunning(data, "ruta2", "2027-01-06", "2026-12-26"), true, "las demás sí pasan");
 });
 
-test("tiempo extra: quién puede inscribirse y hasta cuándo", () => {
+test("tiempo extra: hasta cuándo se puede inscribir alguien y si lo abrió otro departamento", () => {
   const extra = { id: "e1", day: "2027-01-10", start: "08:00", end: "16:00", depts: ["hr"], closes: 1000, cancelled: false };
-  const state = (change, dept = "hr", now = 500) => agenda.extraState({ ...extra, ...change }, dept, now);
+  const state = (change, now = 500) => agenda.extraState({ ...extra, ...change }, now);
   assert.equal(state({}), "open");
-  assert.equal(state({}, "manufactura"), "other", "es para otro departamento");
-  assert.equal(state({ depts: [] }, "manufactura"), "open");
-  assert.equal(state({}, "hr", 1000), "closed");
+  assert.equal(state({}, 1000), "closed");
   assert.equal(state({ cancelled: true }), "cancelled");
+  assert.equal(agenda.isOther(extra, "hr"), false);
+  assert.equal(agenda.isOther(extra, "manufactura"), true);
+  assert.equal(agenda.isOther({ ...extra, depts: [] }, "manufactura"), false, "es de toda la planta");
+  assert.equal(agenda.isOther(extra, ""), false, "la persona todavía no dice su departamento");
   assert.equal(agenda.closingOf("2027-01-08", "15:00"), Date.parse("2027-01-08T21:00:00Z"), "hora de Querétaro");
   assert.equal(agenda.hoursOf({ start: "22:00", end: "06:00" }), 8, "turno que cruza la medianoche");
 });

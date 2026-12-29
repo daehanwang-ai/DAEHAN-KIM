@@ -1,15 +1,41 @@
-// Tablero por categoría: camión, visitas, dormitorio, mantenimiento y limpieza. Lo usan el panel principal y el de cada área.
-import { html } from "./html.js";
+// Tablero por categoría: tiempo extra, camión, visitas, dormitorio, mantenimiento y limpieza. Lo usan el panel principal y el de cada área.
+import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { liveRoutes } from "./camion.js";
 import { CountBars } from "./charts.js";
 import { peopleTitle } from "./gente.js";
-import { bucketsOf, countTiles, routeName } from "./logic.js";
-import { areaOf, useStore } from "./store.js";
+import { useSigned } from "./horas.js";
+import { translate } from "./idioma.js";
+import { bucketsOf, countTiles, dayTitle, routeName } from "./logic.js";
+import { areaOf, countExtra, openerOf, useStore } from "./store.js";
 import { Await, useLoad, useReturn } from "./ui.js";
 
 const Card = ({ title, href, link, value, note, isLate, children }) => html`<section class="chart"><div class="section-head"><h2>${title}</h2><a class="link" href=${href}>${link}</a></div>
   <p class=${`headline ${isLate ? "late" : ""}`}><strong>${value}</strong><span>${note}</span></p>${children}</section>`;
+
+const OPEN = 3; // días que se ven desplegados; cada uno pregunta cuántos van de cada departamento
+/** Quién va a los días de tiempo extra que vienen: cuántos de cada departamento y cuántos de apoyo. Los nombres están en la lista de cada día. */
+function ExtraBoard() {
+  const { today, extra, counts } = useStore();
+  const coming = extra.filter(({ day, cancelled }) => day >= today && !cancelled);
+  const count = () => { for (const { id } of coming) countExtra(id); };
+  useEffect(count, [coming.length]);
+  useReturn(count);
+  const total = coming.reduce((sum, { id }) => sum + (counts[id]?.people ?? 0), 0);
+  return html`<${Card} title="Tiempo extra: quién va, por departamento" href="#/admin/owner/extra" link="Ver días" value=${total} note="inscritos en los días que vienen">
+    ${coming.length ? coming.map((event, i) => html`<${ExtraFold} key=${event.id} event=${event} people=${counts[event.id]?.people} isFirst=${i < OPEN} />`) : html`<p class="hint">No hay días de tiempo extra abiertos.</p>`}<//>`;
+}
+function ExtraFold({ event, people, isFirst }) {
+  const { today } = useStore();
+  const [isOpen, setOpen] = useState(isFirst);
+  const day = translate(dayTitle(event.day, today));
+  return html`<details class="fold" open=${isOpen} onToggle=${({ currentTarget }) => setOpen(currentTarget.open)}><summary><span><b>${openerOf(event)}</b> <small>${`${day}, ${translate(`${event.start} a ${event.end}`)}`}</small></span><strong>${people === undefined || people === null ? "–" : peopleTitle(people)}</strong></summary>
+    ${isOpen && html`<${ExtraRows} event=${event} people=${people} />`}<p><a class="link" href=${`#/admin/owner/extra/${event.id}`} aria-label=${`Ver lista del ${day}, ${openerOf(event)}`}>Ver lista</a></p></details>`;
+}
+function ExtraRows({ event, people }) {
+  const signed = useSigned(event, people);
+  return html`<${Await} of=${signed}>${(rows) => html`<${CountBars} rows=${rows.map(({ name, count, isSupport }) => ({ label: name, count, note: isSupport ? "apoyo" : "" }))} empty="Nadie se ha inscrito todavía" />`}<//>`;
+}
 
 /** Cuántas personas suben en cada ruta y en cada parada. No depende del periodo: es quien está inscrito hoy. */
 export function BusBoard() {
@@ -54,6 +80,6 @@ export const askRows = (area, vocs) => countTiles(area, vocs).map((row) => ({ ..
 /** Todo lo que se pide en la planta, separado por categoría. [rows]: lo que el comparativo ya cargó de cada área. */
 export function Categories({ rows, period, turn }) {
   const rowOf = (id) => rows.find(({ area }) => area.id === id);
-  return html`<div class="charts">${rowOf("transporte") && html`<${BusBoard} />`}${rowOf("vigilancia") && html`<${VisitBoard} period=${period} turn=${turn} />`}
+  return html`<div class="charts"><${ExtraBoard} />${rowOf("transporte") && html`<${BusBoard} />`}${rowOf("vigilancia") && html`<${VisitBoard} period=${period} turn=${turn} />`}
     ${["dormitorio", "mantenimiento", "limpieza"].map(rowOf).filter(Boolean).map(({ area, vocs, all }) => html`<${AskBoard} key=${area.id} id=${area.id} vocs=${all} open=${vocs} />`)}</div>`;
 }

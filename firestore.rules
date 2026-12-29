@@ -1,10 +1,12 @@
 rules_version = '2';
 
 // =============================================================================
-// SEMEX web · Reglas de seguridad de Firestore (v8)
+// SEMEX web · Reglas de seguridad de Firestore (v9)
 //
 // Empleados: su número y una contraseña. El teléfono calcula con ambos una clave de 256 bits (login); solo quien
 //   conoce la contraseña puede abrir login/{clave}, que entrega la llave de la persona, su nombre y su departamento.
+//   La contraseña inicial es su número de empleado (así lo decidió el propietario): mientras la persona no la cambie,
+//   quien sepa el número puede entrar en su lugar.
 // Registro: cada quien crea su cuenta una sola vez, o la crea el propietario. Si él lo decide, solo se registran los
 //   números de su lista (roster). Un número dado de baja (left) no se puede volver a registrar.
 //   Cada envío gasta un recibo (receipts) que depende de la llave, del día y del área: por eso cabe un solo envío por
@@ -15,11 +17,11 @@ rules_version = '2';
 //   (el recibo lo dice), pero no una calificación, un ánimo ni un voto.
 // Votos (encuestas, "voy a comer", "me gustó", "enterado", reportes del camión): uno por persona y pregunta, que puede
 //   cambiar. El talón (stubs) demuestra quién vota y nadie lo puede leer; el voto que se cuenta solo dice qué eligió.
-// Tiempo extra: RH y el propietario ven quién se inscribió; los demás, solo cuántos (el total sale de los votos).
+// Tiempo extra: RH y el propietario ven quién se inscribió y de qué departamento es; los demás, solo cuántos (el total
+//   sale de los votos). El día dice qué departamentos lo abrieron; quien es de otro se puede inscribir como apoyo.
 // Camión: cada persona elige su parada una sola vez; transporte puede permitirle elegir otra. Quien se inscribe acepta
 //   que transporte vea su nombre y su celular. Nadie más los ve.
 // Visitas: las registra quien tiene cuenta y solo el propietario las autoriza. Vigilancia las ve, sin poder decidir.
-// Reglamento: se guarda cifrado. La llave está en gate y solo la recibe quien tiene cuenta, al firmar con su talón.
 // Paneles: una contraseña por área (cuenta de Firebase Authentication). access/{área} dice qué cuenta vale.
 //   Al cambiar la contraseña cambia la cuenta, y las sesiones anteriores dejan de servir en ese momento.
 // Propietario: access/owner, que solo escribe deploy/desplegar.sh. Reparte contraseñas y es el único que
@@ -125,7 +127,7 @@ service cloud.firestore {
         && d.keys().hasOnly(['password', 'login', 'key', 'changedAt', 'name', 'phone', 'dept', 'self', 'own'])
         && d.get('own', true) == true
         && d.changedAt == request.time
-        && d.password is string && d.password.size() >= 6 && d.password.size() <= 40
+        && d.password is string && (d.password.size() >= 6 || d.password == number) && d.password.size() <= 40 // la inicial es su número
         && isHex(d.login) && isHex(d.key)
         && isProfile(d);
     }
@@ -235,7 +237,7 @@ service cloud.firestore {
         && id == receiptOf(stub.key, 'extra/' + event)
         && [d.number, d.name, d.dept] == [person.number, person.name, person.dept]
         && getAfter(/databases/$(database)/documents/areas/general/votes/$(d.vote)).data.tag == 'extra-' + event + '|' + d.state
-        && (isOwner() || (request.time.toMillis() < extra.closes && extra.cancelled == false && (extra.depts.size() == 0 || d.dept in extra.depts)));
+        && (isOwner() || (request.time.toMillis() < extra.closes && extra.cancelled == false));
     }
 
     // ---------------------------------------------------------- Camión
@@ -320,29 +322,6 @@ service cloud.firestore {
         && d.status in ['yes', 'no']
         && d.reply is string && d.reply.size() <= 1000
         && d.decidedAt == request.time;
-    }
-
-    // ---------------------------------------------------------- Reglamento
-    // Quien firma con su talón recibe la llave: sumar 0 a un número no lo cambia, pero el servidor contesta cuánto vale
-    match /gate/{n} {
-      allow get: if isHr();
-      allow create, update: if (isHr() && request.resource.data.keys().hasOnly(['a', 'b', 'c', 'd', 'v'])) || opensGate(request.resource.data);
-    }
-    function opensGate(d) {
-      let stub = freshStub(d.by);
-      return onlyChanges(['by']) && stub.at == request.time && stub.about == 'gate/reglas';
-    }
-    // Preguntas que el reglamento no contestó. No dicen de quién son; cinco al día por persona
-    match /asked/{id} {
-      allow read, delete: if isHr();
-      allow create: if isQuestion(id, request.resource.data);
-    }
-    function isQuestion(id, d) {
-      let stub = freshStub(id);
-      return d.keys().hasOnly(['text', 'at']) && d.at == request.time
-        && d.text is string && d.text.size() >= 2 && d.text.size() <= 200
-        && stub.at == request.time
-        && stub.about.matches('^ask/' + today() + '/[0-4]$');
     }
 
     // ---------------------------------------------------------- Áreas
@@ -519,20 +498,20 @@ service cloud.firestore {
     function isMyPart(d) {
       return isArea(d.last) && holds(d.last)
         && d.diff(resource.data).affectedKeys().hasOnly([d.last, 'last'])
-        && d[d.last].keys().hasOnly(['posts', 'wall', 'board', 'dishes', 'rulesAt', 'stops'])
+        && d[d.last].keys().hasOnly(['posts', 'wall', 'board', 'dishes', 'stops'])
         && d[d.last].get('stops', {}) is map && d[d.last].get('stops', {}).size() <= 3200
         && fits(d[d.last], 'posts', 40) && fits(d[d.last], 'wall', 12)
         && fits(d[d.last], 'board', 40) && fits(d[d.last], 'dishes', 200);
     }
     function fits(part, name, limit) { return part.get(name, []) is list && part.get(name, []).size() <= limit; }
-    // Materiales de MRO y reglamento (cifrado): la página los descarga al usarlos. Platillos de días pasados: solo para el comedor
+    // Materiales de MRO: la página los descarga al usarlos. Platillos de días pasados: solo para el comedor
     match /catalog/{name} {
-      allow get: if name in ['mro', 'reglas'] || keeps(name);
+      allow get: if name == 'mro' || keeps(name);
       allow create, update: if keeps(name) && isCatalog(request.resource.data);
       allow delete: if keeps(name);
     }
     function keeps(name) {
-      return (name == 'mro' && manages('mro')) || (name == 'platillos' && manages('comedor')) || (name == 'reglas' && isHr());
+      return (name == 'mro' && manages('mro')) || (name == 'platillos' && manages('comedor'));
     }
     function isCatalog(d) {
       return d.keys().hasOnly(['text', 'at']) && d.at == request.time && d.text is string && d.text.size() <= 600000;

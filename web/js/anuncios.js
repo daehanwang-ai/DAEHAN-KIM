@@ -20,7 +20,7 @@ export function Announcements() {
 // ---------------------------------------------------------------- Avisos a empleados
 const KINDS = [["notice", "Aviso"], ["event", "Evento"], ["off", "Descanso"], ["extra", "Tiempo extra"]];
 const nameOf = (kind) => KINDS.find(([id]) => id === kind)?.[1];
-export const titleOf = (post) => said(post.title, post.titleKo) || holidayOf(post.day) || "Día de descanso";
+const titleOf = (post) => said(post.title, post.titleKo) || holidayOf(post.day) || "Día de descanso";
 const GENERAL = { id: "general" };
 
 function NoticesToPeople() {

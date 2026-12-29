@@ -20,6 +20,7 @@ async function check(name, work) {
     console.log(`  \x1b[31m✖\x1b[0m ${name}: ${error.detail ?? error.stack?.split("\n")[0] ?? error}`);
   }
 }
+const sha = async (text) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))), (byte) => byte.toString(16).padStart(2, "0")).join("");
 const mustFail = async (work, codes) => {
   const error = await work().then(() => null, (reason) => reason);
   if (!error) throw new Error("서버가 막아야 할 요청을 허용했습니다");
@@ -60,6 +61,12 @@ if (config) {
     await mustFail(() => device(config).signIn(NUMBER, before), ["login"]);
     await device(config).signIn(NUMBER, next);
   });
+  await check("비밀번호를 사번으로 할 수 있고, 사번으로 로그인됩니다", async () => {
+    const before = (await server.get(`accounts/${NUMBER}`)).data.password;
+    created.push(`login/${await loginOf(NUMBER, NUMBER)}`);
+    await phone.changePassword(before, NUMBER);
+    await device(config).signIn(NUMBER, NUMBER.toLowerCase()); // 대소문자나 앞자리 0은 상관없습니다
+  });
   const mode = (await server.get("public/portal")).data?.settings?.join ?? "open";
   await check(mode === "closed" ? "직원 스스로 회원가입은 막힙니다 (관리자만 가입)" : "같은 사번으로 두 번 가입할 수 없습니다",
     () => mustFail(() => device(config).signUp({ number: mode === "closed" ? `${NUMBER}X` : NUMBER, name: "Otra persona", phone: "4420000001", dept: "otro", password: "otra-clave-9" }), ["taken", "denied"]));
@@ -95,10 +102,19 @@ if (config) {
     const { stops } = (await server.get("public/portal")).data?.transporte ?? {}; // "노선|정류장": 게시 마지막 날
     const live = Object.entries(stops ?? {}).find(([, to]) => to >= dayOf(phone.serverNow()))?.[0].split("|");
     const [route, stop] = live ?? ["prueba", "Parada de prueba"];
-    const id = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${phone.me().key}|bus/week`))), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const id = await sha(`${phone.me().key}|bus/week`);
     created.push(`bus/${id}`, `stubs/${id}`);
     await phone.saveRide("week", { route, stop, days: [1], skip: [] });
     if (live || !stops) await mustFail(() => phone.saveRide("week", { route, stop: `${stop} (otra)`, days: [1], skip: [] }), ["refused"]); // 게시된 정류장이 없으면 바꿀 수 있는 것이 맞습니다
+  });
+  const { extra = {} } = (await server.get("public/portal")).data ?? {};
+  const [event, about] = Object.entries(extra).find(([, { closes, cancelled }]) => !cancelled && closes > phone.serverNow() + 60e3) ?? [];
+  if (event) await check("연장근무는 다른 부서 직원도 지원 신청을 할 수 있고, 명단에 본인 부서로 남습니다", async () => {
+    const { key, dept } = phone.me();
+    const [row, vote] = [`extra/${event}/people/${await sha(`${key}|extra/${event}`)}`, await sha(`${key}|general/extra-${event}`)];
+    created.push(row, `areas/general/votes/${vote}`, `stubs/${vote}`);
+    await phone.joinExtra({ ...about, id: event }, "no"); // "신청 안 함"으로 기록하므로 신청 인원은 늘지 않습니다
+    if ((await server.get(row)).data?.dept !== dept) throw new Error("명단의 부서가 직원 정보와 다릅니다");
   });
   await check("방문자 등록은 저장되고, 신청자나 외부인은 스스로 허가할 수 없습니다", async () => {
     const day = dayOf(phone.serverNow());
@@ -111,7 +127,8 @@ if (config) {
   await check("직원 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get(`accounts/${NUMBER}`), ["denied"]));
   await check("업체 비밀번호는 외부에서 볼 수 없습니다", () => mustFail(() => stranger.get("vault/comedor"), ["denied"]));
   await check("외부인은 의견을 볼 수 없습니다", () => mustFail(() => stranger.list(`areas/${AREA}/ratings`, { limit: 1 }), ["denied"]));
-  await check("외부인은 직원·방문자 명단, 연장근무·버스 명단, 규정 암호를 볼 수 없습니다", async () => {
+  await check("외부인은 직원·방문자 명단, 연장근무·버스 명단을 볼 수 없습니다", async () => {
+    // asked와 gate는 삭제한 규정 챗봇이 쓰던 자리입니다
     for (const read of [() => stranger.list("roster", { limit: 1 }), () => stranger.list("extra", { limit: 1 }), () => stranger.list("bus", { limit: 1 }), () => stranger.list("visits", { limit: 1 }), () => stranger.list("boarding", { limit: 1 }), () => stranger.list("asked", { limit: 1 }), () => stranger.get("gate/0")]) await mustFail(read, ["denied"]);
   });
   if (OWNER_PASSWORD) await check("1차 관리자로 로그인해 통계를 읽습니다", async () => {
@@ -124,7 +141,6 @@ if (config) {
     await owner.listPasswords();
     await owner.countAccounts();
     await owner.listLeft();
-    await owner.listQuestions();
     await owner.countNewVisits();
     await owner.listVisits(dayOf(owner.serverNow()));
   });

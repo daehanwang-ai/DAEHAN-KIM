@@ -1,5 +1,6 @@
 // Listas de personas que entran y salen de Excel: empleados, inscritos a tiempo extra y asistencia. Solo lo descarga el panel.
 // Pruebas: tests/web/gente.test.js
+import { isOther } from "./agenda.js";
 import { cleanName, cleanPhone, deptName, findDept, isPhone } from "./gente.js";
 import { cleanNumber, employeePasswordProblem, isNumber, plain } from "./logic.js";
 
@@ -71,11 +72,18 @@ export function peopleCsv(people, depts) {
 }
 
 // ---------------------------------------------------------------- Tiempo extra
-/** [["Manufactura", 18], ...] de quienes sí se inscribieron. */
-export function countByDept(people, depts) {
-  const names = [...depts.map(({ name }) => name), "Sin departamento"];
-  const signed = people.filter(({ state }) => state === "yes").map(({ dept }) => deptName(depts, dept));
-  return names.map((name) => [name, signed.filter((other) => other === name).length]).filter(([, count]) => count > 0);
+/** Cuántos se inscribieron de cada departamento: { departamento: personas }. */
+export function countByDept(people) {
+  const counts = {};
+  for (const { state, dept } of people) if (state === "yes") counts[dept] = (counts[dept] ?? 0) + 1;
+  return counts;
+}
+/** [{ id, name, count, isSupport }]: primero los departamentos que abrieron el día, aunque nadie se haya inscrito, y después los que van de apoyo. */
+export function deptRows(counts, event, depts) {
+  const known = depts.map(({ id, name }) => ({ id, name, count: counts[id] ?? 0, isSupport: isOther(event, id) }));
+  const others = Object.values(counts).reduce((sum, count) => sum + count, 0) - known.reduce((sum, { count }) => sum + count, 0); // su departamento ya no existe
+  return [...known, { id: "", name: "Sin departamento", count: others, isSupport: event.depts.length > 0 }]
+    .filter(({ id, count }) => count > 0 || event.depts.includes(id)).sort((a, b) => a.isSupport - b.isSupport);
 }
 /** Números de quienes trabajaron, pegados del reloj checador. Si trae nombres, se conservan. */
 export function readWorked(raw) {

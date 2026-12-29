@@ -1,4 +1,4 @@
-// Seguridad del registro, tiempo extra, camión y reglamento contra los emuladores oficiales. Ejecutar: npm run reglas
+// Seguridad del registro, tiempo extra, camión y visitas contra los emuladores oficiales. Ejecutar: npm run reglas
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { closingOf } from "../../web/js/agenda.js";
@@ -99,6 +99,24 @@ test("contraseña: la persona cambia la suya; la anterior deja de servir en todo
   assert.deepEqual([(await site.owner.readAccount("3060")).own ?? false, await phone.checkMe(true)], [false, false]);
 });
 
+test("contraseña inicial: con 'solo el administrador' es el número de empleado; quien quiera la cambia y puede regresar a ella", async () => {
+  await site.owner.saveJoin("closed");
+  assert.deepEqual(await site.owner.savePeople([{ number: "451", name: ana.name, phone: ana.phone, dept: ana.dept }, { number: "AB12" }]), { created: 2, changed: 0, same: 0, waiting: 0 });
+  assert.equal((await site.owner.readAccount("451")).password, "451", "aunque tenga menos de seis caracteres");
+  for (const written of ["451", "00451"]) assert.deepEqual([(await enter("451", written)).me().number, (await enter("451", written)).me().usesNumber], ["451", true], "como aparezca en el gafete");
+  assert.equal((await enter("AB12", "ab12")).me().number, "AB12");
+  await assert.rejects(enter("451", "4510"), problem("login"));
+  const phone = await enter("451", "451");
+  await phone.changePassword("0451", "mia-0451");
+  assert.equal(phone.me().usesNumber, false);
+  await assert.rejects(enter("451", "451"), problem("login"), "la inicial deja de servir");
+  await phone.changePassword("mia-0451", "00451");
+  assert.deepEqual([phone.me().usesNumber, (await site.owner.readAccount("451")).password], [true, "451"]);
+  await phone.changePassword("451", "mia-0451");
+  assert.deepEqual(await site.owner.savePeople([{ number: "451", password: "451" }], () => {}, true), { created: 0, changed: 0, same: 1, waiting: 0 }, "al unificar las contraseñas, quien ya la cambió conserva la suya");
+  await site.owner.saveJoin("open");
+});
+
 test("directo: nadie cambia la contraseña de otro, ni con la suya toca más que su contraseña", async () => {
   const [phone, thief] = [await joined("3065"), await joined("3066")];
   const { login: old, key, name, phone: cell, dept } = phone.me();
@@ -109,7 +127,7 @@ test("directo: nadie cambia la contraseña de otro, ni con la suya toca más que
   for (const [what, writes] of [
     ["sin cerrar la entrada anterior", renew({}, {}, { closes: null })], ["cerrando otra entrada", renew({}, {}, { closes: hex() })], ["cerrando la propia", renew({}, {}, { closes: thief.me().login })],
     ["con otra llave", renew({ key: hex() })], ["entrada con otra llave", renew({}, { key: hex() })], ["entrada de otro número", renew({}, { number: "3066" })], ["entrada con otro nombre", renew({}, { name: "Otra" })],
-    ["cambiando el departamento", renew({ dept: "hr" }, { dept: "hr" })], ["sin marcar que fue la persona", renew({ own: false })], ["contraseña corta", renew({ password: "123" })],
+    ["cambiando el departamento", renew({ dept: "hr" }, { dept: "hr" })], ["sin marcar que fue la persona", renew({ own: false })], ["contraseña corta", renew({ password: "123" })], ["contraseña corta que es el número de otra persona", renew({ password: "451" })],
     ["cuenta sin entrada nueva", [renew()[0], server.remove(`login/${old}`)]], ["solo la entrada nueva", [renew()[1]]], ["solo cerrar la anterior", [server.remove(`login/${old}`)]],
   ]) await denied(intruder.commit(writes), what);
   assert.equal((await site.owner.readAccount("3065")).password, ana.password);
@@ -207,7 +225,20 @@ test("tiempo extra: la persona se inscribe y se arrepiente; todos ven el total y
   assert.equal((await device().countVotes("general", `extra-${id}`, ["yes"])).yes, 1);
 });
 
-test("directo: nadie se inscribe después del cierre, por otra persona, desde otro departamento ni infla el total", async () => {
+test("tiempo extra de un departamento: quien es de otro también se inscribe, y se ve de cuál es cada quien", async () => {
+  const [id] = await site.owner.saveExtra([extra({ depts: ["manufactura"] })]);
+  const event = { id, day: extra().day };
+  for (const [number, dept] of [["4101", "manufactura"], ["4102", "manufactura"], ["4103", "hr"], ["4104", "hr"]]) await (await joined(number, { dept })).joinExtra(event, "yes");
+  const undecided = await enter("4104");
+  await undecided.loadExtra([event]);
+  await undecided.joinExtra(event, "no");
+  assert.deepEqual((await hr.listSigned(id)).filter(({ state }) => state === "yes").map(({ number, dept }) => [number, dept]).sort(), [["4101", "manufactura"], ["4102", "manufactura"], ["4103", "hr"]]);
+  for (const who of [hr, site.owner]) assert.deepEqual(await who.countSigned(id, ["manufactura", "hr", "logistica"]), { manufactura: 2, hr: 1, logistica: 0, "": 0 });
+  assert.deepEqual(await site.owner.countSigned(id, ["manufactura"]), { manufactura: 2, "": 1 }, "si su departamento ya no existe, la persona sigue contando");
+  await denied((await site.vendor("comedor")).countSigned(id, ["hr"]), "otra área");
+});
+
+test("directo: nadie se inscribe después del cierre, por otra persona, con otro departamento ni infla el total", async () => {
   const [open, closed, only, cancelled] = await site.owner.saveExtra([extra(), extra({ closes: Date.now() - 1000 }), extra({ depts: ["hr"] }), extra({ cancelled: true })]);
   const phone = await joined("4010");
   const { key, login, number, name, dept } = phone.me();
@@ -223,12 +254,12 @@ test("directo: nadie se inscribe después del cierre, por otra persona, desde ot
     return parts.map((n) => all[n]);
   };
   await assert.rejects(phone.joinExtra({ id: closed, day: extra().day }, "yes"), problem("refused"), "ya cerró");
-  await assert.rejects(phone.joinExtra({ id: only, day: extra().day }, "yes"), problem("refused"), "es para otro departamento");
   await assert.rejects(phone.joinExtra({ id: cancelled, day: extra().day }, "yes"), problem("refused"), "se canceló");
   for (const [message, change] of Object.entries({
     "sin talón": { parts: [1, 2] }, "voto sin renglón en la lista": { parts: [0, 2] }, "renglón sin voto": { parts: [0, 1] }, "el voto dice otra cosa": { tag: "no" }, "a nombre de otra persona": { person: { number: "4011" } }, "con otro nombre": { person: { name: "Falso" } },
     "con otro departamento": { person: { dept: "hr" } }, "campo de más": { person: { note: "x" } }, "con la llave de otra persona": { signer: { key: other.key } }, "un día que no existe": { event: newId(Date.now(), new Uint8Array(16)) },
   })) await denied(intruder.commit(await write(change)), message);
+  await denied(intruder.commit(await write({ event: only, person: { dept: "hr" } })), "decir que es del departamento que abrió el día");
   await intruder.commit(await write()); // escrito a mano, pero correcto
   await denied(intruder.commit(await write({ owner: other.key })), "sus datos en el renglón de otra persona");
   await denied(hr.direct.commit(await write({ event: closed })), "RH tampoco inscribe fuera de tiempo");
@@ -458,7 +489,7 @@ test("quién subió: lo guarda transporte por ruta y día, y se consulta por mes
   await denied(bus.direct.commit([server.set("boarding/2027-01-05_ruta1", { ...list, month: "2027-01", at: SERVER_TIME })]), "con otra fecha en el nombre");
 });
 
-// ---------------------------------------------------------------- Avisos del propietario y reglamento
+// ---------------------------------------------------------------- Avisos del propietario
 test("avisos del propietario: solo él los publica, también sus archivos", async () => {
   const page = { bytes: new Uint8Array(1000), w: 100, h: 100 };
   const post = { kind: "event", title: "POSADA", text: "", day: "2026-12-24", from: "2026-12-20", to: "2026-12-24" };
@@ -475,44 +506,11 @@ test("avisos del propietario: solo él los publica, también sus archivos", asyn
   assert.equal((await server.get(`files/${saved.pages[0].id}`)).data, null);
 });
 
-test("reglamento: se guarda cifrado; lo abre quien tiene cuenta y nadie más", async () => {
-  const entries = [{ id: "r1", title: "Vacaciones", text: "Doce días el primer año." }];
-  await hr.saveRules(entries);
-  const version = (await device().openPortal()).nomina.rulesAt;
-  const phone = await joined("6001");
-  assert.deepEqual(await phone.readRules(version), entries);
-  const { text } = (await intruder.get("catalog/reglas")).data;
-  assert.ok(!Buffer.from(text, "base64").toString("latin1").includes("Vacaciones"), "lo que se puede descargar sin cuenta no se entiende");
-  const food = await site.vendor("comedor");
-  for (const [who, name] of [[intruder, "público"], [food.direct, "comedor"]]) {
-    await denied(who.get("gate/0"), `${name}: llave`);
-    await denied(who.commit([server.signFor("gate/0", { by: "a".repeat(64) }, ["a", "b", "c", "d"])]), `${name}: pedir la llave sin firmar`);
-    await denied(who.commit([server.set("catalog/reglas", { text: "", at: SERVER_TIME })]), `${name}: cambiar el contenido`);
+test("asistente del reglamento: se retiró; lo que dejó guardado queda cerrado para todos", async () => {
+  const paths = ["asked/pregunta", "gate/0", "catalog/reglas"];
+  await server.commit(paths.map((path) => server.set(path, { text: "¿Pregunta?", at: SERVER_TIME })));
+  for (const [who, name] of [[intruder, "público"], [hr.direct, "RH"], [site.owner.direct, "propietario"]]) for (const path of paths) {
+    await denied(who.get(path), `${name}: leer ${path}`);
+    await denied(who.commit([server.set(path, { text: "", at: SERVER_TIME })]), `${name}: cambiar ${path}`);
   }
-  const { key, login, number } = phone.me();
-  const stub = await sha(`${key}|gate/reglas`);
-  const sign = (about = "gate/reglas") => server.set(`stubs/${stub}`, { key, login, number, about, at: SERVER_TIME });
-  await denied(intruder.commit([sign(), { ...server.merge("gate/0", { by: stub, a: 1 }) }]), "cambiar la llave");
-  await denied(intruder.commit([server.set(`stubs/${await sha(`${key}|comedor/x`)}`, { key, login, number, about: "comedor/x", at: SERVER_TIME }), server.signFor("gate/0", { by: await sha(`${key}|comedor/x`) }, ["a"])]), "con el talón de otra cosa");
-  assert.deepEqual([await hr.openRules(), await site.owner.openRules()], [entries, entries]);
-  await site.owner.saveRules([...entries, { id: "r2", title: "Uniforme", text: "Todos los días." }]);
-  const next = (await device().openPortal()).nomina.rulesAt;
-  assert.equal((await (await joined("6002")).readRules(next)).length, 2, "la versión nueva la abre quien entra después");
-  await site.owner.removePerson("6001", true);
-  await assert.rejects(phone.readRules(next), problem("stale"), "quien ya no tiene cuenta no abre lo nuevo");
-});
-
-test("preguntas sin respuesta: llegan a RH sin decir de quién son, cinco al día por persona", async () => {
-  const phone = await joined("6010");
-  for (let n = 0; n < 7; n++) await phone.leaveQuestion(`¿Pregunta ${n}?`);
-  const questions = await hr.listQuestions();
-  assert.equal(questions.length, 5);
-  assert.ok(questions.every((question) => Object.keys(question).sort().join() === "at,id,text"));
-  for (const who of [intruder, (await site.vendor("comedor")).direct]) await denied(who.list("asked"), "leer las preguntas");
-  const { key, login, number } = phone.me();
-  const about = `ask/${today}/7`;
-  const id = await sha(`${key}|${about}`);
-  await denied(intruder.commit([server.set(`stubs/${id}`, { key, login, number, about, at: SERVER_TIME }), server.create(`asked/${id}`, { text: "De más", at: SERVER_TIME })]), "más de cinco");
-  await hr.removeQuestion(questions[0].id);
-  assert.equal((await hr.listQuestions()).length, 4);
 });
