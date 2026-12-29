@@ -4,7 +4,6 @@ import { html, useState } from "./html.js";
 import { api } from "./api.js";
 import { canMove, phoneTitle, rideDays } from "./gente.js";
 import { LoginSheet, ProfileSheet } from "./identity.js";
-import { Arrival } from "./live.js";
 import { dayTitle, isLive, routeName } from "./logic.js";
 import { areaOf, leave, loadRides, useStore } from "./store.js";
 import { Await, Confirm, Dialog, Icon, ProblemText, Select, toast, useAction, useLoad } from "./ui.js";
@@ -105,7 +104,7 @@ function RideForm({ post, stop, days: saved, isNew, busy, problem, onSave, onClo
     return onSave(days);
   };
   return html`<${Dialog} title=${isNew ? "¿Subes en esta parada?" : "Mis días de camión"} onClose=${onClose}><form class="stack" onSubmit=${send} novalidate>
-    <p><strong>${routeName(post)}</strong></p><${Arrival} area=${areaOf("transporte")} post=${post} stop=${stop} />
+    <p><strong>${routeName(post)}</strong></p><div class="arrival"><small class="text">${stop}</small><strong>${post.stops.find(({ name }) => name === stop).time}</strong></div>
     <${DayChips} label="Días que lo tomas" value=${days} onChange=${(next) => { setDays(next); setWrong(null); }} />
     ${isNew && html`<p class="note"><${Icon} name="warning" /><span><strong>La parada se elige una sola vez.</strong> Los días sí los puedes cambiar.</span></p>`}
     <p class="note"><${Icon} name="phone" /><span>Transporte verá tu nombre y tu celular (${phoneTitle(api.me().phone)}) para llamarte si no subes.</span></p>

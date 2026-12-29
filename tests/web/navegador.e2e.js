@@ -491,6 +491,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(employee.getByText("Toca la parada donde subes. Se elige una sola vez."));
       await press(employee, "Alameda Hidalgo");
       await see(dialog(employee).getByText("La parada se elige una sola vez."));
+      assert.equal(await dialog(employee).locator(".arrival strong").innerText(), "05:50"); // la hora de todos los días, no si hoy ya pasó
       await checkAccessibility(employee, "elegir parada");
       for (const day of ["Sáb", "Dom"]) await press(dialog(employee), day); // todos los días: la prueba corre en cualquiera
       await press(dialog(employee), "Elegir esta parada");
