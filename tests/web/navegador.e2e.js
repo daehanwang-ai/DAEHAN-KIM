@@ -99,6 +99,8 @@ const closePop = async (page) => { await press(page.locator(".pop"), "Cerrar"); 
 const dayAfter = (days) => dayOf(Date.now() + days * 86_400_000);
 /** Página nueva: su nombre está en la pestaña y el cursor en su título, donde empieza a leer el lector de pantalla. */
 const arrives = (page, title) => page.waitForFunction((expected) => document.title === expected && document.activeElement.tagName === "H1", title);
+/** El nombre de la pestaña se pone un instante después de dibujar la página. */
+const isTitled = (page, title) => page.waitForFunction((expected) => document.title === expected, title);
 const hasFocus = (locator) => locator.evaluate((element) => element === document.activeElement);
 /** Toca [opener] y enfoca el primer [selector] en cuanto aparece: ¿sigue ahí un momento después? */
 const keepsFocus = (page, opener, selector) => opener.first().evaluate(async (element, selector) => {
@@ -339,7 +341,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await employee.goto(qr);
       await isHome(employee);
       assert.equal(new URL(employee.url()).hash, "#/");
-      assert.equal(await employee.title(), "SEMEX");
+      await isTitled(employee, "SEMEX");
       await service(employee, "Comedor").click();
       await arrives(employee, "Comedor - SEMEX");
       await employee.getByRole("link", { name: "Volver" }).click();
@@ -1143,7 +1145,7 @@ for (let round = 1; round <= ROUNDS; round++) {
         await checkColumns(vendor, `tablero, ${kind}`);
       }
       await press(vendor, "Semana");
-      assert.equal(await vendor.title(), "Resumen - Comedor - SEMEX");
+      await isTitled(vendor, "Resumen - Comedor - SEMEX");
       const columns = vendor.locator(".column");
       await see(columns);
       assert.equal(await vendor.locator(".column[tabindex='0']").count(), 1, "con Tab se llega una vez a la gráfica");
