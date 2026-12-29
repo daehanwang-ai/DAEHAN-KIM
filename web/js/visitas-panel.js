@@ -1,5 +1,5 @@
 // Panel de visitas: Servicios Generales las autoriza; Vigilancia ve quién llega cada día, sin poder decidir.
-import { html, useState } from "./html.js";
+import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { deptName, peopleTitle, phoneTitle, telOf, whatsappOf } from "./gente.js";
 import { addDays, dayTitle, LIMITS } from "./logic.js";
@@ -15,20 +15,21 @@ const decisionText = ({ host, name, people, day, status, reply }, today) => `Hol
 export function VisitsPanel({ isOwner, onChanged }) {
   const { today } = useStore();
   const [day, setDay] = useState(today);
-  const [turn, setTurn] = useState(0); // sube con cada decisión: las dos listas se vuelven a leer
+  const [turn, setTurn] = useState(0); // sube al decidir una de las del día: la lista de espera se vuelve a leer
   const list = useLoad(() => api.listVisits(day), [day]);
   useReturn(list.reload);
-  const changed = () => { setTurn(turn + 1); list.reload(); onChanged?.(); };
-  return html`${isOwner && html`<${WaitingVisits} key=${turn} showsEmpty onChanged=${changed} />`}
+  const changed = () => { list.reload(); onChanged?.(); };
+  return html`${isOwner && html`<${WaitingVisits} turn=${turn} showsEmpty onChanged=${changed} />`}
     <section class="box"><div class="section-head"><h2>Visitas del día</h2><div class="period-nav"><button type="button" class="icon-button" onClick=${() => setDay(addDays(day, -1))}><${Icon} name="previous" label="Día anterior" /></button><strong>${dayTitle(day, today)}</strong><button type="button" class="icon-button" onClick=${() => setDay(addDays(day, 1))}><${Icon} name="next" label="Día siguiente" /></button></div></div>
       <${Await} of=${list}>${(visits) => { const coming = visits.filter(({ status }) => status === "yes"); return visits.length ? html`<p class="hint">Autorizadas: ${coming.length}, ${peopleTitle(coming.reduce((sum, { people }) => sum + people, 0))}</p>
-        <ul class="rows">${[...visits].sort((a, b) => RANK[a.status] - RANK[b.status] || (a.time || "99").localeCompare(b.time || "99")).map((visit) => html`<${Visit} key=${visit.id} visit=${visit} isOwner=${isOwner} onChanged=${changed} />`)}</ul>` : html`<${Empty} title="Nadie registró visitas para ese día" />`; }}<//></section>`;
+        <ul class="rows">${[...visits].sort((a, b) => RANK[a.status] - RANK[b.status] || (a.time || "99").localeCompare(b.time || "99")).map((visit) => html`<${Visit} key=${visit.id} visit=${visit} isOwner=${isOwner} onChanged=${() => { setTurn(turn + 1); changed(); }} />`)}</ul>` : html`<${Empty} title="Nadie registró visitas para ese día" />`; }}<//></section>`;
 }
 
-/** Las que esperan la decisión de Servicios Generales, primero las que llegan antes. También sale en el Resumen. */
-export function WaitingVisits({ showsEmpty, onChanged }) {
+/** Las que esperan la decisión de Servicios Generales, primero las que llegan antes. También sale en el Resumen. [turn]: cambia cuando hay que volver a leerlas, sin que la lista desaparezca mientras tanto. */
+export function WaitingVisits({ turn = 0, showsEmpty, onChanged }) {
   const list = useLoad(() => api.listNewVisits(), []);
   useReturn(list.reload);
+  useEffect(() => { if (turn) list.reload(); }, [turn]);
   if (!showsEmpty && !list.data?.length) return null;
   return html`<section class="box"><h2>Visitas por autorizar</h2><${Await} of=${list}>${(visits) => (visits.length
     ? html`<ul class="rows">${[...visits].sort((a, b) => (`${a.day}${a.time}` < `${b.day}${b.time}` ? -1 : 1)).map((visit) => html`<${Visit} key=${visit.id} visit=${visit} isOwner onChanged=${() => { list.reload(); onChanged?.(); }} />`)}</ul>`

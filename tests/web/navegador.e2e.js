@@ -1039,8 +1039,11 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(owner.getByText("Hay una visita nueva por autorizar"));
       await see(owner.locator('.tabs a[href$="/visitas"] .dot').getByText("2"));
       await go(owner, "#/admin/owner/visitas");
+      const next = await owner.locator(".record", { hasText: "Grupo escolar" }).first().elementHandle();
       await press(owner, "Autorizar la visita de Juan Pérez");
       await see(owner.getByText("Visita autorizada. A quien la registró le aparece un aviso."));
+      await button(owner, "Autorizar la visita de Juan Pérez").first().waitFor({ state: "detached" });
+      assert.ok(await next.evaluate((row) => row.isConnected), "al decidir una, las demás siguen en la lista: no se vuelve a cargar desde cero bajo el dedo");
       await press(owner, "No autorizar la visita de Grupo escolar");
       await dialog(owner).getByLabel("Motivo (opcional)").fill("Ese día hay inventario");
       await press(dialog(owner), "No autorizar");
@@ -1404,6 +1407,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(row(other).locator("strong", { hasText: "Manufactura" }));
       await go(other, "#/extra");
       await see(other.getByRole("heading", { name: "De otros departamentos" }));
+      await see(other.locator(".mark.extra.other")); // más tenue que el propio
       assert.equal(await row(other).getByRole("button", { name: /^Inscribirme/ }).count(), 0);
       await press(row(other), /^Ir como apoyo/); // no se le impide: se le pregunta
       await see(dialog(other).getByText("No es de tu departamento (Almacén). Inscríbete solo si vas a apoyar a Manufactura."));
@@ -1426,6 +1430,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(other), "No");
       await press(dialog(other), "Inscribirme como apoyo");
       await see(row(other).getByRole("button", { name: /^Inscrito el/ }));
+      await see(other.locator(".mark.extra:not(.other)", { hasText: "✓ Extra" }));
       await other.context().close();
     });
 

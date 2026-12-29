@@ -14,8 +14,8 @@ const NAMES = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const TAGS = { extra: ["[Tiempo extra]", "T. extra"], off: ["[Descanso]", "Libre"], holiday: ["[Festivo]", "Festivo"], event: ["[Evento]", "Evento"], closed: ["[Sin servicio]", "Sin serv."], notice: ["[Aviso]", "Aviso"] };
 const CLOSED = { transporte: ["Sin camión", "Sin bus"], comedor: ["Comedor cerrado", "No abre"] };
 const markOf = ({ type, area }) => (type === "closed" && CLOSED[area]?.[1]) || TAGS[type][1];
-/** ¿Es tiempo extra de otro departamento? Se ve más tenue que el propio. */
-const isTheirs = ({ extra }) => Boolean(extra) && isOther(extra, api.me()?.dept);
+/** Tiempo extra de otro departamento en el que la persona no se inscribió: se ve más tenue y no ocupa lugar en el inicio. */
+const isTheirs = ({ extra }) => Boolean(extra) && isOther(extra, api.me()?.dept) && api.myExtra(extra.id) !== "yes";
 
 /** [strong, small] de un renglón. */
 function wordsOf({ type, area, post, extra, name }) {
@@ -86,8 +86,7 @@ export function Week() {
   const marks = [...items, ...postedOn(data, days[0], days[6], today)];
   const isCurrent = monday === mondayOf(today);
   const all = [...undated(data.master, today).map(asItem), ...agendaOf(data, today, addDays(today, 45), today)]; // los avisos sin fecha van primero
-  const mine = all.filter((item) => !isTheirs(item) || api.myExtra(item.id) === "yes"); // el tiempo extra de otros se ve en el calendario y en su página, sin quitar lugar aquí
-  const shown = chosen ? onDay(marks, chosen) : isCurrent ? mine.slice(0, SHOWN) : items;
+  const shown = chosen ? onDay(marks, chosen) : isCurrent ? all.filter((item) => !isTheirs(item)).slice(0, SHOWN) : items;
   const move = (weeks) => { setMonday(weeks ? addDays(monday, 7 * weeks) : mondayOf(today)); setChosen(null); };
   const name = { "-7": "Semana pasada", 0: "Esta semana", 7: "Próxima semana" }[Math.round((Date.parse(monday) - Date.parse(mondayOf(today))) / 86_400_000)];
   return html`<section class="block cal" aria-label="Calendario de la semana">
