@@ -4,60 +4,40 @@ import { api } from "./api.js";
 import { translate } from "./idioma.js";
 import { StateBadge, useNow } from "./live.js";
 import { PeriodBar } from "./admin.js";
-import { addDays, AREAS, CONTAINS, dayOf, dayTitle, isLive, keepDishes, labelOf, LIMITS, mealOptions, menuTitle, periodOf, rankDishes, readCatalog, routeName, rowState, sinceTitle, toCsv } from "./logic.js";
+import { addDays, AREAS, CONTAINS, dayOf, dayTitle, keepDishes, labelOf, LIMITS, mealOptions, menuTitle, periodOf, rankDishes, readCatalog, rowState, sinceTitle, toCsv } from "./logic.js";
 import { loadPortal, useStore, useWatch } from "./store.js";
 import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, toast, useAction, useLoad } from "./ui.js";
-import { mealBallot, RIDE, rideBallot, Tally } from "./votes.js";
-
-const DELAYS = [5, 10, 15, 20, 30, 45, 60];
+import { mealBallot, Tally } from "./votes.js";
 
 // ---------------------------------------------------------------- Estado en vivo
 export function LivePanel({ area }) {
-  const { today } = useStore();
   const now = useNow();
-  const { title, daily, states } = AREAS[area.id].board;
-  const isBus = area.id === "transporte";
+  const { title, daily, states, example } = AREAS[area.id].board;
   const [editing, setEditing] = useState(null); // renglón abierto; {} es uno nuevo
-  const [late, setLate] = useState(null); // ruta a la que se le indica el retraso
   const [removing, setRemoving] = useState(null);
   const { busy, problem, run } = useAction();
   useEffect(() => { loadPortal(); }, [area.id]);
-  const rows = (isBus ? area.posts.filter((post) => post.kind === "route" && isLive(post, today)).map((post) => ({ state: "", note: "", at: 0, minutes: 0, ...area.board.find((row) => row.id === post.id), id: post.id, name: routeName(post) })) : [...area.board])
-    .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
-  const save = (row) => run(async () => { await api.saveRow(area.id, { id: row.id, name: row.name, state: row.state, note: row.note ?? "", minutes: row.minutes ?? 0 }); await loadPortal(); }, "No se pudo guardar. Inténtalo de nuevo.");
+  const rows = [...area.board].sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+  const save = (row) => run(async () => { await api.saveRow(area.id, { id: row.id, name: row.name, state: row.state, note: row.note ?? "" }); await loadPortal(); }, "No se pudo guardar. Inténtalo de nuevo.");
   // Al cambiar de estado se borra la nota anterior: "Llega el viernes" ya no aplica cuando funciona
   const choose = async (row, state) => {
-    if (state === "retraso") return setLate(row);
-    if (!(await save({ ...row, state, minutes: 0, note: state === row.state ? row.note : "" }))) toast(`${translate(row.name)}: ${translate(labelOf(states, state))}`);
-    return undefined;
+    if (!(await save({ ...row, state, note: state === row.state ? row.note : "" }))) toast(`${translate(row.name)}: ${translate(labelOf(states, state))}`);
   };
   const remove = async () => { if (!(await run(async () => { await api.removeRow(area.id, removing.id); await loadPortal(); }))) { setRemoving(null); toast("Renglón quitado"); } };
-  return html`<section class="box"><div class="section-head"><h2>${title}</h2>${!isBus && html`<button type="button" class="button small" disabled=${rows.length >= LIMITS.board} onClick=${() => setEditing({})}><${Icon} name="add" />Agregar</button>`}</div>
+  return html`<section class="box"><div class="section-head"><h2>${title}</h2><button type="button" class="button small" disabled=${rows.length >= LIMITS.board} onClick=${() => setEditing({})}><${Icon} name="add" />Agregar</button></div>
     <p class="hint">${daily ? "Toca el estado y los empleados lo ven en su página. A medianoche se borra solo." : "Toca el estado y los empleados lo ven en su página."}</p>
     <${ProblemText}>${problem}<//>
-    ${!rows.length && html`<${Empty} title=${isBus ? "Primero publica las rutas" : "Todavía no agregas nada"}>${isBus ? "Aquí aparecerá cada ruta vigente para indicar si va a tiempo." : `Por ejemplo: ${AREAS[area.id].board.example}.`}<//>`}
+    ${!rows.length && html`<${Empty} title="Todavía no agregas nada">${`Por ejemplo: ${example}.`}<//>`}
     <ul class="rows publications">${rows.map((row) => {
       const state = rowState(area.id, row, now);
       return html`<li key=${row.id} class="record live-row"><div><div class="section-head"><h3>${row.name}</h3>${state ? html`<${StateBadge} state=${state} />` : html`<span class="badge">Sin reporte hoy</span>`}</div>
         <div class="chips" role="group" aria-label=${`Estado de ${row.name}`}>${states.map(([id, name]) => html`<button type="button" key=${id} class="chip" disabled=${busy} aria-pressed=${state && row.state === id ? "true" : "false"} onClick=${() => choose(row, id)}>${name}</button>`)}</div>
         ${row.note && html`<p class="text">${row.note}</p>`}
         <div class="buttons">${state && html`<small>Reportado ${sinceTitle(row.at, now)}</small>`}
-          ${!isBus && html`<button type="button" class="link" aria-label=${`Editar ${row.name}`} onClick=${() => setEditing(row)}>Editar</button><button type="button" class="link danger" aria-label=${`Quitar ${row.name}`} onClick=${() => setRemoving(row)}>Quitar</button>`}</div></div></li>`;
+          <button type="button" class="link" aria-label=${`Editar ${row.name}`} onClick=${() => setEditing(row)}>Editar</button><button type="button" class="link danger" aria-label=${`Quitar ${row.name}`} onClick=${() => setRemoving(row)}>Quitar</button></div></div></li>`;
     })}</ul></section>
-    ${isBus && rows.length > 0 && html`<${RideReports} routes=${rows} />`}
     ${editing && html`<${RowDialog} area=${area} row=${editing} onSave=${save} busy=${busy} onClose=${() => setEditing(null)} />`}
-    ${late && html`<${Dialog} title=${`Retraso de ${late.name}`} onClose=${() => setLate(null)}><p>¿Cuántos minutos tarde pasa por cada parada?</p>
-      <div class="chips">${DELAYS.map((minutes) => html`<button type="button" key=${minutes} class="chip" disabled=${busy} onClick=${async () => { if (!(await save({ ...late, state: "retraso", minutes, note: "" }))) { setLate(null); toast(`${translate(late.name)}: ${translate(`${minutes} min de retraso`)}`); } }}>${minutes} min</button>`)}</div><${ProblemText}>${problem}<//><//>`}
     ${removing && html`<${Confirm} title=${`Quitar "${removing.name}"`} action="Quitar" busy=${busy} problem=${problem} onConfirm=${remove} onClose=${() => setRemoving(null)}>Los empleados dejarán de verlo.<//>`}`;
-}
-/** Lo que avisan los pasajeros sirve para pedir más unidades o reclamar una ruta que no pasó. */
-function RideReports({ routes }) {
-  const { today } = useStore();
-  const reports = useLoad(() => Promise.all(routes.map(async (route) => ({ route, counts: await api.countVotes("transporte", rideBallot(route, today), RIDE.map(([id]) => id)) }))), [today, routes.length]);
-  useWatch(reports.reload, 5 * 60e3, true);
-  return html`<section class="box"><div class="section-head"><h2>Lo que reportan los pasajeros hoy</h2><button type="button" class="link" onClick=${reports.reload}>Actualizar</button></div>
-    <${Await} of=${reports}>${(rows) => { const told = rows.filter(({ counts }) => Object.values(counts).some(Boolean)); return told.length ? html`<ul class="rows publications">${told.map(({ route, counts }) => html`<li key=${route.id} class="record live-row"><div><h3>${route.name}</h3><${Tally} options=${RIDE} counts=${counts} /></div></li>`)}</ul>`
-      : html`<${Empty} title="Sin reportes hoy">Los empleados avisan en la página de cada ruta si va con lugar, lleno o no pasó.<//>`; }}<//></section>`;
 }
 function RowDialog({ area, row, busy, onSave, onClose }) {
   const { states, example } = AREAS[area.id].board;

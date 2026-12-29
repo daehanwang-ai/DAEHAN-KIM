@@ -89,14 +89,49 @@ test("lista de personas: separadores, renglones malos y contraseñas repetidas",
 
 test("lista de personas: lo que se descarga se vuelve a subir igual, también después de pasar por Excel", () => {
   const people = [
-    { number: "451", name: "Ana \"La jefa\" López", dept: "manufactura", phone: "4421234567", password: "004821" }, { number: "A77", name: "=SUMA(1)", dept: "hr", phone: "+821012345678", password: "=clave1" }, { number: "460", name: "", dept: "", phone: "", password: "" },
+    { number: "451", name: "Ana \"La jefa\" López", dept: "manufactura", phone: "4421234567", password: "004821", address: "Av. Zaragoza 12, int. 3; Col. \"Centro\"" }, { number: "A77", name: "=SUMA(1)", dept: "hr", phone: "+821012345678", password: "=clave1" }, { number: "460", name: "", dept: "", phone: "", password: "" },
   ];
   const file = padron.peopleCsv(people, depts);
-  assert.ok(file.startsWith("\ufeff\"Número de empleado\",\"Nombre\",\"Departamento\",\"Celular\",\"Contraseña\"\r\n"));
+  assert.ok(file.startsWith("\ufeff\"Número de empleado\",\"Nombre\",\"Departamento\",\"Celular\",\"Contraseña\",\"Domicilio\"\r\n"));
   assert.ok(file.includes('"=""004821"""') && file.includes('"=""4421234567"""'), "Excel no le quita los ceros ni pone el celular en notación científica");
   const { rows, wrong } = padron.readPeople(file, depts);
   assert.deepEqual(wrong, []);
   assert.deepEqual(rows, people);
+});
+
+test("lista de personas: el domicilio es opcional, se reconoce en español o coreano y puede traer saltos de línea", () => {
+  const read = (raw) => padron.readPeople(raw, depts).rows.map(({ number, address }) => [number, address]);
+  assert.deepEqual(read("Número\tDomicilio\n451\tCalle 5 #12, Col. Centro\n452\t\n"), [["451", "Calle 5 #12, Col. Centro"], ["452", undefined]], "sin domicilio no se toca el que ya tenía");
+  assert.deepEqual(read('사번,이름,실거주지 주소\r\n451,Ana,"Calle 5 #12,\r\nCol. Centro\nQuerétaro"\r\n452,Eva,"Av. ""5 de Febrero"" 8"\r\n'), [["451", "Calle 5 #12, Col. Centro Querétaro"], ["452", 'Av. "5 de Febrero" 8']]);
+  assert.deepEqual(read('Número\tDirección\n451\tTubo de 5" y 6\n452\tCasa "B"\n'), [["451", 'Tubo de 5" y 6'], ["452", 'Casa "B"']], "unas comillas sueltas no juntan renglones");
+  assert.equal(padron.readPeople(`Número\tDomicilio\n451\t${"a".repeat(300)}\n`, depts).rows[0].address.length, 200);
+});
+
+test("traslado: qué camión toma cada inscrito ese día, y cuántos suben en cada parada", () => {
+  const routes = [{ id: "r1", title: "Ruta 1", shift: "Turno 1", stops: [{ time: "05:50", name: "Alameda" }, { time: "06:10", name: "Centro" }] }, { id: "r2", title: "Ruta 2", shift: "", stops: [{ time: "06:00", name: "Norte" }] }];
+  const day = "2027-01-06"; // miércoles
+  const week = { route: "r1", stop: "Alameda", days: [1, 2, 3, 4, 5], skip: [] };
+  const single = { route: "r2", stop: "Norte", days: [], skip: [] };
+  const of = (trip) => padron.tripOf(trip, day, routes);
+  assert.deepEqual(of({ single, week }), { kind: "day", route: "Ruta 2", stop: "Norte", time: "06:00" }, "lo que pidió para ese día va primero");
+  assert.deepEqual(of({ single: null, week }), { kind: "week", route: "Ruta 1, Turno 1", stop: "Alameda", time: "05:50" }, "ese día le toca su camión de todas las semanas");
+  const none = { kind: "", route: "", stop: "", time: "" };
+  assert.deepEqual([of({ single: null, week: { ...week, days: [6] } }), of({ single: null, week: { ...week, skip: [day] } }), of({ single: null, week: null }), of(undefined)], [none, none, none, none]);
+  assert.deepEqual(of({ single: { ...single, route: "retirada" }, week: null }), { kind: "day", route: "", stop: "Norte", time: "" }, "la ruta ya no está publicada, pero la parada que pidió no se pierde");
+  const trips = [{ single }, { single: { ...week, stop: "Centro" } }, { week }, { week }, {}].map(of);
+  assert.deepEqual(padron.stopRows(trips), [
+    { route: "Ruta 1, Turno 1", time: "05:50", stop: "Alameda", count: 2 }, { route: "Ruta 1, Turno 1", time: "06:10", stop: "Centro", count: 1 }, { route: "Ruta 2", time: "06:00", stop: "Norte", count: 1 },
+  ], "en el orden de la ruta");
+});
+
+test("pasajeros de un día: en el orden de las paradas, nadie sale dos veces y quien ya no sube cada semana sí sale si pidió ese día", () => {
+  const day = "2027-01-06"; // miércoles
+  const stops = [{ name: "Alameda" }, { name: "Centro" }, { name: "Zaragoza" }];
+  const week = (number, name, stop, days = [1, 2, 3, 4, 5], skip = []) => ({ number, name, stop, days, skip, when: "week" });
+  const single = (number, name, stop) => ({ number, name, stop, days: [], skip: [], when: day });
+  const riders = [week("1", "Beto", "Centro"), week("2", "Ana", "Centro"), week("3", "Lola", "Alameda", [1]), week("4", "Nora", "Alameda", [3], [day]), week("5", "Hugo", "La que quitaron"), single("2", "Ana", "Alameda"), single("6", "Eva", "Zaragoza"), week("6", "Eva", "Alameda", [])];
+  assert.deepEqual(padron.ridersOn(riders, day, stops).map(({ name, stop }) => `${name}: ${stop}`), ["Ana: Alameda", "Beto: Centro", "Eva: Zaragoza", "Hugo: La que quitaron"]);
+  assert.deepEqual(padron.ridersOn([...riders].reverse(), day, stops).map(({ name }) => name), ["Ana", "Beto", "Eva", "Hugo"], "no depende del orden en que lleguen");
 });
 
 test("tiempo extra: cuenta por departamento y compara inscritos con quienes trabajaron", () => {

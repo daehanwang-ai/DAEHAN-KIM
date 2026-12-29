@@ -396,16 +396,6 @@ test("estado en vivo y platillos: solo los cambia su área, conservan lo publica
   assert.deepEqual([comedor.posts, comedor.board, comedor.dishes], [[], [], []]);
 });
 
-test("al retirar una ruta se quita también su estado del día", async () => {
-  const bus = await site.vendor("transporte");
-  await bus.publish("transporte", { ...post, kind: "route", title: "Ruta 9" });
-  const [route] = (await device().openPortal()).transporte.posts;
-  await bus.saveRow("transporte", { id: route.id, name: "Ruta 9", state: "retraso", minutes: 15 });
-  assert.equal((await device().openPortal()).transporte.board[0].minutes, 15);
-  await bus.removePost("transporte", route);
-  assert.deepEqual((await device().openPortal()).transporte.board, []);
-});
-
 test("materiales: los sube solo MRO y cualquiera consulta si hay", async () => {
   await site.owner.setPassword("mro", "clave-mro-1");
   const store = device();

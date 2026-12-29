@@ -119,7 +119,7 @@ function AreaPanel({ id, tab, item, isOwner, onLeave, onDenied }) {
   const notices = useLoad(() => api.listNotices(id), []);
   useNews(area, { onVoc: () => pending.reload(), onNotice: () => notices.reload() });
   const own = { transporte: [["pasajeros", "Pasajeros"]], vigilancia: [["visitas", "Visitas"]], nomina: [["extra", "Tiempo extra"]], comedor: [["platillos", "Platillos"]], mro: [["materiales", "Materiales"]] }[id] ?? [];
-  const service = area.on || id !== "nomina" ? [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["publicar", "Publicar"], ["vivo", "En vivo"], ["opiniones", "Opiniones"]] : [];
+  const service = area.on || id !== "nomina" ? [["resumen", "Resumen"], ["voc", "VOC", pending.data?.length], ["publicar", "Publicar"], ...(AREAS[id].board ? [["vivo", "En vivo"]] : []), ["opiniones", "Opiniones"]] : [];
   const tabs = id === "nomina" ? [...own, ...service] : [...service.slice(0, 3), ...own, ...service.slice(3)];
   if (!isOwner) tabs[0] = [tabs[0][0], tabs[0][1], notices.data?.filter(({ readAt }) => !readAt).length]; // los avisos sin leer están en la primera pestaña
   const now = tabs.some(([each]) => each === tab) ? tab : tabs[0][0];

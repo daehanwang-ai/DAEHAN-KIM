@@ -35,7 +35,6 @@ export const AREAS = {
     question: "¿Cómo estuvo tu viaje hoy?", place: "Ruta o parada",
     options: [["entrada", "Ida al trabajo"], ["salida", "Regreso a casa"]],
     aspects: [["puntualidad", "Puntualidad"], ["operador", "Trato del operador"], ["manejo", "Forma de manejar"], ["comodidad", "Asientos y clima"], ["limpieza", "Limpieza"], ["cupo", "Cupo"]],
-    board: { title: "Rutas de hoy", daily: true, states: [["bien", "A tiempo", "good"], ["retraso", "Con retraso", "warn"], ["cancelada", "No pasa hoy", "bad"]] },
     topics: [["retraso", "Retraso"], ["ruta", "Ruta u horario"], ["manejo", "Forma de manejar"], ["unidad", "Estado del camión"], ["perdido", "Objeto perdido"], OTHER],
   },
   limpieza: {
@@ -294,8 +293,8 @@ export function cleanPortal(raw) {
       name: areaName(id, text(settings[id]?.name, 40)),
       phone: text(settings[id]?.phone, LIMITS.phone),
       posts: list(raw?.[id]?.posts).map(cleanPost).filter(Boolean).sort((a, b) => b.at - a.at),
-      board: list(raw?.[id]?.board).filter((row) => typeof row?.id === "string" && typeof row?.name === "string").slice(0, LIMITS.board)
-        .map((row) => ({ id: row.id, name: text(row.name, LIMITS.title + 42), state: text(row.state, 20), note: text(row.note, LIMITS.note), minutes: Number(row.minutes) || 0, at: Number(row.at) || 0 })),
+      board: (AREAS[id].board ? list(raw?.[id]?.board) : []).filter((row) => typeof row?.id === "string" && typeof row?.name === "string").slice(0, LIMITS.board)
+        .map((row) => ({ id: row.id, name: text(row.name, LIMITS.title + 42), state: text(row.state, 20), note: text(row.note, LIMITS.note), at: Number(row.at) || 0 })),
       dishes: list(raw?.[id]?.dishes).filter((dish) => typeof dish?.id === "string" && isDay(dish.day) && typeof dish.name === "string")
         .map((dish) => ({ id: dish.id, day: dish.day, meal: text(dish.meal, 20), menu: text(dish.menu, 20), name: text(dish.name, LIMITS.dish), kcal: Number(dish.kcal) || 0, tags: list(dish.tags).filter((tag) => labelOf(CONTAINS, tag)) })),
       wall: list(raw?.[id]?.wall).filter((cheer) => typeof cheer?.text === "string" && typeof cheer?.id === "string").slice(0, LIMITS.wall),
@@ -326,7 +325,7 @@ export const CONTAINS = [["gluten", "Gluten"], ["leche", "Leche"], ["huevo", "Hu
 export function rowState(areaId, row, now) {
   const { states, daily } = AREAS[areaId].board;
   const [, label, tone] = states.find(([id]) => id === row?.state) ?? [];
-  return label && (!daily || dayOf(row.at) === dayOf(now)) ? { label: row.state === "retraso" && row.minutes ? `${row.minutes} min de retraso` : label, tone } : null;
+  return label && (!daily || dayOf(row.at) === dayOf(now)) ? { label, tone } : null;
 }
 export function sinceTitle(ms, now) {
   const minutes = Math.max(0, Math.floor((now - ms) / 60e3));
@@ -334,22 +333,6 @@ export function sinceTitle(ms, now) {
   if (minutes < 60) return `hace ${minutes} min`;
   if (dayOf(ms) === dayOf(now)) return `hoy, ${clockOf(ms)}`;
   return momentTitle(ms, dayOf(now)).toLowerCase();
-}
-/** Cuánto falta para que pase el camión por una parada, con el retraso reportado. */
-export function arrivalOf(time, row, now) {
-  const minutesOf = (clock) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
-  const isToday = Boolean(row) && dayOf(row.at) === dayOf(now);
-  if (isToday && row.state === "cancelada") return { isCancelled: true, late: 0, left: null, time };
-  const late = isToday && row.state === "retraso" ? row.minutes : 0;
-  const due = (minutesOf(time) + late) % 1440;
-  let left = due - minutesOf(clockOf(now));
-  if (left < -720) left += 1440; // una ruta de noche que pasa después de las doce
-  return { isCancelled: false, late, left, time: `${String(Math.floor(due / 60)).padStart(2, "0")}:${String(due % 60).padStart(2, "0")}` };
-}
-export function leftTitle(left) {
-  if (left < 0) return "Ya pasó";
-  if (left === 0) return "Pasa ahora";
-  return left < 60 ? `En ${left} min` : `En ${Math.floor(left / 60)} h ${left % 60} min`;
 }
 const WEEKDAY_CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 /** Aviso semanal en el calendario del teléfono: enlace de Google Calendar y archivo .ics para iPhone y Outlook. [days]: de 0 (domingo) a 6. */

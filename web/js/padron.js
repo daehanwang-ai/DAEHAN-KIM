@@ -1,8 +1,11 @@
 // Listas de personas que entran y salen de Excel: empleados, inscritos a tiempo extra y asistencia. Solo lo descarga el panel.
 // Pruebas: tests/web/gente.test.js
 import { isOther } from "./agenda.js";
-import { cleanName, cleanPhone, deptName, findDept, isPhone } from "./gente.js";
-import { cleanNumber, employeePasswordProblem, isNumber, plain } from "./logic.js";
+import { cleanName, cleanPhone, deptName, findDept, isPhone, isRiding } from "./gente.js";
+import { cleanNumber, employeePasswordProblem, isNumber, plain, routeName } from "./logic.js";
+
+export const ADDRESS = 200;
+export const cleanAddress = (raw) => raw.replace(/\s+/g, " ").trim().slice(0, ADDRESS);
 
 /** Celdas de un renglón: separadas por tabulador (pegado), por coma o punto y coma (CSV) o por espacios. */
 function readCells(line) {
@@ -19,12 +22,18 @@ function readCells(line) {
   }
   return cells.map((cell) => cell.trim().replace(/^="(.*)"$/, "$1").replace(/^'(?=[=+\-@])/, ""));
 }
-const COLUMNS = [["name", /^(nombre|name|이름|성명)/], ["number", /^(num|no\b|n°|empleado|employee|nomina|id\b|사번|사원)/], ["dept", /^(dep|area|부서|소속)/], ["phone", /^(cel|tel|mov|phone|mobile|whats|휴대|핸드폰|핸폰|전화)/], ["password", /^(contra|clave|pass|비밀|비번)/]];
+const COLUMNS = [["name", /^(nombre|name|이름|성명)/], ["number", /^(num|no\b|n°|empleado|employee|nomina|id\b|사번|사원)/], ["dept", /^(dep|area|부서|소속)/], ["phone", /^(cel|tel|mov|phone|mobile|whats|휴대|핸드폰|핸폰|전화)/], ["password", /^(contra|clave|pass|비밀|비번)/], ["address", /^(domic|direc|calle|address|주소|거주|실거주|실제거주)/]];
 const columnOf = (cell) => COLUMNS.find(([, pattern]) => pattern.test(plain(cell)))?.[0];
 
+/** Una celda de Excel con saltos de línea llega entre comillas: se pone en un solo renglón. */
+const oneLine = (raw) => raw.replace(/(^|[\t,;\n])"((?:[^"]|"")*)"(?=[\t,;\r\n]|$)/g, (all, before, text) => {
+  if (!/[\r\n]/.test(text)) return all;
+  const joined = text.replace(/\s*[\r\n]+\s*/g, " ");
+  return before + (raw.includes("\t") ? joined.replaceAll('""', '"') : `"${joined}"`);
+});
 /** { lines: [{ line, cells: { number, name... } }], hasNumber }. Con encabezado, las columnas van en cualquier orden; sin él, en el de la lista que se descarga. */
 function readTable(raw, order) {
-  const lines = raw.replace(/^\ufeff/, "").split(/\r?\n/).map((source, i) => ({ line: i + 1, source })).filter(({ source }) => source.replace(/["\s;,]/g, ""));
+  const lines = oneLine(raw.replace(/^\ufeff/, "")).split(/\r?\n/).map((source, i) => ({ line: i + 1, source })).filter(({ source }) => source.replace(/["\s;,]/g, ""));
   if (!lines.length) return { lines, hasNumber: true };
   const first = readCells(lines[0].source);
   const isHeader = first.some(columnOf) && !first.some((cell) => /\d{2}/.test(cell));
@@ -34,12 +43,12 @@ function readTable(raw, order) {
     hasNumber: columns.includes("number"),
   };
 }
-const FULL = ["number", "name", "dept", "phone", "password"];
+const FULL = ["number", "name", "dept", "phone", "password", "address"];
 
 /**
  * Lista de empleados. Con contraseña, la cuenta queda lista; sin ella, la persona se registra sola.
- * { rows: [{ number, name, dept, phone, password }], wrong: [{ line, text, problem }], newDepts: nombres que no existen, withPassword, waiting, shared }
- * En un departamento que no existe, dept trae el nombre escrito.
+ * { rows: [{ number, name, dept, phone, password, address }], wrong: [{ line, text, problem }], newDepts: nombres que no existen, withPassword, waiting, shared }
+ * En un departamento que no existe, dept trae el nombre escrito. address solo viene si la lista lo trae.
  */
 export function readPeople(raw, depts) {
   const { lines, hasNumber } = readTable(raw, (width) => (width < 3 ? ["number", "password"] : FULL));
@@ -55,7 +64,8 @@ export function readPeople(raw, depts) {
     const typed = cleanName(cells.dept ?? "");
     const known = typed && findDept(depts, typed);
     if (typed && !known && !fresh.has(plain(typed))) fresh.set(plain(typed), typed);
-    rows.set(number, { number, name, dept: known ? known.id : typed ? fresh.get(plain(typed)) : "", phone, password });
+    const address = cleanAddress(cells.address ?? "");
+    rows.set(number, { number, name, dept: known ? known.id : typed ? fresh.get(plain(typed)) : "", phone, password, ...(address && { address }) });
   }
   const people = [...rows.values()];
   const times = new Map();
@@ -67,8 +77,8 @@ export function readPeople(raw, depts) {
 /** Excel quita los ceros y convierte un celular en 4.42E+09: los números se protegen. Un texto que empieza con = no se ejecuta. */
 const cell = (value) => `"${(/^[\d.,:/+\-eE]+$/.test(value) ? `="${value}"` : /^[=+\-@]/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
 export function peopleCsv(people, depts) {
-  const rows = people.map(({ number, name = "", dept = "", phone = "", password = "" }) => `"${number}",${[name, dept && deptName(depts, dept), phone, password].map(cell).join(",")}`);
-  return `\ufeff${['"Número de empleado","Nombre","Departamento","Celular","Contraseña"', ...rows].join("\r\n")}\r\n`;
+  const rows = people.map(({ number, name = "", dept = "", phone = "", password = "", address = "" }) => `"${number}",${[name, dept && deptName(depts, dept), phone, password, address].map(cell).join(",")}`);
+  return `\ufeff${['"Número de empleado","Nombre","Departamento","Celular","Contraseña","Domicilio"', ...rows].join("\r\n")}\r\n`;
 }
 
 // ---------------------------------------------------------------- Tiempo extra
@@ -84,6 +94,32 @@ export function deptRows(counts, event, depts) {
   const others = Object.values(counts).reduce((sum, count) => sum + count, 0) - known.reduce((sum, { count }) => sum + count, 0); // su departamento ya no existe
   return [...known, { id: "", name: "Sin departamento", count: others, isSupport: event.depts.length > 0 }]
     .filter(({ id, count }) => count > 0 || event.depts.includes(id)).sort((a, b) => a.isSupport - b.isSupport);
+}
+/**
+ * Camión que toma una persona ese día: { kind, route, stop, time }. [trip]: { single, week }, el que pidió para ese día y el de todas las semanas.
+ * kind: "day", lo pidió para ese día; "week", le toca el de siempre; "", ninguno. Si la ruta ya no está publicada, queda la parada.
+ */
+export function tripOf({ single, week } = {}, day, routes) {
+  const ride = single ?? (week && isRiding(week, day) ? week : null);
+  if (!ride) return { kind: "", route: "", stop: "", time: "" };
+  const post = routes.find(({ id }) => id === ride.route);
+  return { kind: single ? "day" : "week", route: post ? routeName(post) : "", stop: ride.stop, time: post?.stops.find(({ name }) => name === ride.stop)?.time ?? "" };
+}
+/** Quiénes van en una ruta ese día, en el orden de sus paradas. [riders]: sus inscripciones. Quien va cada semana y además pidió ese día sale una vez, en la parada que pidió. */
+export function ridersOn(riders, day, stops) {
+  const order = (stop) => { const i = stops.findIndex(({ name }) => name === stop); return i < 0 ? stops.length : i; };
+  const going = riders.filter((rider) => rider.when === day || isRiding(rider, day)).sort((a, b) => (a.when === day) - (b.when === day));
+  return [...new Map(going.map((rider) => [rider.number, rider])).values()].sort((a, b) => order(a.stop) - order(b.stop) || a.name.localeCompare(b.name));
+}
+/** Cuántos suben en cada parada, en el orden de la ruta: [{ route, time, stop, count }]. [trips]: lo que da tripOf. */
+export function stopRows(trips) {
+  const rows = new Map();
+  for (const { kind, route, time, stop } of trips) {
+    if (!kind) continue;
+    const key = JSON.stringify([route, stop]);
+    rows.set(key, { route, time, stop, count: (rows.get(key)?.count ?? 0) + 1 });
+  }
+  return [...rows.values()].sort((a, b) => a.route.localeCompare(b.route, "es", { numeric: true }) || a.time.localeCompare(b.time) || a.stop.localeCompare(b.stop));
 }
 /** Números de quienes trabajaron, pegados del reloj checador. Si trae nombres, se conservan. */
 export function readWorked(raw) {

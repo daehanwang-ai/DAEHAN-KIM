@@ -191,6 +191,20 @@ export function createPeople(core) {
     if (state === "no") await panel.commit([panel.remove(`bus/${await sha256(`${person.key}|bus/${(await readExtra(event)).day}`)}`)]); // transporte ya no lo espera ese día
   }
 
+  /** Para organizar el traslado de los inscritos: Map de número a { phone, address, single, week }: el camión que pidió para ese día y el de todas las semanas. Solo el propietario. */
+  async function readTrips(day, numbers) {
+    const trips = new Map();
+    for (let i = 0; i < numbers.length; i += ACCOUNT_BATCH) {
+      const accounts = await panel.getMany(numbers.slice(i, i + ACCOUNT_BATCH).map((number) => `accounts/${number}`));
+      const people = [...accounts].map(([path, account]) => ({ number: path.slice("accounts/".length), ...account }));
+      if (!people.length) continue;
+      const paths = await Promise.all(people.map(({ key }) => Promise.all([day, "week"].map(async (when) => `bus/${await sha256(`${key}|bus/${when}`)}`))));
+      const rides = await panel.getMany(paths.flat());
+      people.forEach(({ number, phone = "", address = "" }, n) => { const [single, week] = paths[n].map((path) => rides.get(path) ?? null); trips.set(number, { phone, address, single, week }); });
+    }
+    return new Map(numbers.filter((number) => trips.has(number)).map((number) => [number, trips.get(number)]));
+  }
+
   // ------------------------------------------------------------ Panel: pasajeros
   const listRiders = async (route, whens) => (await Promise.all(whens.map((when) => panel.list("bus", { where: ["list", "EQUAL", `${when}|${route}`], limit: 500 })))).flat().map(({ id, data }) => ({ id, ...data }));
   const countRiders = (route, when) => panel.count("bus", ["list", "EQUAL", `${when}|${route}`]);
@@ -229,7 +243,7 @@ export function createPeople(core) {
   /** Todas las personas: con cuenta y las de la lista que todavía no se registran (isWaiting). */
   async function listPeople() {
     const [accounts, waiting] = await Promise.all([listAll("accounts"), listAll("roster")]);
-    const blank = { name: "", phone: "", dept: "", password: "" };
+    const blank = { name: "", phone: "", dept: "", password: "", address: "" };
     return [...accounts.map(({ id, data }) => ({ ...blank, ...data, number: id })), ...waiting.map(({ id, data }) => ({ ...blank, ...data, number: id, isWaiting: true }))];
   }
   const listLeft = async () => (await listAll("left")).map(({ id }) => id);
@@ -245,7 +259,8 @@ export function createPeople(core) {
     return [...found.keys()].map((path) => panel.merge(path, path.startsWith("bus/") ? { name, phone, dept } : { name, dept }));
   }
   /**
-   * Da de alta o corrige personas. [rows]: { number, name, phone, dept, password }; lo que venga vacío conserva lo que había.
+   * Da de alta o corrige personas. [rows]: { number, name, phone, dept, password, address }; lo que venga vacío conserva lo que había.
+   * El domicilio solo se guarda en las cuentas, y vacío ("") se borra; si no viene, se conserva.
    * Sin cuenta y sin contraseña: si solo el propietario crea las cuentas, la contraseña inicial es el número de empleado; si no, la persona
    * queda en la lista de quienes pueden registrarse. Repetir la misma lista no cambia nada.
    * [keepsOwn]: respeta la contraseña de quien ya la cambió (una lista de Excel suele traer la anterior).
@@ -263,6 +278,7 @@ export function createPeople(core) {
         const before = old ?? waiting ?? {};
         const profile = { name: row.name || before.name || "", phone: row.phone || before.phone || "", dept: row.dept || before.dept || "" };
         const isSame = JSON.stringify(profileOf(before)) === JSON.stringify(profile);
+        const address = row.address ?? before.address ?? "";
         const back = saved.has(`left/${number}`) ? [panel.remove(`left/${number}`)] : [];
         const password = passwordOf(number, (keepsOwn && old?.own && old.password) || row.password || old?.password || (selfJoin ? "" : number));
         if (!password) { // se registra sola
@@ -270,12 +286,12 @@ export function createPeople(core) {
           result.waiting++;
           return [panel.set(`roster/${number}`, profile), ...back];
         }
-        if (old?.password === password && isSame) { result.same++; return []; }
+        if (old?.password === password && isSame && address === (old.address ?? "")) { result.same++; return []; }
         result[old ? "changed" : "created"]++;
         const login = old?.password === password ? old.login : await loginOf(number, password, crypto);
         const key = old?.key ?? hex(random(32)); // conserva el historial de la persona
         return [
-          panel.set(`accounts/${number}`, { password, login, key, ...profile, ...(old?.self && { self: true }), ...(old?.own && old.password === password && { own: true }), changedAt: SERVER_TIME }), panel.set(`login/${login}`, { number, key, ...profile }), ...back,
+          panel.set(`accounts/${number}`, { password, login, key, ...profile, ...(old?.self && { self: true }), ...(old?.own && old.password === password && { own: true }), ...(address && { address }), changedAt: SERVER_TIME }), panel.set(`login/${login}`, { number, key, ...profile }), ...back,
           ...(old && old.login !== login ? [panel.remove(`login/${old.login}`)] : []), ...(waiting ? [panel.remove(`roster/${number}`)] : []), ...(old && !isSame ? await copiesOf(key, profile) : []),
         ];
       }));
@@ -285,6 +301,7 @@ export function createPeople(core) {
     }
     return result;
   }
+  const saveAddress = (number, address) => panel.commit([panel.merge(`accounts/${number}`, { address, changedAt: SERVER_TIME })]);
   /** La persona deja de entrar y de enviar en ese momento. Lo que ya envió se conserva en los paneles. [isLeaving]: tampoco se puede volver a registrar. */
   async function removePerson(number, isLeaving) {
     const account = await readAccount(number);
@@ -303,8 +320,8 @@ export function createPeople(core) {
 
   return {
     signUp, saveProfile, changePassword, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, sendVisit, readVisits,
-    saveExtra, listExtra, readExtra, listSigned, countSigned, removeExtra, saveWorked, joinExtraFor,
+    saveExtra, listExtra, readExtra, listSigned, countSigned, removeExtra, saveWorked, joinExtraFor, readTrips,
     listRiders, countRiders, countStops, freeRider, listNewVisits, countNewVisits, listVisits, decideVisit, readBoarding, saveBoarding, listBoarding,
-    readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, removePerson, saveJoin, saveDepts,
+    readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, saveAddress, removePerson, saveJoin, saveDepts,
   };
 }

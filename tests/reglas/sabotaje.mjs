@@ -57,6 +57,8 @@ const SABOTAGE = [
   ["lista de empleados que borra cualquiera", "allow delete: if isOwner() || isJoining(number);", "allow delete: if true;"],
   // Contraseña que cambia la propia persona
   ["contraseña que cambia quien no conoce la anterior", "\n        && exists(before) && !existsAfter(before)", ""],
+  ["domicilio que se pone quien se registra solo", "\n        && !('address' in d) // solo lo escribe el propietario", ""],
+  ["domicilios sin límite", " && d.get('address', '').size() <= 200", ""],
   ["cambio de contraseña que toca otros datos", "\n        && d.diff(resource.data).affectedKeys().hasOnly(['password', 'login', 'changedAt', 'own'])", ""],
   ["contraseña nueva sin su entrada", "\n        && next.number == number && next.key == d.key && profileOf(next) == profileOf(d);", ";"],
   ["segunda entrada para una cuenta que ya existe", "return get(account).data.login != id && getAfter(account).data.login == id && getAfter(account).data.key == d.key;", "return exists(account);"],

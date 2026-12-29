@@ -380,7 +380,7 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
     if (files) await removeFiles(filesOf(post)).catch(() => {});
   }
   async function removePost(area, post) {
-    await changePortal(area, ({ posts = [], board = [] }) => ({ posts: posts.filter((other) => other.id !== post.id), board: board.filter((row) => row.id !== post.id) }));
+    await changePortal(area, ({ posts = [] }) => ({ posts: posts.filter((other) => other.id !== post.id) }));
     await removeFiles(filesOf(post)).catch(() => {});
   }
   /** Muestra u oculta un mensaje de ánimo en la página del área. */
@@ -392,7 +392,7 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
   // ------------------------------------------------------------ Estado en vivo, platillos y materiales
   /** Guarda un renglón del tablero en vivo con la hora de ahora. Sin id, lo agrega. */
   const saveRow = (area, row) => changePortal(area, ({ board = [] }) => {
-    const next = { note: "", minutes: 0, ...row, id: row.id ?? newId(serverNow(), random(16)), at: Math.round(serverNow()) };
+    const next = { note: "", ...row, id: row.id ?? newId(serverNow(), random(16)), at: Math.round(serverNow()) };
     return { board: board.some(({ id }) => id === next.id) ? board.map((old) => (old.id === next.id ? next : old)) : [...board, next].slice(-LIMITS.board) };
   });
   const removeRow = (area, id) => changePortal(area, ({ board = [] }) => ({ board: board.filter((row) => row.id !== id) }));

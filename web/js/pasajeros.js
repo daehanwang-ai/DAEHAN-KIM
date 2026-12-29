@@ -3,9 +3,10 @@ import { isRunning } from "./agenda.js";
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { liveRoutes } from "./camion.js";
-import { isRiding, peopleTitle, phoneTitle, telOf, whatsappOf } from "./gente.js";
+import { peopleTitle, phoneTitle, telOf, whatsappOf } from "./gente.js";
 import { translate } from "./idioma.js";
 import { addDays, dayTitle, routeName, routeTimes, toCsv } from "./logic.js";
+import { ridersOn } from "./padron.js";
 import { loadPortal, useStore } from "./store.js";
 import { Await, Empty, Icon, ProblemText, saveFile, toast, useAction, useLoad, useReturn } from "./ui.js";
 
@@ -30,6 +31,13 @@ export function Passengers() {
     const rows = lists.flatMap(({ day: date, name, missing }) => missing.map((person) => [date, name, person.number, person.name, person.stop, person.note]));
     saveFile(new Blob([toCsv([["Fecha", "Ruta", "Número de empleado", "Nombre", "Parada", "Motivo"].map((title) => translate(title)), ...rows])], { type: "text/csv;charset=utf-8" }), `semex-no-subieron-${month}.csv`);
   }, "No se pudo preparar el archivo.");
+  const downloadDay = () => exporting.run(async () => {
+    const riders = (await Promise.all(routes.map(({ id }) => api.listRiders(id, whens)))).flat();
+    const single = new Set(riders.filter(({ when }) => when === day).map(({ number }) => number)); // si ese día pidió otra ruta, va en esa
+    const rows = routes.flatMap((post) => ridersOn(riders.filter(({ route, when, number }) => route === post.id && (when === day || !single.has(number))), day, post.stops)
+      .map(({ stop, number, name, phone, when }) => [day, routeName(post), post.stops.find((each) => each.name === stop)?.time ?? "", stop, number, name, phoneTitle(phone), translate(when === day ? "Lo pidió para ese día" : "Todas las semanas")]));
+    saveFile(new Blob([toCsv([["Fecha", "Ruta", "Hora", "Parada", "Número de empleado", "Nombre", "Celular", "Camión"].map((title) => translate(title)), ...rows])], { type: "text/csv;charset=utf-8" }), `semex-pasajeros-${day}.csv`);
+  }, "No se pudo preparar el archivo.");
   return html`<section class="box"><div class="section-head"><h2>Pasajeros</h2><div class="period-nav"><button type="button" class="icon-button" onClick=${() => setDay(addDays(day, -1))}><${Icon} name="previous" label="Día anterior" /></button><strong>${dayTitle(day, today)}</strong><button type="button" class="icon-button" disabled=${day >= addDays(today, 14)} onClick=${() => setDay(addDays(day, 1))}><${Icon} name="next" label="Día siguiente" /></button></div></div>
     ${extras.map((event) => html`<p key=${event.id} class="meta"><span>${`Tiempo extra, ${event.start} a ${event.end}`}</span>${event.cancelled && html`<span class="badge bad">Cancelado</span>`}</p>`)}
     ${!routes.length && html`<${Empty} title="Primero publica las rutas" />`}
@@ -39,7 +47,7 @@ export function Passengers() {
         <div class="buttons"><button type="button" class="button outline small" aria-label=${`${open === post.id ? "Cerrar" : "Ver"} lista de ${routeName(post)}`} aria-expanded=${open === post.id ? "true" : "false"} onClick=${() => setOpen(open === post.id ? null : post.id)}>${open === post.id ? "Cerrar lista" : "Ver lista"}</button></div>
         ${open === post.id && html`<div class="roster"><${Boarding} key=${`${post.id}${whens}`} post=${post} day=${day} whens=${whens} /></div>`}</li>`;
     })}</ul>
-    ${routes.length > 0 && html`<div class="buttons"><button type="button" class="link" disabled=${exporting.busy} onClick=${download}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar los que no subieron este mes"}</button></div>`}<${ProblemText}>${exporting.problem}<//></section>`;
+    ${routes.length > 0 && html`<div class="buttons"><button type="button" class="button outline small" disabled=${exporting.busy} onClick=${downloadDay}><${Icon} name="download" />Descargar pasajeros de este día</button><button type="button" class="link" disabled=${exporting.busy} onClick=${download}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar los que no subieron este mes"}</button></div>`}<${ProblemText}>${exporting.problem}<//></section>`;
 }
 
 /** Lista de una ruta en un día: se marca quién subió y se guarda una vez. */
@@ -51,15 +59,14 @@ function Boarding({ post, day, whens }) {
     const [riders, saved] = await Promise.all([api.listRiders(post.id, [...whens, "off"]), api.readBoarding(day, post.id)]); // off: quien dejó su lugar
     setAboard((marked) => marked ?? new Set(saved?.aboard ?? [])); // al actualizar no se pierde lo que ya se marcó
     setNotes((old) => ({ ...Object.fromEntries((saved?.missing ?? []).map(({ number, note }) => [number, note])), ...old }));
-    return { riders: [...new Map(riders.map((rider) => [rider.number, rider])).values()], saved }; // quien va toda la semana y además ese día sale una vez
+    return { riders, saved };
   }, []);
   useReturn(list.reload);
   const { busy, problem, run } = useAction();
-  const order = (stop) => { const i = post.stops.findIndex(({ name }) => name === stop); return i < 0 ? 999 : i; };
+  const timeOf = (stop) => post.stops.find(({ name }) => name === stop)?.time;
   return html`<${Await} of=${list}>${({ riders, saved }) => {
-    const isExpected = (rider) => rider.when === day || isRiding(rider, day);
-    const expected = riders.filter(isExpected).sort((a, b) => order(a.stop) - order(b.stop) || a.name.localeCompare(b.name));
-    const away = riders.filter((rider) => !isExpected(rider) && rider.skip.includes(day));
+    const expected = ridersOn(riders, day, post.stops);
+    const away = riders.filter(({ number, skip }) => skip.includes(day) && !expected.some((rider) => rider.number === number));
     const missing = expected.filter(({ number }) => !aboard.has(number));
     const toggle = (number) => { const next = new Set(aboard); if (!next.delete(number)) next.add(number); setAboard(next); };
     const save = async (marks = notes) => {
@@ -71,7 +78,7 @@ function Boarding({ post, day, whens }) {
     const refresh = html`<button type="button" class="link" onClick=${list.reload}><${Icon} name="refresh" />Actualizar</button>`;
     if (!expected.length) return html`<${Empty} title="Nadie inscrito para ese día" /><div class="buttons">${refresh}</div>${told}${release}`;
     return html`<div class="buttons"><button type="button" class="button outline small" onClick=${() => setAboard(new Set(expected.map(({ number }) => number)))}>Subieron todos</button><span class="hint">${aboard.size} de ${expected.length}</span>${refresh}</div>
-      ${[...new Set(expected.map(({ stop }) => stop))].map((stop) => html`<div key=${stop}><h3><span class="text">${[post.stops[order(stop)]?.time, stop].filter(Boolean).join(" ")}</span> <small>${peopleTitle(expected.filter((rider) => rider.stop === stop).length)}</small></h3><ul>${expected.filter((rider) => rider.stop === stop).map((rider) => html`<li key=${rider.number}><label class="check"><input type="checkbox" checked=${aboard.has(rider.number)} onChange=${() => toggle(rider.number)} /><span class="text">${rider.name}</span></label></li>`)}</ul></div>`)}
+      ${[...new Set(expected.map(({ stop }) => stop))].map((stop) => html`<div key=${stop}><h3><span class="text">${[timeOf(stop), stop].filter(Boolean).join(" ")}</span> <small>${peopleTitle(expected.filter((rider) => rider.stop === stop).length)}</small></h3><ul>${expected.filter((rider) => rider.stop === stop).map((rider) => html`<li key=${rider.number}><label class="check"><input type="checkbox" checked=${aboard.has(rider.number)} onChange=${() => toggle(rider.number)} /><span class="text">${rider.name}</span></label></li>`)}</ul></div>`)}
       ${told}
       <${ProblemText}>${problem}<//><div class="buttons"><button type="button" class="button" disabled=${busy} onClick=${() => save()}>${busy ? "Guardando" : "Guardar quién subió"}</button></div>
       ${saved && missing.length > 0 && html`<h3>No subieron: ${missing.length}</h3><ul class="rows missing">${missing.map((rider) => html`<li key=${rider.number} class="record"><div><strong class="text">${rider.name}</strong><p class="hint"><span class="text">${rider.stop}</span><span>${phoneTitle(rider.phone)}</span></p></div>

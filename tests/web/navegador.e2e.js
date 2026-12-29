@@ -245,7 +245,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(owner), "Cerrar");
       await owner.getByRole("link", { name: "Abrir panel de Transporte" }).click();
       await see(owner.locator(".panel-title h1", { hasText: "Transporte" }));
-      assert.deepEqual(await owner.locator(".tabs a").allInnerTexts(), ["Resumen", "VOC", "Publicar", "Pasajeros", "En vivo", "Opiniones"]);
+      assert.deepEqual(await owner.locator(".tabs a").allInnerTexts(), ["Resumen", "VOC", "Publicar", "Pasajeros", "Opiniones"]);
     });
 
     await t.test("el propietario entra desde el QR sin número de empleado y ve todo; para enviar sí se pide", async () => {
@@ -490,9 +490,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.equal(await employee.locator(".line").count(), 0);
     });
 
-    await t.test("mi camión: toca su parada una sola vez, ve cuánto falta y el retraso o la cancelación que reporta transporte", async () => {
-      await go(bus, "#/admin/transporte/vivo");
-      await reload(bus);
+    await t.test("mi camión: toca su parada una sola vez y ve la hora publicada y cuándo cambió el horario; no hay tiempos en vivo", async () => {
       await press(employee, /Ruta 1 Centro Turno 1/);
       await see(employee.getByText("Toca la parada donde subes. Se elige una sola vez."));
       await press(employee, "Alameda Hidalgo");
@@ -511,14 +509,17 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(employee.locator(".line"));
       assert.deepEqual((await employee.locator(".route-head").allInnerTexts()).map((head) => head.replace(/\s+/g, " ").trim()), ["Ruta 1 Centro Turno 1, 05:50 a 07:15 Mi ruta", "Ruta 1 Centro Turno 2, 17:50 a 19:15"]);
       assert.equal(await employee.locator(".line").count(), 1);
-      await see(employee.locator(".arrival", { hasText: "Alameda Hidalgo" }).getByText(/Pas[aó] a las 05:50/));
-      const row = bus.locator(".live-row", { has: bus.getByRole("heading", { name: "Ruta 1 Centro, Turno 1" }) });
-      await press(row, "Con retraso");
-      await press(dialog(bus), "15 min");
-      await see(row.getByText("15 min de retraso"));
+      await see(employee.locator(".route").first().getByText(/^Horario actualizado: hoy, \d\d:\d\d$/));
+      let answer; // la parada que este teléfono ya sabe se ve sin esperar al servidor: nada se recorre mientras la persona toca
+      const waits = new Promise((done) => { answer = done; });
+      const asksRide = (url) => url.pathname.startsWith("/emulador/firestore");
+      await employee.route(asksRide, async (route) => { if (/documents\/bus\//.test(route.request().postData() ?? "")) await waits; await route.continue(); });
       await reload(employee);
-      await see(employee.locator(".arrival").getByText(/Pas[aó] a las 06:05, con 15 min de retraso/));
-      await see(employee.locator(".route-head", { hasText: "Mi ruta" }).getByText("15 min de retraso"));
+      await see(employee.locator(".block", { hasText: "Mi camión" }).getByText("05:50 Alameda Hidalgo"));
+      answer();
+      await settle(employee);
+      await employee.unroute(asksRide);
+      assert.equal(await employee.locator(".arrival, .live, .route .badge.good, .route .badge.warn").count(), 0, "ni cuánto falta ni si va a tiempo: nadie lo puede actualizar mientras maneja");
       await press(employee, "Avisarme antes de que pase");
       for (const day of ["Mar", "Mié", "Jue", "Vie"]) await press(dialog(employee), day);
       const google = new URL(await dialog(employee).getByRole("link", { name: "Google Calendar" }).getAttribute("href"));
@@ -527,22 +528,9 @@ for (let round = 1; round <= ROUNDS; round++) {
       const [calendar] = await Promise.all([employee.waitForEvent("download"), press(dialog(employee), "iPhone u Outlook")]);
       assert.match(fs.readFileSync(await calendar.path(), "utf8"), /RRULE:FREQ=WEEKLY;BYDAY=MO\r\nSUMMARY:Camión\\, Ruta 1 Centro\r\nLOCATION:Alameda Hidalgo\r\n/);
       await press(dialog(employee), "Cerrar");
-      await press(employee, "Lleno");
-      await see(employee.getByText("Respuesta guardada. Puedes cambiarla."));
-      await see(bus.getByText("Sin reportes hoy"));
-      await press(bus.locator(".section-head", { hasText: "Lo que reportan los pasajeros hoy" }), "Actualizar");
-      await see(bus.locator(".tally > div", { hasText: "Lleno" }).getByText("1 (100 %)"));
-      await press(row, "No pasa hoy");
-      await see(row.locator(".badge", { hasText: "No pasa hoy" }));
       await go(employee, "#/");
-      await reload(employee);
-      await see(employee.locator(".my-bus").getByText("Hoy no pasa"));
-      await press(row, "A tiempo");
-      await see(row.locator(".badge", { hasText: "A tiempo" }));
-      await go(bus, "#/admin/transporte/publicar");
+      await see(employee.locator(".my-bus").getByText("05:50 Alameda Hidalgo"));
       await go(employee, "#/a/transporte");
-      await reload(employee);
-      await see(employee.locator(".arrival").getByText(/Pas[aó] a las 05:50/));
     });
 
     await t.test("fila y platillos del comedor: el empleado ve la fila de ahora y se le avisa de lo que evita", async () => {
@@ -1435,7 +1423,9 @@ for (let round = 1; round <= ROUNDS; round++) {
       await move("Almacén");
       await comeBack(other, 11);
       await press(row(other), /^Ir como apoyo/);
-      await press(dialog(other), "No");
+      await press(dialog(other), "Sí");
+      await dialog(other).getByLabel("Ruta").selectOption({ label: "Ruta 1 Centro, Turno 1" });
+      await dialog(other).getByLabel("Parada").selectOption({ label: "06:20 Plaza del Parque" });
       await press(dialog(other), "Inscribirme como apoyo");
       await see(row(other).getByRole("button", { name: /^Inscrito el/ }));
       await see(other.locator(".mark.extra:not(.other)", { hasText: "✓ Extra" }));
@@ -1479,6 +1469,54 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(owner.locator(".people tr", { hasText: "Eva Paz" }));
     });
 
+    await t.test("traslado: la lista y el archivo traen el camión que pidió cada quien y su domicilio, que escribe el propietario", async () => {
+      const person = (name) => owner.locator(".people tr", { hasText: name });
+      const stop = (name) => owner.locator(".by-stop tr", { hasText: name }).locator(".num");
+      await see(person("Eva Paz").locator(".trip").first().getByText("06:20 Plaza del Parque")); // lo pidió al inscribirse
+      await see(person("Eva Paz").getByText("Ruta 1 Centro, Turno 1"));
+      await see(person("Ana Ruiz").getByText("05:45 Alameda Hidalgo")); // su camión de todas las semanas también pasa ese día
+      await see(person("Ana Ruiz").getByText("Todas las semanas"));
+      assert.deepEqual([await stop("Alameda Hidalgo").innerText(), await stop("Plaza del Parque").innerText(), await stop("No van en camión").innerText()], ["1", "1", "1"]);
+      await owner.getByLabel("Camión").selectOption({ label: "No van en camión (1)" });
+      assert.equal(await owner.locator(".people tbody tr").count(), 1);
+      await press(person("Marta Lima"), "Domicilio de Marta Lima");
+      await dialog(owner).getByLabel("Domicilio").fill("  Calle Pino 14,\n Col. Centro  ");
+      await checkAccessibility(owner, "escribir domicilio");
+      await press(dialog(owner), "Guardar");
+      await see(owner.getByText("Domicilio guardado"));
+      await see(person("Marta Lima").getByText("Calle Pino 14, Col. Centro"));
+      const [download] = await Promise.all([owner.waitForEvent("download"), press(owner, "Descargar")]);
+      const lines = fs.readFileSync(await download.path(), "utf8").trim().split("\r\n");
+      assert.equal(lines[0], '"Número de empleado","Nombre","Departamento","Apoyo de otro departamento","Se inscribió","Celular","Camión","Ruta","Hora","Parada","Domicilio"');
+      const line = (name) => lines.find((each) => each.includes(name));
+      assert.match(line("Eva Paz"), /^"7002","Eva Paz","Almacén","Sí","[^"]+","[\d ]+","Lo pidió para ese día","Ruta 1 Centro, Turno 1","06:20","Plaza del Parque",""$/);
+      assert.match(line("Ana Ruiz"), /"Todas las semanas","Ruta 1 Centro, Turno 1","05:45","Alameda Hidalgo",""$/);
+      assert.match(line("Marta Lima"), /"442 123 7010","No lo pidió","","","","Calle Pino 14, Col. Centro"$/);
+      await go(owner, "#/admin/owner/empleados"); // también se ve y se corrige en su ficha
+      await owner.getByLabel("Buscar").fill("calle pino");
+      await see(owner.locator(".account", { hasText: "Marta Lima" }).getByText("Calle Pino 14, Col. Centro"));
+      assert.equal(await owner.locator(".account").count(), 1);
+      await owner.getByLabel("Buscar").fill("");
+      await press(owner, "Editar 7010");
+      await dialog(owner).getByLabel("Domicilio (opcional)").fill("Calle Encino 8, Col. Centro");
+      await press(dialog(owner), "Guardar");
+      await dialog(owner).waitFor({ state: "detached" });
+      await see(owner.locator(".account", { hasText: "Marta Lima" }).getByText("Calle Encino 8, Col. Centro"));
+      await owner.getByLabel("Cuenta").selectOption({ label: "Sin domicilio" });
+      assert.equal(await owner.locator(".account", { hasText: "Marta Lima" }).count(), 0);
+      await owner.getByLabel("Cuenta").selectOption({ label: "Todos" });
+      // Transporte baja la lista del día con todas las rutas
+      await go(bus, "#/admin/transporte/pasajeros");
+      await reload(bus);
+      for (let i = 0; i < 5; i++) await press(bus, "Día siguiente");
+      const [riders] = await Promise.all([bus.waitForEvent("download"), press(bus, "Descargar pasajeros de este día")]);
+      const rows = fs.readFileSync(await riders.path(), "utf8").trim().split("\r\n").slice(1).map((each) => each.slice(1, -1).split('","'));
+      assert.deepEqual(rows.map(([day, route, time, name, number, person, , kind]) => [day, route, time, name, number, person, kind]), [
+        [extraDay, "Ruta 1 Centro, Turno 1", "05:45", "Alameda Hidalgo", "451", "Ana Ruiz", "Todas las semanas"], [extraDay, "Ruta 1 Centro, Turno 1", "06:20", "Plaza del Parque", "7002", "Eva Paz", "Lo pidió para ese día"],
+      ]);
+      await reload(bus);
+    });
+
     await t.test("RH ve cuántos se inscribieron por departamento y lo compara con quien trabajó", async () => {
       await go(owner, "#/admin/owner/accesos");
       await press(owner.locator(".settings-list li", { hasText: "Recursos Humanos" }), "Dar acceso");
@@ -1495,7 +1533,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(stat("Inscritos").getByText("3"));
       await see(hr.locator(".by-dept tr", { hasText: "Manufactura" }).getByText("2"));
       await see(hr.locator(".people tr", { hasText: "Marta Lima" }).getByText("7010"));
-      assert.equal(await hr.getByText("442 123 7010").count(), 0, "RH no ve el celular");
+      assert.equal(await hr.getByText(/442 123 7010|Calle Encino|Alameda Hidalgo/).count(), 0, "RH no ve el celular, el domicilio ni el camión");
       await press(hr, "Comparar con asistencia");
       await dialog(hr).getByLabel("Números de empleado").fill("Número\tNombre\n07010\tMarta\n9001\tHugo Mora");
       await see(dialog(hr).getByText("2 personas, 1 de ellas inscritas"));
@@ -1511,6 +1549,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       assert.match(csv, /"9001","Hugo Mora",.*"Trabajó sin inscribirse"/);
       assert.match(csv, /"7002","Eva Paz","Almacén","Sí",/, "va de apoyo");
       assert.match(csv, /"451","Ana Ruiz","Manufactura","No",/);
+      assert.doesNotMatch(csv, /Domicilio|Camión|Calle Encino/);
     });
 
     await t.test("el propietario quita a alguien de la lista y esa persona se entera", async () => {
@@ -1840,7 +1879,8 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(owner.locator(".account"));
       const [download] = await Promise.all([owner.waitForEvent("download"), press(owner, "Descargar (CSV)")]);
       const text = fs.readFileSync(await download.path(), "utf8");
-      assert.match(text, /^\ufeff"Número de empleado","Nombre","Departamento","Celular","Contraseña"\r\n/);
+      assert.match(text, /^\ufeff"Número de empleado","Nombre","Departamento","Celular","Contraseña","Domicilio"\r\n/);
+      assert.match(text, /"7010",.*"Calle Encino 8, Col. Centro"/);
       const people = text.trim().split("\r\n").length - 1;
       assert.equal(await owner.locator(".account").count(), people);
       await press(owner, "Subir lista (CSV)");
@@ -1960,7 +2000,7 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(dialog(employee).getByRole("heading", { name: "청소(화장실) 신고" }));
       await press(dialog(employee), "닫기");
       await press(owner, "한국어");
-      await collect(owner, [...["resumen", "visitas", "avisos", "extra", "empleados", "accesos", "qr", "ajustes"].map((tab) => `#/admin/owner/${tab}`), "#/admin/transporte/pasajeros", "#/admin/vigilancia/visitas", ...areas.flatMap((id) => ["resumen", "voc", "opiniones", "vivo", "publicar"].map((tab) => `#/admin/${id}/${tab}`)), "#/admin/comedor/platillos", "#/admin/mro/materiales"]);
+      await collect(owner, [...["resumen", "visitas", "avisos", "extra", "empleados", "accesos", "qr", "ajustes"].map((tab) => `#/admin/owner/${tab}`), "#/admin/transporte/pasajeros", "#/admin/vigilancia/visitas", ...areas.flatMap((id) => ["resumen", "voc", "opiniones", ...(id === "transporte" ? [] : ["vivo"]), "publicar"].map((tab) => `#/admin/${id}/${tab}`)), "#/admin/comedor/platillos", "#/admin/mro/materiales"]);
       await go(owner, "#/admin/owner/accesos");
       await see(owner.getByRole("heading", { name: "업체별 비밀번호" }));
       await see(owner.locator(".tabs a", { hasText: "업체 권한" }));
@@ -1974,7 +2014,7 @@ for (let round = 1; round <= ROUNDS; round++) {
 
     await t.test("todas las pantallas caben de 320 a 1280 px y cumplen accesibilidad WCAG AA", async () => {
       const screens = [[employee, ["#/", "#/calendario", "#/extra", "#/buscar", "#/a/comedor", "#/a/transporte", "#/a/dormitorio", "#/a/mantenimiento", "#/a/vigilancia", "#/mis"]], [hr, ["#/admin/nomina/extra"]], [vendor, ["#/admin/comedor/resumen", "#/admin/comedor/voc", "#/admin/comedor/opiniones", "#/admin/comedor/vivo", "#/admin/comedor/platillos", "#/admin/comedor/publicar"]],
-        [owner, ["#/admin/owner/resumen", "#/admin/owner/visitas", "#/admin/dormitorio/resumen", "#/admin/owner/accesos", "#/admin/owner/avisos", "#/admin/owner/qr", "#/admin/owner/extra", "#/admin/owner/empleados", "#/admin/owner/ajustes", "#/admin/transporte/vivo", "#/admin/transporte/pasajeros", "#/admin/mro/materiales"]]];
+        [owner, ["#/admin/owner/resumen", "#/admin/owner/visitas", "#/admin/dormitorio/resumen", "#/admin/owner/accesos", "#/admin/owner/avisos", "#/admin/owner/qr", "#/admin/owner/extra", "#/admin/owner/empleados", "#/admin/owner/ajustes", "#/admin/transporte/pasajeros", "#/admin/mro/materiales"]]];
       for (const [page, addresses] of screens) for (const address of addresses) {
         await go(page, address);
         await page.locator(".loading").first().waitFor({ state: "detached" });

@@ -3,7 +3,7 @@ import { isRunning } from "./agenda.js";
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { isRiding } from "./gente.js";
-import { AREAS, arrivalOf, CONTAINS, dayTitle, findMaterials, isMealOpen, labelOf, leftTitle, menuTitle, reminderOf, routeName, rowState, sinceTitle } from "./logic.js";
+import { AREAS, CONTAINS, dayTitle, findMaterials, isMealOpen, labelOf, menuTitle, reminderOf, routeName, rowState, sinceTitle } from "./logic.js";
 import { areaOf, loadPortal, useStore } from "./store.js";
 import { Await, Choices, Dialog, Empty, Icon, saveFile, toast, useAction, useLoad } from "./ui.js";
 import { DishVote, MealAsk } from "./votes.js";
@@ -26,7 +26,7 @@ export function LiveBoard({ area, place }) {
   const { busy, run } = useAction();
   const rows = area.board.map((row) => ({ ...row, now: rowState(area.id, row, now) })).filter((row) => row.now)
     .sort((a, b) => (b.name === place) - (a.name === place) || a.name.localeCompare(b.name, "es", { numeric: true }));
-  if (area.id === "transporte" || !rows.length) return null; // en transporte, el estado va en cada ruta
+  if (!rows.length) return null;
   return html`<section class="block live"><div class="section-head"><h2>${AREAS[area.id].board.title}</h2>
       <button type="button" class="link" disabled=${busy} onClick=${() => run(async () => { await loadPortal(); toast("Información actualizada"); })}><${Icon} name="refresh" />Actualizar</button></div>
     <ul>${rows.map((row) => html`<li key=${row.id}><div><strong>${row.name}</strong>${row.note && html`<p>${row.note}</p>`}
@@ -34,18 +34,6 @@ export function LiveBoard({ area, place }) {
 }
 
 // ---------------------------------------------------------------- Mi camión
-const rowOf = (area, post) => area.board.find((row) => row.id === post.id);
-export const routeState = (area, post, now) => rowState("transporte", rowOf(area, post), now);
-
-export function Arrival({ area, post, stop }) {
-  const now = useNow();
-  const found = post.stops.find(({ name }) => name === stop);
-  if (!found) return null;
-  const { isCancelled, late, left, time } = arrivalOf(found.time, rowOf(area, post), now);
-  return html`<div class="arrival" role="status"><small>${found.name}</small>
-    <strong>${isCancelled ? "Hoy no pasa" : leftTitle(left)}</strong>
-    <p>${isCancelled ? "Transporte canceló esta ruta por hoy." : `${left < 0 ? "Pasó" : "Pasa"} a las ${time}${late ? `, con ${late} min de retraso` : ""}`}</p></div>`;
-}
 const WEEK = [[1, "Lun"], [2, "Mar"], [3, "Mié"], [4, "Jue"], [5, "Vie"], [6, "Sáb"], [0, "Dom"]];
 /** Sin servidor que mande avisos, quien avisa es el calendario del teléfono: una cita que se repite cada semana. */
 export function Remind({ post, stop }) {
@@ -70,20 +58,15 @@ function myStop(today) {
   const stop = post && post.stops.find(({ name }) => name === week.stop);
   return stop ? { post, stop } : null;
 }
-/** En el inicio, el día que le toca: a qué hora pasa por su parada y cuánto falta. */
+/** En el inicio: la ruta y la parada que eligió, con la hora publicada. */
 export function MyBus() {
   const data = useStore();
   const { today } = data;
-  const now = useNow();
   const mine = myStop(today);
-  if (!mine || !isRiding(api.knownRides().week, today)) return null;
+  if (!mine) return null;
   const { post, stop } = mine;
-  const area = areaOf("transporte");
-  const runs = isRunning(data, post.id, today, today);
-  const { left, isCancelled, late, time } = arrivalOf(stop.time, rowOf(area, post), now);
-  if (runs && !isCancelled && (left < 0 || left > 720)) return null;
-  return html`<section class="block my-bus"><div class="section-head"><h2>Mi camión</h2><a class="link" href="#/a/transporte">Ver ruta</a></div><div class="row-link"><span><strong>${routeName(post)}</strong><small class="text">${[!runs || isCancelled ? "" : time, stop.name].filter(Boolean).join(" ")}</small></span>
-    ${!runs || isCancelled ? html`<span class="badge bad">Hoy no pasa</span>` : html`<strong role="status">${leftTitle(left)}${late ? ` (${late} min tarde)` : ""}</strong>`}</div></section>`;
+  const isOff = isRiding(api.knownRides().week, today) && !isRunning(data, post.id, today, today);
+  return html`<section class="block my-bus"><div class="section-head"><h2>Mi camión</h2><a class="link" href="#/a/transporte">Ver ruta</a></div><div class="row-link"><span><strong>${routeName(post)}</strong><small class="text">${stop.time} ${stop.name}</small></span>${isOff && html`<span class="badge bad">Hoy no pasa</span>`}</div></section>`;
 }
 
 // ---------------------------------------------------------------- Platillos

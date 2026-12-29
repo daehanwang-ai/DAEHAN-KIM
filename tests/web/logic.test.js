@@ -121,7 +121,7 @@ test("coreano: frases completas, con datos dentro, fechas y listas; lo desconoci
   assert.equal(translate("Guardar"), "Guardar", "en español no cambia nada");
   readDictionary((await import("../../web/js/ko.js")).default);
   for (const [es, ko] of Object.entries({
-    " Guardar ": " 저장 ", "Hoy calificaste 4 de 5": "오늘 5점 중 4점을 주셨습니다", "En 1 h 15 min": "1시간 15분 후", "15 min de retraso": "15분 지연", "Entrar a Comedor": "식당 로그인",
+    " Guardar ": " 저장 ", "Hoy calificaste 4 de 5": "오늘 5점 중 4점을 주셨습니다", "Horario actualizado: hoy, 08:12": "시간표 수정: 오늘, 08:12", "Entrar a Comedor": "식당 로그인",
     "Mar 8 dic": "12월 8일(화)", "28 dic 2026 al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "21 dic al 27 dic 2026": "2026년 12월 21일 ~ 12월 27일", "28 dic al 3 ene 2027": "2026년 12월 28일 ~ 2027년 1월 3일", "21 dic al 27 dic": "12월 21일 ~ 12월 27일", "Diciembre 2026": "2026년 12월", "hoy, 10:30": "오늘, 10:30", Mar: "화", mar: "3월",
     "leche, picante": "우유, 매움", "Activa. Cambió: mar 8 dic, 10:00": "권한 있음. 변경: 12월 8일(화), 10:00", "Se muestran 20 de 35. Escribe más para afinar. Lista de MRO: hace 5 min.": "35개 중 20개를 표시합니다. 더 입력하면 좁혀집니다. MRO 목록 갱신: 5분 전",
     "Por ejemplo: Barra 1.": "예: 배식대 1.", "Comedor o barra (opcional)": "식당 또는 배식대(선택)", "Ruta 1 Centro, Turno 1": "Ruta 1 Centro, 1근무조", "Cambios guardados. Los empleados ya lo pueden ver.": "변경 내용을 저장했습니다. 이제 직원이 볼 수 있습니다.",
@@ -229,32 +229,25 @@ test("portal: tablero, platillos y teléfono mal formados se ignoran", () => {
     settings: { areas: { vigilancia: { phone: "442 555 0100" } } },
     comedor: { board: [null, { id: 3 }, { id: "a", name: "Barra 1", state: "libre", at: "x" }], dishes: [{ day: "hoy" }, { id: "p", day: "2026-12-25", name: "Pozole", meal: "comida", tags: ["cerdo", "<b>"], kcal: "x" }] },
   });
-  assert.deepEqual(comedor.board, [{ id: "a", name: "Barra 1", state: "libre", note: "", minutes: 0, at: 0 }]);
+  assert.deepEqual(comedor.board, [{ id: "a", name: "Barra 1", state: "libre", note: "", at: 0 }]);
   assert.deepEqual(comedor.dishes, [{ id: "p", day: "2026-12-25", meal: "comida", menu: "", name: "Pozole", kcal: 0, tags: ["cerdo"] }]);
   assert.deepEqual([vigilancia.phone, comedor.phone], ["442 555 0100", ""]);
 });
 
 test("estado en vivo: lo que cambia a diario vence a medianoche; lo demás se queda", () => {
   const now = Date.parse("2026-12-25T18:00:00Z"); // 12:00 en la planta
-  const row = (state, back = 0, minutes = 0) => ({ state, minutes, at: now - back * 3600e3 });
+  const row = (state, back = 0) => ({ state, at: now - back * 3600e3 });
   assert.deepEqual(logic.rowState("comedor", row("larga"), now), { label: "Fila larga", tone: "bad" });
   assert.equal(logic.rowState("comedor", row("larga", 13), now), null, "la fila de ayer no se muestra");
   assert.equal(logic.rowState("mantenimiento", row("reparacion", 72), now).label, "En reparación");
-  assert.equal(logic.rowState("transporte", row("retraso", 0, 15), now).label, "15 min de retraso");
   for (const none of [undefined, row(""), row("inventado")]) assert.equal(logic.rowState("comedor", none, now), null);
   assert.deepEqual([0.5, 12, 90, 60 * 24].map((minutes) => logic.sinceTitle(now - minutes * 60e3, now)), ["hace un momento", "hace 12 min", "hoy, 10:30", "ayer, 12:00"]);
 });
 
-test("mi camión: cuánto falta, con retraso, cancelado y de noche", () => {
-  const now = Date.parse("2026-12-25T12:00:00Z"); // 06:00 en la planta
-  const left = (time, row, ms = now) => logic.arrivalOf(time, row && { minutes: 0, at: now, ...row }, ms);
-  assert.deepEqual(left("06:12"), { isCancelled: false, late: 0, left: 12, time: "06:12" });
-  assert.deepEqual(left("05:55", { state: "retraso", minutes: 15 }), { isCancelled: false, late: 15, left: 10, time: "06:10" });
-  assert.equal(left("06:12", { state: "cancelada" }).isCancelled, true);
-  assert.equal(left("06:12", { state: "retraso", minutes: 15, at: now - 86400e3 }).late, 0, "el retraso de ayer no cuenta");
-  assert.equal(left("00:10", null, Date.parse("2026-12-26T05:50:00Z")).left, 20, "a las 23:50 falta poco para las 00:10");
-  assert.equal(left("23:55", { state: "retraso", minutes: 10 }).time, "00:05");
-  assert.deepEqual([-3, 0, 12, 75].map(logic.leftTitle), ["Ya pasó", "Pasa ahora", "En 12 min", "En 1 h 15 min"]);
+test("camión: no hay estado en vivo; lo que hubiera guardado una versión anterior no se muestra", () => {
+  const rows = [{ id: "r", name: "Ruta 1 Centro", state: "retraso", minutes: 15, at: 1 }];
+  const portal = logic.cleanPortal({ transporte: { board: rows }, comedor: { board: [{ ...rows[0], name: "Barra 1", state: "libre" }] } });
+  assert.deepEqual([portal.transporte.board, portal.comedor.board.length, logic.AREAS.transporte.board], [[], 1, undefined]);
 });
 
 test("materiales: se pegan de Excel, no se guardan cantidades y se buscan sin acentos", () => {

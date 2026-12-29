@@ -1,4 +1,4 @@
-// Votos de una persona: encuestas, "voy a comer", platillos, avisos leídos y reportes del camión. Uno por pregunta, y se puede cambiar.
+// Votos de una persona: encuestas, "voy a comer", platillos y avisos leídos. Uno por pregunta, y se puede cambiar.
 import { html, useState } from "./html.js";
 import { api } from "./api.js";
 import { LoginSheet } from "./identity.js";
@@ -62,7 +62,7 @@ export function Ack({ area, post }) {
     : html`<button type="button" class="button" disabled=${busy} onClick=${() => vote("ok")}><${Icon} name="check" />Enterado</button>${extra}`;
 }
 
-// ---------------------------------------------------------------- Comedor y transporte
+// ---------------------------------------------------------------- Comedor
 const QUESTIONS = { desayuno: "¿Vas a desayunar aquí?", comida: "¿Vas a comer aquí?", cena: "¿Vas a cenar aquí?" };
 export const mealBallot = (day, meal) => `meal-${day}-${meal}`;
 export const MealAsk = ({ area, day, meal, dishes }) => html`<${VoteChips} key=${mealBallot(day, meal)} area=${area} ballot=${mealBallot(day, meal)} label=${QUESTIONS[meal]} options=${mealOptions(dishes)} hint="Así el comedor prepara la cantidad correcta." />`;
@@ -73,7 +73,3 @@ export function DishVote({ dish }) {
   const { choice, vote, extra } = useVote("comedor", dishBallot(dish));
   return html`<span class="thumbs" role="group" aria-label=${dish.name}>${LIKES.map(([id, label]) => html`<button type="button" key=${id} class="icon-button" aria-pressed=${id === choice ? "true" : "false"} onClick=${() => vote(id)}><${Icon} name=${id} label=${label} /></button>`)}</span>${extra}`;
 }
-
-export const RIDE = [["lugar", "Con lugar"], ["lleno", "Lleno"], ["nopaso", "No pasó"]];
-export const rideBallot = (post, today) => `bus-${post.id}-${today}`;
-export const RideReport = ({ area, post, today }) => html`<${VoteChips} area=${area} ballot=${rideBallot(post, today)} label="¿Cómo va hoy este camión?" options=${RIDE} hint="Transporte y Servicios Generales ven cuántas personas lo reportan, no quiénes." />`;

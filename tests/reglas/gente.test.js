@@ -46,7 +46,7 @@ test("directo: nadie se registra con datos a medias, a nombre de otro ni toca la
   };
   for (const [name, change, person, number] of [
     ["sin nombre", { name: "" }, { name: "" }], ["celular inventado", { phone: "123" }, { phone: "123" }], ["sin departamento", { dept: "" }, { dept: "" }], ["contraseña corta", { password: "123" }], ["número imposible", {}, { number: "0777" }, "0777"],
-    ["campo de más", { isOwner: true }], ["entrada con otro nombre", {}, { name: "Otra" }], ["entrada con otra llave", {}, { key: hex() }], ["entrada de otro número", {}, { number: "3010" }], ["sin decir que se registró sola", { self: false }],
+    ["campo de más", { isOwner: true }], ["con el domicilio, que solo escribe el propietario", { address: "Calle 5 #12" }], ["entrada con otro nombre", {}, { name: "Otra" }], ["entrada con otra llave", {}, { key: hex() }], ["entrada de otro número", {}, { number: "3010" }], ["sin decir que se registró sola", { self: false }],
   ]) await denied(intruder.commit(await make(change, person, number)), name);
   const [account, login] = await make();
   await denied(intruder.commit([account]), "cuenta sin entrada");
@@ -127,7 +127,7 @@ test("directo: nadie cambia la contraseña de otro, ni con la suya toca más que
   for (const [what, writes] of [
     ["sin cerrar la entrada anterior", renew({}, {}, { closes: null })], ["cerrando otra entrada", renew({}, {}, { closes: hex() })], ["cerrando la propia", renew({}, {}, { closes: thief.me().login })],
     ["con otra llave", renew({ key: hex() })], ["entrada con otra llave", renew({}, { key: hex() })], ["entrada de otro número", renew({}, { number: "3066" })], ["entrada con otro nombre", renew({}, { name: "Otra" })],
-    ["cambiando el departamento", renew({ dept: "hr" }, { dept: "hr" })], ["sin marcar que fue la persona", renew({ own: false })], ["contraseña corta", renew({ password: "123" })], ["contraseña corta que es el número de otra persona", renew({ password: "451" })],
+    ["cambiando el departamento", renew({ dept: "hr" }, { dept: "hr" })], ["cambiando el domicilio", renew({ address: "Calle 5 #12" })], ["sin marcar que fue la persona", renew({ own: false })], ["contraseña corta", renew({ password: "123" })], ["contraseña corta que es el número de otra persona", renew({ password: "451" })],
     ["cuenta sin entrada nueva", [renew()[0], server.remove(`login/${old}`)]], ["solo la entrada nueva", [renew()[1]]], ["solo cerrar la anterior", [server.remove(`login/${old}`)]],
   ]) await denied(intruder.commit(writes), what);
   assert.equal((await site.owner.readAccount("3065")).password, ana.password);
@@ -173,6 +173,33 @@ test("cerrado: con 'solo el administrador' nadie se registra solo, ni un número
   await site.owner.savePeople([{ number: "3050", password: "clave-3050" }]);
   assert.equal((await enter("3050", "clave-3050")).me().number, "3050", "el propietario crea la cuenta y la persona entra");
   await site.owner.saveJoin("open");
+});
+
+test("domicilio: solo lo escribe y lo ve el propietario; no se pierde cuando la persona cambia sus datos o su contraseña", async () => {
+  const { owner } = site;
+  const phone = await joined("3071");
+  const saved = async () => (await owner.readAccount("3071")).address;
+  await owner.saveAddress("3071", "Calle 5 #12, Col. Centro");
+  assert.equal(await saved(), "Calle 5 #12, Col. Centro");
+  await phone.saveProfile({ phone: "4420001122" });
+  await phone.changePassword(ana.password, "clave-nueva-1");
+  assert.equal(await saved(), "Calle 5 #12, Col. Centro");
+  const row = { number: "3071", name: "", phone: "", dept: "", password: "" };
+  assert.equal((await owner.savePeople([{ ...row, name: "Ana López Ruiz" }], () => {}, true)).changed, 1);
+  assert.equal(await saved(), "Calle 5 #12, Col. Centro", "una lista sin esa columna no lo borra");
+  assert.deepEqual(await owner.savePeople([{ ...row, address: "Av. Zaragoza 8" }], () => {}, true), { created: 0, changed: 1, same: 0, waiting: 0 });
+  assert.deepEqual(await owner.savePeople([{ ...row, address: "Av. Zaragoza 8" }], () => {}, true), { created: 0, changed: 0, same: 1, waiting: 0 }, "la misma lista no cambia nada");
+  assert.equal(await phone.checkMe(true), true, "su teléfono sigue adentro");
+  assert.equal((await owner.listPeople()).find(({ number }) => number === "3071").address, "Av. Zaragoza 8");
+  const [food, bus] = [await site.vendor("comedor"), await site.vendor("transporte")];
+  for (const [who, name] of [[intruder, "público"], [hr.direct, "RH"], [food.direct, "comedor"], [bus.direct, "transporte"]]) {
+    await denied(who.get("accounts/3071"), `${name}: leer`);
+    await denied(who.commit([server.merge("accounts/3071", { address: "Otra calle", changedAt: SERVER_TIME })]), `${name}: escribir`);
+  }
+  assert.equal("address" in (await intruder.get(`login/${phone.me().login}`)).data, false, "la entrada, que abre quien conoce la contraseña, no lo trae");
+  await denied(owner.saveAddress("3071", "a".repeat(201)), "demasiado largo");
+  await owner.savePeople([{ ...row, address: "" }]);
+  assert.equal(await saved(), undefined, "se puede borrar");
 });
 
 test("red cortada justo al registrarse: la cuenta queda y la persona entra", async () => {
@@ -418,6 +445,26 @@ test("camión de tiempo extra: a quien sacan de la lista tampoco lo esperan ese 
   assert.equal(await bus.countRiders("ruta5", day), 1);
   await site.owner.joinExtraFor("5010", id, "no");
   assert.equal(await bus.countRiders("ruta5", day), 0);
+});
+
+test("traslado: el propietario ve qué camión pidió cada inscrito, su celular y su domicilio; RH y transporte no", async () => {
+  const { owner } = site;
+  const [id] = await owner.saveExtra([extra()]);
+  const event = { id, day: extra().day };
+  const [asks, rides, none] = [await joined("5021"), await joined("5022", { phone: "4425022000" }), await joined("5023")];
+  await asks.joinExtra(event, "yes", { route: "ruta6", stop: "Norte" });
+  await rides.saveRide("week", { route: "ruta6", stop: "Sur", days: [0, 1, 2, 3, 4, 5, 6], skip: [] });
+  await rides.joinExtra(event, "yes");
+  await none.joinExtra(event, "yes");
+  await owner.saveAddress("5023", "Calle 9 #4");
+  const trips = await owner.readTrips(event.day, ["5021", "5022", "5023", "9999"]);
+  assert.deepEqual([...trips.keys()], ["5021", "5022", "5023"], "quien no tiene cuenta no aparece");
+  const brief = ({ single, week, ...trip }) => [trip, single && `${single.route} ${single.stop}`, week && `${week.route} ${week.stop}`];
+  assert.deepEqual([...trips.values()].map(brief), [
+    [{ phone: "4421234567", address: "" }, "ruta6 Norte", null], [{ phone: "4425022000", address: "" }, null, "ruta6 Sur"], [{ phone: "4421234567", address: "Calle 9 #4" }, null, null],
+  ]);
+  assert.equal((await owner.readTrips(event.day, [])).size, 0);
+  for (const [who, name] of [[hr, "RH"], [await site.vendor("transporte"), "transporte"]]) await denied(who.readTrips(event.day, ["5021"]), name);
 });
 
 // ---------------------------------------------------------------- Visitas

@@ -7,16 +7,16 @@ import { MyRide, RideDialog } from "./camion.js";
 import { compressImage } from "./files.js";
 import { canMove } from "./gente.js";
 import {
-  CHEERS, dayTitle, findRoutes, folio, isLive, likelyOption, LIMITS, rangeTitle, ratingProblem, routeName, routeTimes, STAR_WORDS, tilesOf, vocProblem,
+  CHEERS, dayTitle, findRoutes, folio, isLive, likelyOption, LIMITS, momentTitle, rangeTitle, ratingProblem, routeName, routeTimes, STAR_WORDS, tilesOf, vocProblem,
 } from "./logic.js";
-import { Arrival, Dishes, LiveBoard, Materials, Remind, routeState, StateBadge, useNow } from "./live.js";
+import { Dishes, LiveBoard, Materials, Remind } from "./live.js";
 import { LoginSheet } from "./identity.js";
 import { areaOf, leave, loadMine, sentToday, useStore, watchVoc } from "./store.js";
 import { Translate } from "./traducir.js";
 import { Choices, Dialog, Empty, Field, Icon, ProblemText, Select, ShareLink, Stars, StarRow, TitleBar, useAction } from "./ui.js";
 import { Visits } from "./visitas.js";
 import { DueDate, VocSteps } from "./voc.js";
-import { Ack, Poll, RideReport } from "./votes.js";
+import { Ack, Poll } from "./votes.js";
 
 /** [place]: lugar que trae el QR. [search], [topic] y [zone]: lo que se eligió en el buscador del inicio. */
 export function AreaPage({ id, place = "", search = "", topic = "", zone = "" }) {
@@ -111,18 +111,17 @@ function Route({ area, post, mine, hasChosen, isOpen }) {
   const [open, setOpen] = useState(isOpen);
   const [chosen, setChosen] = useState(null); // parada que tocó
   const runs = isRunning(data, post.id, today, today);
-  const state = runs ? routeState(area, post, useNow()) : { label: "Hoy no pasa", tone: "bad" };
   useEffect(() => { if (isOpen) setOpen(true); }, [isOpen]);
   return html`<article class="post route">
     <h3><button type="button" class="route-head" aria-expanded=${open ? "true" : "false"} onClick=${() => setOpen(!open)}>
-      <span><strong class="text">${post.title}</strong><small>${routeTimes(post) || "Ver detalles"}</small>${(state || mine) && html`<span class="meta">${state && html`<${StateBadge} state=${state} />`}${mine && html`<span class="badge">Mi ruta</span>`}</span>`}</span><${Icon} name="next" /></button></h3>
+      <span><strong class="text">${post.title}</strong><small>${routeTimes(post) || "Ver detalles"}</small>${(!runs || mine) && html`<span class="meta">${!runs && html`<span class="badge bad">Hoy no pasa</span>`}${mine && html`<span class="badge">Mi ruta</span>`}</span>`}</span><${Icon} name="next" /></button></h3>
     ${open && html`<div class="route-body">
       ${post.text && html`<p class="text">${post.text}</p>`}
-      ${post.stops.length > 0 && html`${mine && hasChosen ? html`<${Arrival} area=${area} post=${post} stop=${mine} /><p class="hint">Según el horario y lo que reporta transporte; no es GPS.</p><div class="buttons"><${Remind} post=${post} stop=${mine} /></div>` : html`<p class="hint">${hasChosen ? "Ya elegiste tu parada en otra ruta." : "Toca la parada donde subes. Se elige una sola vez."}</p>`}
+      ${post.stops.length > 0 && html`${!(mine && hasChosen) && html`<p class="hint">${hasChosen ? "Ya elegiste tu parada en otra ruta." : "Toca la parada donde subes. Se elige una sola vez."}</p>`}
         <ol class="line">${post.stops.map((stop, i) => html`<li key=${i}><time>${stop.time}</time><button type="button" class="stop" aria-pressed=${stop.name === mine ? "true" : "false"} onClick=${() => setChosen(stop.name)}><span class="text">${stop.name}</span>${stop.name === mine && html`<span class="badge open">Mi parada</span>`}</button></li>`)}</ol>`}
-      ${runs && html`<${RideReport} area=${area} post=${post} today=${today} />`}
+      <p class="hint">Horario actualizado: ${momentTitle(post.at, today).toLowerCase()}</p>
       <${Attachments} post=${post} />
-      <div class="buttons"><${ShareLink} title=${routeName(post)} hash=${`#/a/${area.id}?q=${encodeURIComponent(post.title)}`} /></div>
+      <div class="buttons">${mine && hasChosen && html`<${Remind} post=${post} stop=${mine} />`}<${ShareLink} title=${routeName(post)} hash=${`#/a/${area.id}?q=${encodeURIComponent(post.title)}`} /></div>
     </div>`}
     ${chosen && html`<${RideDialog} place=${{ route: post.id, stop: chosen }} onClose=${() => setChosen(null)} />`}
   </article>`;

@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // =============================================================================
-// SEMEX web · Reglas de seguridad de Firestore (v9)
+// SEMEX web · Reglas de seguridad de Firestore (v10)
 //
 // Empleados: su número y una contraseña. El teléfono calcula con ambos una clave de 256 bits (login); solo quien
 //   conoce la contraseña puede abrir login/{clave}, que entrega la llave de la persona, su nombre y su departamento.
@@ -15,7 +15,7 @@ rules_version = '2';
 //   Al cambiar la contraseña o eliminar la cuenta, login/{clave} desaparece y los teléfonos anteriores ya no envían.
 // Quién escribió: el envío no lleva número, el proveedor no puede saberlo. El propietario sí ve de quién es un VOC
 //   (el recibo lo dice), pero no una calificación, un ánimo ni un voto.
-// Votos (encuestas, "voy a comer", "me gustó", "enterado", reportes del camión): uno por persona y pregunta, que puede
+// Votos (encuestas, "voy a comer", "me gustó", "enterado"): uno por persona y pregunta, que puede
 //   cambiar. El talón (stubs) demuestra quién vota y nadie lo puede leer; el voto que se cuenta solo dice qué eligió.
 // Tiempo extra: RH y el propietario ven quién se inscribió y de qué departamento es; los demás, solo cuántos (el total
 //   sale de los votos). El día dice qué departamentos lo abrieron; quien es de otro se puede inscribir como apoyo.
@@ -26,6 +26,7 @@ rules_version = '2';
 //   Al cambiar la contraseña cambia la cuenta, y las sesiones anteriores dejan de servir en ese momento.
 // Propietario: access/owner, que solo escribe deploy/desplegar.sh. Reparte contraseñas y es el único que
 //   puede borrar envíos. También corrige los datos de los empleados (nombre, celular, departamento) y elimina cuentas.
+//   El domicilio (para pedir taxis) lo escribe él y nadie más lo ve, tampoco la persona ni quien entre en su lugar.
 //
 // Lo que no se permite aquí queda bloqueado. Pruebas: tests/reglas/reglas.test.js
 // =============================================================================
@@ -124,8 +125,9 @@ service cloud.firestore {
     function isNumber(number) { return number.matches('^[A-Z1-9][A-Z0-9]{1,11}$'); }
     function isAccount(number, d) {
       return isNumber(number)
-        && d.keys().hasOnly(['password', 'login', 'key', 'changedAt', 'name', 'phone', 'dept', 'self', 'own'])
+        && d.keys().hasOnly(['password', 'login', 'key', 'changedAt', 'name', 'phone', 'dept', 'self', 'own', 'address'])
         && d.get('own', true) == true
+        && d.get('address', '') is string && d.get('address', '').size() <= 200
         && d.changedAt == request.time
         && d.password is string && (d.password.size() >= 6 || d.password == number) && d.password.size() <= 40 // la inicial es su número
         && isHex(d.login) && isHex(d.key)
@@ -142,6 +144,7 @@ service cloud.firestore {
       let person = getAfter(/databases/$(database)/documents/login/$(d.login)).data;
       let mode = portal().get('settings', {}).get('join', 'open');
       return d.self == true && isComplete(d)
+        && !('address' in d) // solo lo escribe el propietario
         && person.number == number && person.key == d.key && profileOf(person) == profileOf(d)
         && !exists(/databases/$(database)/documents/left/$(number))
         && (mode == 'open' || (mode == 'list' && exists(/databases/$(database)/documents/roster/$(number))));

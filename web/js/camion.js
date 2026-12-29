@@ -62,7 +62,9 @@ function Taken({ week, routes, onClose }) {
 /** Lo que la persona tiene inscrito: su parada, los días que no sube y los días sueltos de tiempo extra. */
 export function MyRide() {
   const data = useStore();
-  const { today, extra, rides } = data;
+  const { today, extra } = data;
+  const known = api.knownRides();
+  const rides = data.rides ?? (known.week ? known : null); // lo que ya sabe este teléfono se ve mientras contesta el servidor
   const [asks, setAsks] = useState(""); // "days" o "leave"
   const loading = useLoad(() => loadRides(true), [api.me()?.number]); // transporte pudo permitirle elegir otra parada
   const { busy, problem, run } = useAction();

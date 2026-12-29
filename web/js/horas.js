@@ -5,11 +5,11 @@ import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { Month } from "./calendario.js";
 import { readTextFile } from "./files.js";
-import { deptName } from "./gente.js";
+import { deptName, phoneTitle } from "./gente.js";
 import { translate } from "./idioma.js";
 import { addDays, cleanNumber, clockOf, dayOf, dayTitle, isNumber, momentTitle, movePeriod, periodTitle, toCsv } from "./logic.js";
-import { compareWork, countByDept, deptRows, readWorked } from "./padron.js";
-import { countExtra, loadPortal, openerOf, useStore, useWatch } from "./store.js";
+import { ADDRESS, cleanAddress, compareWork, countByDept, deptRows, readWorked, stopRows, tripOf } from "./padron.js";
+import { areaOf, countExtra, loadPortal, openerOf, useStore, useWatch } from "./store.js";
 import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Segments, Select, toast, useAction, useLoad, useReturn } from "./ui.js";
 
 const whenOf = ({ day, start, end }, today) => `${dayTitle(day, today)}, ${start} a ${end}`;
@@ -108,42 +108,71 @@ export function ExtraForm({ event, isTaken, onDone }) {
 // ---------------------------------------------------------------- Lista de un día
 const SUPPORT = "apoyo"; // filtro de quienes son de otro departamento
 const RESULTS = { both: ["Se inscribió y trabajó", "good"], absent: ["Se inscribió y no llegó", "bad"], extra: ["Trabajó sin inscribirse", "warn"] };
+const RIDES = { day: "Lo pidió para ese día", week: "Todas las semanas", "": "No lo pidió" };
+/** [isOwner]: además ve en qué camión va cada quien y su domicilio, para pedir los taxis. */
 function ExtraDay({ id, isOwner, base }) {
   const { today, depts } = useStore();
-  const day = useLoad(async () => { const [event, people] = await Promise.all([api.readExtra(id), api.listSigned(id)]); return event && { event, people }; }, []);
+  const day = useLoad(async () => {
+    const [event, people] = await Promise.all([api.readExtra(id), api.listSigned(id)]);
+    if (!event) return null;
+    const numbers = new Set([...people.filter(({ state }) => state === "yes"), ...event.worked].map(({ number }) => number));
+    return { event, people, trips: isOwner ? await api.readTrips(event.day, [...numbers]) : new Map() };
+  }, []);
   useReturn(day.reload);
   const [show, setShow] = useState("all");
   const [dept, setDept] = useState("");
+  const [bus, setBus] = useState(""); // "yes", van en camión; "no", los demás
+  const [housing, setHousing] = useState(null); // a quién se le escribe el domicilio
   const [isMarking, setMarking] = useState(false);
   const [adds, setAdds] = useState(false);
   const { busy, problem, run } = useAction();
   return html`<${Await} of=${day}>${(found) => {
     if (!found) return html`<section class="box"><${Empty} title="Este día ya no existe" /><a class="link" href=${base}>Ver todos los días</a></section>`;
-    const { event, people } = found;
+    const { event, people, trips } = found;
     const isChecked = event.workedAt > 0;
+    const routes = areaOf("transporte").posts.filter(({ kind }) => kind === "route");
     const isSupport = (row) => isOther(event, row.dept);
-    const rows = (isChecked ? compareWork(people, event.worked) : people.filter(({ state }) => state === "yes")).sort((a, b) => isSupport(a) - isSupport(b) || deptName(depts, a.dept).localeCompare(deptName(depts, b.dept)) || a.name.localeCompare(b.name));
-    const shown = rows.filter((row) => (show === "all" || row.result === show) && (!dept || (dept === SUPPORT ? isSupport(row) : deptName(depts, row.dept) === dept)));
+    const rows = (isChecked ? compareWork(people, event.worked) : people.filter(({ state }) => state === "yes")).map((row) => ({ ...row, phone: "", address: "", ...trips.get(row.number), trip: tripOf(trips.get(row.number), event.day, routes) })).sort((a, b) => isSupport(a) - isSupport(b) || deptName(depts, a.dept).localeCompare(deptName(depts, b.dept)) || a.name.localeCompare(b.name));
+    const shown = rows.filter((row) => (show === "all" || row.result === show) && (!bus || Boolean(row.trip.kind) === (bus === "yes")) && (!dept || (dept === SUPPORT ? isSupport(row) : deptName(depts, row.dept) === dept)));
     const byDept = deptRows(countByDept(people), event, depts);
     const support = byDept.reduce((sum, row) => sum + (row.isSupport ? row.count : 0), 0);
     const total = people.filter(({ state }) => state === "yes").length;
     const count = (result) => rows.filter((row) => row.result === result).length;
-    const download = () => saveFile(new Blob([toCsv([["Número de empleado", "Nombre", "Departamento", "Apoyo de otro departamento", "Se inscribió", ...(isChecked ? ["Resultado"] : [])], ...rows.map((row) => [row.number, row.name, deptName(depts, row.dept), isSupport(row) ? "Sí" : "No", row.at ? momentTitle(row.at, today) : "", ...(isChecked ? [RESULTS[row.result][0]] : [])])].map((line, i) => line.map((cell, n) => (i && n < 2 ? cell : translate(cell)))))], { type: "text/csv;charset=utf-8" }), `semex-tiempo-extra-${event.day}.csv`);
+    const stops = stopRows(rows.filter(({ result }) => result !== "extra").map(({ trip }) => trip));
+    const riding = stops.reduce((sum, row) => sum + row.count, 0);
+    const download = () => {
+      const titles = ["Número de empleado", "Nombre", "Departamento", "Apoyo de otro departamento", "Se inscribió", ...(isChecked ? ["Resultado"] : []), ...(isOwner ? ["Celular", "Camión", "Ruta", "Hora", "Parada", "Domicilio"] : [])];
+      const lines = rows.map(({ trip, ...row }) => [row.number, row.name, translate(deptName(depts, row.dept)), translate(isSupport(row) ? "Sí" : "No"), row.at ? translate(momentTitle(row.at, today)) : "", ...(isChecked ? [translate(RESULTS[row.result][0])] : []), ...(isOwner ? [phoneTitle(row.phone), translate(RIDES[trip.kind]), trip.route, trip.time, trip.stop, row.address] : [])]);
+      saveFile(new Blob([toCsv([titles.map((title) => translate(title)), ...lines])], { type: "text/csv;charset=utf-8" }), `semex-tiempo-extra-${event.day}.csv`);
+    };
     const remove = (number) => run(async () => { await api.joinExtraFor(number, id, "no"); await day.reload(); toast(`${number} ya no está en la lista`); });
     return html`<a class="link" href=${base}><${Icon} name="back" />Todos los días</a>
       <section class="box"><div class="section-head"><div><h2>${openerOf(event)}</h2><p>${whenOf(event, today)}</p></div>${event.cancelled && html`<span class="badge bad">Cancelado</span>`}</div>
         <div class="stats"><div class="stat"><p class="stat-label">Inscritos</p><p class="stat-value">${total}</p></div>${event.need > 0 && html`<div class=${`stat ${total < event.need ? "late" : ""}`}><p class="stat-label">Se necesitan</p><p class="stat-value">${event.need}</p></div>`}${event.depts.length > 0 && html`<div class="stat"><p class="stat-label">Apoyo de otros departamentos</p><p class="stat-value">${support}</p></div>`}<div class="stat"><p class="stat-label">Horas por persona</p><p class="stat-value">${hoursOf(event)}</p></div>
           ${isChecked && html`<div class="stat"><p class="stat-label">Trabajaron</p><p class="stat-value">${event.worked.length}</p></div><div class=${`stat ${count("absent") ? "late" : ""}`}><p class="stat-label">No llegaron</p><p class="stat-value">${count("absent")}</p></div><div class="stat"><p class="stat-label">Sin inscribirse</p><p class="stat-value">${count("extra")}</p></div>`}</div>
-        ${byDept.length > 0 && html`<div class="table-scroll"><table class="by-dept"><thead><tr><th>Departamento</th><th class="num">Inscritos</th></tr></thead><tbody>${byDept.map((row) => html`<tr key=${row.id}><th scope="row"><span>${row.name}</span>${row.isSupport && html` <span class="badge warn">Apoyo</span>`}</th><td class="num">${row.count}</td></tr>`)}<tr><th scope="row"><strong>Total</strong></th><td class="num"><strong>${total}</strong></td></tr></tbody></table></div>`}</section>
+        ${byDept.length > 0 && html`<div class="table-scroll"><table class="by-dept"><thead><tr><th>Departamento</th><th class="num">Inscritos</th></tr></thead><tbody>${byDept.map((row) => html`<tr key=${row.id}><th scope="row"><span>${row.name}</span>${row.isSupport && html` <span class="badge warn">Apoyo</span>`}</th><td class="num">${row.count}</td></tr>`)}<tr><th scope="row"><strong>Total</strong></th><td class="num"><strong>${total}</strong></td></tr></tbody></table></div>`}
+        ${isOwner && total > 0 && html`<div class="table-scroll"><table class="by-dept by-stop"><thead><tr><th>Camión</th><th class="num">Personas</th></tr></thead><tbody>${stops.map((row) => html`<tr key=${`${row.route}|${row.stop}`}><th scope="row"><span class="text">${[row.time, row.stop].filter(Boolean).join(" ")}</span><small>${row.route}</small></th><td class="num">${row.count}</td></tr>`)}<tr><th scope="row">No van en camión</th><td class="num">${total - riding}</td></tr></tbody></table></div>`}</section>
       <section class="box"><div class="section-head"><h2>Lista</h2><div class="buttons"><button type="button" class="link" onClick=${day.reload}><${Icon} name="refresh" />Actualizar</button><button type="button" class="button small" onClick=${() => setMarking(true)}>${isChecked ? "Corregir asistencia" : "Comparar con asistencia"}</button><button type="button" class="button outline small" onClick=${download}><${Icon} name="download" />Descargar</button>${isOwner && html`<button type="button" class="button outline small" onClick=${() => setAdds(true)}>Agregar persona</button>`}</div></div>
         ${isChecked && html`<${Segments} label="Resultado" options=${[["all", `Todos (${rows.length})`], ["both", `Trabajaron (${count("both")})`], ["absent", `No llegaron (${count("absent")})`], ["extra", `Sin inscribirse (${count("extra")})`]]} value=${show} onChange=${setShow} />`}
-        ${byDept.length > 1 && html`<${Select} label="Departamento" options=${[["", "Todos"], ...(support ? [[SUPPORT, `Apoyo de otros departamentos (${support})`]] : []), ...byDept.map(({ name }) => [name, name])]} value=${dept} onChange=${setDept} />`}
+        <div class="pair">${byDept.length > 1 && html`<${Select} label="Departamento" options=${[["", "Todos"], ...(support ? [[SUPPORT, `Apoyo de otros departamentos (${support})`]] : []), ...byDept.map(({ name }) => [name, name])]} value=${dept} onChange=${setDept} />`}
+          ${riding > 0 && html`<${Select} label="Camión" options=${[["", "Todos"], ["yes", `Van en camión (${riding})`], ["no", `No van en camión (${total - riding})`]]} value=${bus} onChange=${setBus} />`}</div>
         <${ProblemText}>${problem}<//>
-        ${shown.length ? html`<div class="table-scroll"><table class="people folds brief"><thead><tr><th>Nombre</th><th>Número</th><th>Departamento</th>${isChecked ? html`<th>Resultado</th>` : html`<th>Se inscribió</th>`}${isOwner && html`<th></th>`}</tr></thead><tbody>${shown.map((row) => html`<tr key=${row.number}><th scope="row" class="text">${row.name || "Sin nombre"}</th><td data-label="Número">${row.number}</td><td data-label="Departamento"><span>${row.dept ? deptName(depts, row.dept) : "–"}</span>${isSupport(row) && html` <span class="badge warn">Apoyo</span>`}</td>
-            ${isChecked ? html`<td data-label="Resultado"><span class=${`badge ${RESULTS[row.result][1]}`}>${RESULTS[row.result][0]}</span></td>` : html`<td data-label="Se inscribió">${momentTitle(row.at, today)}</td>`}${isOwner && html`<td data-label="">${row.state === "yes" && html`<button type="button" class="link danger" disabled=${busy} aria-label=${`Quitar a ${row.name}`} onClick=${() => remove(row.number)}>Quitar</button>`}</td>`}</tr>`)}</tbody></table></div>` : html`<${Empty} title="Nadie en esta lista" />`}</section>
+        ${shown.length ? html`<div class="table-scroll"><table class="people folds brief"><thead><tr><th>Nombre</th><th>Número</th><th>Departamento</th>${isChecked ? html`<th>Resultado</th>` : html`<th>Se inscribió</th>`}${isOwner && html`<th>Camión</th><th>Domicilio</th><th></th>`}</tr></thead><tbody>${shown.map((row) => html`<tr key=${row.number}><th scope="row" class="text">${row.name || "Sin nombre"}</th><td data-label="Número">${row.number}</td><td data-label="Departamento"><span>${row.dept ? deptName(depts, row.dept) : "–"}</span>${isSupport(row) && html` <span class="badge warn">Apoyo</span>`}</td>
+            ${isChecked ? html`<td data-label="Resultado"><span class=${`badge ${RESULTS[row.result][1]}`}>${RESULTS[row.result][0]}</span></td>` : html`<td data-label="Se inscribió">${momentTitle(row.at, today)}</td>`}${isOwner && html`<td class="trip" data-label="Camión"><${Icon} name="bus" />${row.trip.kind ? html`<span><span class="text">${[row.trip.time, row.trip.stop].filter(Boolean).join(" ")}</span><small>${row.trip.route}</small>${row.trip.kind === "week" && html`<small>Todas las semanas</small>`}</span>` : html`<span class="hint">No va en camión</span>`}</td>
+              <td class="trip home" data-label="Domicilio">${trips.has(row.number) ? html`<${Icon} name="home" /><button type="button" class="link" aria-label=${`Domicilio de ${row.name}`} onClick=${() => setHousing(row)}>${row.address ? html`<span class="text">${row.address}</span>` : "Agregar domicilio"}</button>` : "–"}</td><td data-label="">${row.state === "yes" && html`<button type="button" class="link danger" disabled=${busy} aria-label=${`Quitar a ${row.name}`} onClick=${() => remove(row.number)}>Quitar</button>`}</td>`}</tr>`)}</tbody></table></div>` : html`<${Empty} title="Nadie en esta lista" />`}</section>
       ${isMarking && html`<${WorkedDialog} event=${event} people=${people} onSaved=${day.reload} onClose=${() => setMarking(false)} />`}
-      ${adds && html`<${AddDialog} id=${id} onSaved=${day.reload} onClose=${() => setAdds(false)} />`}`;
+      ${adds && html`<${AddDialog} id=${id} onSaved=${day.reload} onClose=${() => setAdds(false)} />`}
+      ${housing && html`<${AddressDialog} person=${housing} onSaved=${day.reload} onClose=${() => setHousing(null)} />`}`;
   }}<//>`;
+}
+function AddressDialog({ person, onSaved, onClose }) {
+  const [address, setAddress] = useState(person.address);
+  const { busy, problem, run } = useAction();
+  const save = async (event) => {
+    event.preventDefault();
+    if (!(await run(() => api.saveAddress(person.number, cleanAddress(address))))) { toast("Domicilio guardado"); onSaved(); onClose(); }
+  };
+  return html`<${Dialog} title=${`Domicilio de ${person.name}`} onClose=${onClose}><form class="stack" onSubmit=${save} novalidate><${Field} label="Domicilio" hint="Solo lo ves tú. Sale en la lista de tiempo extra, para pedir los taxis." multiline rows="3" max=${ADDRESS} autocomplete="off" value=${address} onInput=${setAddress} /><${ProblemText}>${problem}<//><button class="button" disabled=${busy}>${busy ? "Guardando" : "Guardar"}</button></form><//>`;
 }
 
 /** Quién trabajó de verdad: marcando la lista o pegando los números del reloj checador. */

@@ -466,6 +466,9 @@ thead th { font-size: var(--text-s); font-weight: 600; background: var(--paper);
 /* De qué departamento es cada inscrito */
 .origin { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: var(--text-s); }
 .origin .support { color: var(--warn); }
+.by-stop small, .people small { display: block; font-weight: 400; }
+.trip > .icon { display: none; }
+.trip .link { text-align: start; }
 .record .roster { grid-column: 1 / -1; display: grid; gap: 10px; padding: 12px; background: var(--paper); }
 .record select { min-height: 34px; padding: 3px 8px; border: 1px solid var(--edge); border-radius: var(--round-m); background: var(--white); font-size: var(--text-s); }
 .record.editing { grid-template-columns: minmax(0, 1fr); padding: 14px 0; }
@@ -499,6 +502,9 @@ thead th { font-size: var(--text-s); font-weight: 600; background: var(--paper);
   .folds.brief td { display: inline-block; margin-right: 14px; font-size: var(--text-s); color: var(--ink-2); }
   .folds.brief td::before { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .folds.brief td[data-label=""] { position: absolute; top: 4px; right: 14px; margin: 0; }
+  .folds.brief .trip { display: flex; align-items: flex-start; gap: 6px; margin: 0; }
+  .folds.brief .trip.home { align-items: center; }
+  .trip > .icon { display: block; width: 18px; height: 18px; }
 }
 
 /* Pantalla ancha: menú arriba para los empleados y a la izquierda en el panel */
