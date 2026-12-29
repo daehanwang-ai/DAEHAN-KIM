@@ -25,18 +25,22 @@ before(async () => {
 });
 after(async () => { await browser?.close(); site?.closeAllConnections(); site?.close(); });
 
-/** Un teléfono o computadora nuevos: sin memoria de los anteriores, como una ventana privada. */
-async function open(address = "/", { mobile = true } = {}) {
-  const phone = mobile ? { viewport: { width: 390, height: 844 }, hasTouch: true, ...(ENGINE !== "firefox" && { isMobile: true }) } : { viewport: { width: 1280, height: 860 } };
-  const context = await browser.newContext({ locale: "es-MX", timezoneId: "America/Mexico_City", ignoreHTTPSErrors: true, reducedMotion: "reduce", acceptDownloads: true, ...phone });
-  context.setDefaultTimeout(20_000);
-  const page = await context.newPage();
+/** Anota los errores de la página y lo que tiene pedido al servidor. */
+function watch(page) {
   // Las respuestas 4xx esperadas (contraseña incorrecta, segundo intento) también salen en la consola; no son fallas de la página
   page.on("console", (message) => { if (message.type() === "error" && !/Failed to load resource|status of 4\d\d|network connection was lost|Could not connect|access control checks/i.test(message.text())) errors.push(message.text()); });
   page.on("pageerror", (error) => errors.push(String(error)));
   asked.set(page, new Map());
   page.on("request", (request) => { if (request.url().includes("firestore")) asked.get(page).set(request, Date.now()); });
   for (const end of ["requestfinished", "requestfailed"]) page.on(end, (request) => asked.get(page).delete(request));
+}
+/** Un teléfono o computadora nuevos: sin memoria de los anteriores, como una ventana privada. */
+async function open(address = "/", { mobile = true } = {}) {
+  const phone = mobile ? { viewport: { width: 390, height: 844 }, hasTouch: true, ...(ENGINE !== "firefox" && { isMobile: true }) } : { viewport: { width: 1280, height: 860 } };
+  const context = await browser.newContext({ locale: "es-MX", timezoneId: "America/Mexico_City", ignoreHTTPSErrors: true, reducedMotion: "reduce", acceptDownloads: true, ...phone });
+  context.setDefaultTimeout(20_000);
+  context.on("page", watch); // también la que se abre después en el mismo teléfono
+  const page = await context.newPage();
   await page.goto(address.startsWith("http") ? address : SITE + address);
   return page;
 }
@@ -114,7 +118,9 @@ const pasteCells = (locator, text) => locator.evaluate((input, value) => {
   event.clipboardData = { getData: () => value };
   input.dispatchEvent(event);
 }, text);
+/** Toca las estrellas cuando la página terminó de cargar, como una persona: en un teléfono nuevo, al llegar su parada se abre su ruta y lo de abajo se recorre. */
 async function rate(page, stars, aspect) {
+  await settle(page);
   await page.locator(`.rate-box .stars button:nth-child(${stars})`).click();
   if (aspect) await press(dialog(page), aspect);
 }
