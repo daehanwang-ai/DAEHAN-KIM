@@ -116,7 +116,7 @@ function NoticeForm({ kind, post, onDone }) {
 }
 function SavedFile({ post, onRemove }) {
   const { url } = useBlobUrl(() => api.readFile(post.pages[0].id), [post.id]);
-  return html`<div class="photo-preview">${url && html`<img src=${url} alt="Primera página del archivo publicado" />`}<p class="hint">${post.pdf?.name ?? "Imagen publicada"}</p><button type="button" class="link" onClick=${onRemove}>Quitar archivo</button></div>`;
+  return html`<div class="photo-preview"><div class="frame">${url && html`<img src=${url} alt="Primera página del archivo publicado" />`}</div><p class="hint">${post.pdf?.name ?? "Imagen publicada"}</p><button type="button" class="link" onClick=${onRemove}>Quitar archivo</button></div>`;
 }
 
 // ---------------------------------------------------------------- Avisos a proveedores

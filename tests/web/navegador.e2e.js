@@ -371,7 +371,18 @@ for (let round = 1; round <= ROUNDS; round++) {
       await hasPixels(dialog(vendor).getByAltText("Primera página de lo que vas a publicar"));
       await press(dialog(vendor), "Publicar menú");
       await see(vendor.locator(".publications", { hasText: "Menú coreano" }));
+      // La imagen publicada llega después que el formulario: su lugar ya está apartado y Guardar no se mueve bajo el dedo
+      let arrive;
+      const held = new Promise((done) => { arrive = done; });
+      await vendor.route(/firestore/, async (route) => { if (route.request().postData()?.includes("/files/")) await held; await route.continue(); });
       await press(vendor, "Editar Menú coreano");
+      const placeOfSave = () => button(vendor, "Guardar").evaluate((element) => Math.round(element.getBoundingClientRect().top));
+      const place = await placeOfSave();
+      assert.equal(await vendor.getByAltText("Primera página del archivo publicado").count(), 0);
+      arrive();
+      await hasPixels(vendor.getByAltText("Primera página del archivo publicado"));
+      assert.equal(await placeOfSave(), place);
+      await vendor.unrouteAll({ behavior: "wait" });
       await vendor.getByLabel("Texto (opcional)").fill("Hay opción sin picante.");
       await press(vendor, "Guardar");
       await see(vendor.getByText("Cambios guardados. Los empleados ya lo pueden ver."));

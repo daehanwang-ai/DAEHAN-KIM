@@ -276,6 +276,7 @@ p.hint:has(> .icon), span.hint { justify-content: flex-start; align-items: cente
 .file-button:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .photo-preview { display: grid; gap: 4px; justify-items: start; }
 .photo-preview img { max-height: 180px; border: 1px solid var(--line); }
+.photo-preview .frame { height: 180px; } /* lo ya publicado llega después que el formulario: con su lugar apartado, Guardar no se mueve bajo el dedo */
 .stars-field { display: grid; justify-items: center; }
 .stars-field .stars button { width: 52px; height: 52px; }
 .stars-field .stars .icon { width: 42px; height: 42px; }
