@@ -435,6 +435,7 @@ thead th { font-size: var(--text-s); font-weight: 600; background: var(--paper);
 .fold[open] summary::before { transform: rotate(45deg); }
 .fold summary span { flex: 1; min-width: 0; }
 .fold[open] { padding-bottom: 10px; }
+@media (min-width: 481px) { .fold .bars.wide { grid-template-columns: 14em minmax(0, 1fr); } } /* la misma medida en todas las rutas */
 .bars dd { display: grid; grid-template-columns: minmax(0, 1fr) 6.2em; align-items: center; gap: 10px; }
 /* Nombres largos: la columna mide lo mismo en todos los renglones, para que las barras empiecen juntas y se puedan comparar */
 .bars.wide { grid-template-columns: fit-content(14em) minmax(0, 1fr); column-gap: 10px; }

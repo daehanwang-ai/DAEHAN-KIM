@@ -24,17 +24,17 @@ export function BusBoard() {
       const top = Math.max(1, ...all.flatMap(({ id }) => Object.values(data[id].stops))); // la misma escala en todas las rutas
       const rows = post.stops.map(({ time, name }) => ({ label: `${time} ${name}`, count: stops[name] }));
       const lost = people - rows.reduce((sum, { count }) => sum + count, 0); // su parada ya no está en la ruta
-      return html`<details key=${post.id} class="fold" open=${routes.length < 5}><summary><span class="text">${routeName(post)}</span><strong>${peopleTitle(people)}</strong></summary><${CountBars} isWritten rows=${rows} top=${top} />${lost > 0 && html`<p class="hint">Falta que elijan otra parada: ${lost}</p>`}</details>`;
+      return html`<details key=${post.id} class="fold" open=${routes.length < 5}><summary><span>${routeName(post)}</span><strong>${peopleTitle(people)}</strong></summary><${CountBars} isWritten rows=${rows} top=${top} />${lost > 0 && html`<p class="hint">Falta que elijan otra parada: ${lost}</p>`}</details>`;
     })}<//>`}<//>`;
 }
 
-/** Visitas del periodo por decisión. */
-export function VisitBoard({ period }) {
+/** Visitas del periodo por decisión. [turn]: cambia con cada decisión, para volver a contarlas. */
+function VisitBoard({ period, turn }) {
   const list = useLoad(async () => {
     const [first, last] = period.kind === "year" ? ["01-01", "12-31"].map((end) => `${period.start}-${end}`) : [bucketsOf(period)[0], bucketsOf(period).at(-1)].map(({ tag }) => tag.slice(1));
     const [waiting, visits] = await Promise.all([api.countNewVisits(), api.listVisits(first, last)]);
     return { waiting, visits };
-  }, [period.start]);
+  }, [period.start, turn]);
   useReturn(list.reload);
   const { waiting = 0, visits = [] } = list.data ?? {};
   const rows = [["yes", "Autorizadas"], ["no", "No autorizadas"], ["new", "Por autorizar"]].map(([status, label]) => { const own = visits.filter((visit) => visit.status === status); return { label, count: own.length, note: own.length ? peopleTitle(own.reduce((sum, { people }) => sum + people, 0)) : "" }; });
@@ -44,7 +44,7 @@ export function VisitBoard({ period }) {
 
 const openNote = ({ open }) => (open ? `${open} sin resolver` : "");
 /** Solicitudes de un área por zona o por servicio. [vocs]: las del periodo, o null si solo se tienen las que siguen abiertas ([open]). */
-export function AskBoard({ id, vocs, open }) {
+function AskBoard({ id, vocs, open }) {
   const area = areaOf(id);
   return html`<${Card} title=${`${area.name}: ${area.zones ? "por zona" : "por servicio"}`} href=${`#/admin/${id}/voc`} link="Ver solicitudes" value=${open.length} note="sin resolver" isLate=${open.length > 0}>
     <${CountBars} rows=${countTiles(area, vocs ?? open).map((row) => ({ ...row, note: vocs ? openNote(row) : "" }))} empty=${vocs ? "Sin solicitudes en este periodo" : "Nada sin resolver"} /><//>`;
@@ -52,8 +52,8 @@ export function AskBoard({ id, vocs, open }) {
 export const askRows = (area, vocs) => countTiles(area, vocs).map((row) => ({ ...row, note: openNote(row) }));
 
 /** Todo lo que se pide en la planta, separado por categoría. [rows]: lo que el comparativo ya cargó de cada área. */
-export function Categories({ rows, period }) {
+export function Categories({ rows, period, turn }) {
   const rowOf = (id) => rows.find(({ area }) => area.id === id);
-  return html`<div class="charts">${rowOf("transporte") && html`<${BusBoard} />`}${rowOf("vigilancia") && html`<${VisitBoard} period=${period} />`}
+  return html`<div class="charts">${rowOf("transporte") && html`<${BusBoard} />`}${rowOf("vigilancia") && html`<${VisitBoard} period=${period} turn=${turn} />`}
     ${["dormitorio", "mantenimiento", "limpieza"].map(rowOf).filter(Boolean).map(({ area, vocs, all }) => html`<${AskBoard} key=${area.id} id=${area.id} vocs=${all} open=${vocs} />`)}</div>`;
 }

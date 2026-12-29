@@ -45,7 +45,7 @@ export function SearchPage() {
   const { today } = useStore();
   const [text, setText] = useState("");
   // También se busca por el nombre en el otro idioma
-  const areas = activeAreas().map((area) => ({ ...area, words: translate(area.name), topicWords: Object.fromEntries([...AREAS[area.id].topics, ...tilesOf(area)].map(([id, label]) => [id, translate(label)])) }));
+  const areas = activeAreas().map((area) => ({ ...area, words: `${translate(area.name)} ${translate(area.hint)}`, topicWords: Object.fromEntries([...AREAS[area.id].topics, ...tilesOf(area)].map(([id, label]) => [id, translate(label)])) }));
   const found = text.trim().length > 1 ? searchPortal(areas, text, today) : null;
   return html`<div class="sheet"><${TitleBar}>Buscar<//><section class="block"><label class="search"><${Icon} name="search" /><input type="search" placeholder="Platillo, parada o servicio" aria-label="Busca un platillo, parada o servicio" value=${text} onInput=${(event) => setText(event.target.value)} /></label>
     <div aria-live="polite">${found && (found.length ? html`<ul class="rows">${found.map(({ area, title, note, query }, i) => html`<li key=${i}><a class="row-link" href=${`#/a/${area.id}${query && `?${query}`}`}><${Sign} area=${area} size="small" /><span><strong>${title}</strong><small>${note}</small></span><${Icon} name="next" /></a></li>`)}</ul>`

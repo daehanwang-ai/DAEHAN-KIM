@@ -1,7 +1,7 @@
 // Muchas personas al mismo tiempo. Las cuentas del tablero deben coincidir exactamente con lo que se envió.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addCounts, AREA_IDS, bucketsOf, dayOf, isFutureTag, periodOf, periodTag, summarize } from "../../web/js/logic.js";
+import { addCounts, AREA_IDS, AREAS, bucketsOf, dayOf, isFutureTag, periodOf, periodTag, summarize, tilesOf } from "../../web/js/logic.js";
 import { device, server, start } from "../apoyo.js";
 
 const PEOPLE = Number(process.env.PERSONAS ?? 300);
@@ -50,10 +50,20 @@ for (let round = 1; round <= ROUNDS; round++) {
       for (const { reason } of results.filter(({ status }) => status === "rejected")) assert.equal(reason.code, "used");
     };
     await attack((phone) => phone.sendRating("comedor", { stars: 1, option: "comida", aspect: "sabor", comment: "" }));
-    await attack((phone, i) => phone.sendVoc(AREA_IDS[i % AREA_IDS.length], { topic: "otro", place: "", text: `Insisto ${i}`, contact: "", photo: null }));
+    const voc = (i) => ({ topic: "otro", place: "A-203", text: `Insisto ${i}`, contact: "", photo: null });
+    const plain = AREA_IDS.filter((area) => !tilesOf(AREAS[area]).length); // un VOC al día en total
+    await attack((phone, i) => phone.sendVoc(plain[i % plain.length], voc(i)));
+    await attack((phone, i) => phone.sendVoc("dormitorio", { ...voc(i), topic: "internet" })); // y una solicitud al día por servicio
+    await attack((phone, i) => phone.sendVoc("limpieza", { ...voc(i), zone: "lobby" })); // o por zona
     await attack((phone, i) => phone.sendCheer("comedor", `Ánimo ${i}`));
     const vocs = await Promise.all(AREA_IDS.map((area) => server.list(`areas/${area}/voc`)));
-    assert.deepEqual([(await server.list("areas/comedor/ratings")).length, vocs.flat().length, (await server.list("areas/comedor/cheers")).length], [1, 1, 1]);
+    assert.deepEqual([(await server.list("areas/comedor/ratings")).length, vocs.flat().length, (await server.list("areas/comedor/cheers")).length], [1, 3, 1]);
+
+    // Toca cuarenta paradas a la vez: solo queda una
+    const rides = await Promise.allSettled(Array.from({ length: 40 }, (_, i) => phones[i % 4].saveRide("week", { route: "ruta1", stop: `Parada ${i}`, days: [1], skip: [] }).then(() => `Parada ${i}`)));
+    const saved = await server.list("bus");
+    assert.deepEqual(saved.map(({ data }) => data.stop), rides.filter(({ status }) => status === "fulfilled").map(({ value }) => value));
+    assert.equal(saved.length, 1);
   });
 
   test(`vuelta ${round}: nueve proveedores publican a la vez y no se pierde nada`, async () => {

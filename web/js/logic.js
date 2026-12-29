@@ -63,7 +63,7 @@ export const AREAS = {
     topics: SERVICES,
   },
   vigilancia: {
-    name: "Vigilancia y accesos", hint: "Entradas, gafetes y estacionamiento", color: "#334155", icon: "shield", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, FOUND, DOCUMENT],
+    name: "Vigilancia y accesos", hint: "Visitas, gafetes, accesos y estacionamiento", color: "#334155", icon: "shield", hasUrgent: true, kinds: [NOTICE, CLOSED, POLL, FOUND, DOCUMENT],
     question: "¿Cómo te atendió vigilancia hoy?", place: "Acceso o caseta",
     options: [],
     aspects: [["trato", "Trato"], ["rapidez", "Rapidez"], ["orden", "Orden"]],
