@@ -4,7 +4,7 @@ import { TwoTexts } from "./anuncios.js";
 import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { Month } from "./calendario.js";
-import { Download, readExtras } from "./descargar.js";
+import { Download, lists, readExtras } from "./descargar.js";
 import { readTextFile } from "./files.js";
 import { deptName } from "./gente.js";
 import { translate } from "./idioma.js";
@@ -126,7 +126,7 @@ function ExtraDay({ id, isOwner, base }) {
     const [event, people] = await Promise.all([api.readExtra(id), api.listSigned(id)]);
     if (!event) return null;
     const numbers = new Set([...people.filter(({ state }) => state === "yes"), ...event.worked].map(({ number }) => number));
-    return { event, people, trips: isOwner ? (await api.readTrips([{ day: event.day, numbers: [...numbers] }]))[0] : new Map() };
+    return { event, people, trips: isOwner ? (await lists().readTrips([{ day: event.day, numbers: [...numbers] }]))[0] : new Map() };
   }, []);
   useReturn(day.reload);
   const [show, setShow] = useState("all");

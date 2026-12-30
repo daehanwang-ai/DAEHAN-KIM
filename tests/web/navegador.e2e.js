@@ -369,7 +369,7 @@ for (let round = 1; round <= ROUNDS; round++) {
 
     await t.test("pesa poco: el empleado no descarga el panel ni el lector de PDF", async () => {
       const files = await employee.evaluate(() => performance.getEntriesByType("resource").map(({ name }) => new URL(name).pathname).filter((name) => !name.startsWith("/emulador")));
-      assert.ok(files.length > 5 && !files.some((name) => /admin|owner|publish|board|charts|pdfjs|qr\.js|anuncios|horas|empleados|pasajeros|padron|xlsx|libros|descargar/.test(name)), files.join(" "));
+      assert.ok(files.length > 5 && !files.some((name) => /admin|owner|publish|board|charts|pdfjs|qr\.js|anuncios|horas|empleados|pasajeros|padron|xlsx|libros|listas|descargar/.test(name)), files.join(" "));
       const weight = files.reduce((sum, name) => { const file = fs.readFileSync(new URL(`../../web${name}`, import.meta.url)); return sum + (/\.(js|css)$/.test(name) ? zlib.gzipSync(file).length : file.length); }, 0);
       console.log(`  Primera visita: ${Math.round(weight / 1024)} KB en ${files.length} archivos`);
       assert.ok(weight < 135 * 1024, `${weight} bytes`);
@@ -2226,7 +2226,7 @@ for (let round = 1; round <= ROUNDS; round++) {
         assert.deepEqual([facts["Comentarios con estrellas"], facts["VOC recibidos"], facts["Ánimos"]], [comments.length, vocs.length, cheers.length], id);
       }
       await go(page, "#/admin/owner/visitas"); // y las visitas, desde su pestaña
-      const { rows } = await excel(page, [today, dayAfter(30)]);
+      const { rows } = await excel(page, [dayAfter(-1), dayAfter(30)]); // desde ayer: la vuelta pudo empezar antes de medianoche
       const saved = await database.list("visits");
       assert.ok(saved.length > 0);
       assert.deepEqual(rows("Visitas").map((row) => row["Nombre de quien visita"]).sort(), saved.map(({ data }) => data.name).sort());

@@ -58,6 +58,8 @@ test("periodo: se piden dos fechas en orden y sin pasar del máximo", () => {
   assert.equal(books.rangeProblem("2026-12-31", "2026-12-01", 366), "La fecha final no puede ser anterior a la inicial.");
   assert.equal(books.rangeProblem("2025-01-01", "2026-12-31", 366), "Elige un periodo de 366 días o menos.");
   assert.equal(books.rangeProblem("2026-01-01", "2026-12-31", 366), null);
+  assert.deepEqual([books.rangeProblem("2026-12-01", "2026-12-31", 31), books.rangeProblem("2026-12-01", "2027-01-01", 31)], [null, "Elige un periodo de 31 días o menos."]);
+  assert.equal(books.rangeProblem("0202-12-28", "2026-12-31", 366), "Elige un periodo de 366 días o menos.", "un año a medio escribir");
 });
 
 /** Un área con algo de cada categoría: un comentario por cada motivo, un VOC por cada tema y zona, y dos ánimos. */

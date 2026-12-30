@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createBackend } from "../web/js/backend.js";
+import { createLists } from "../web/js/backend-listas.js";
 import { randomText } from "../web/js/logic.js";
 import { createRest } from "../web/js/rest.js";
 
@@ -28,7 +29,7 @@ export function device(env = {}) {
   const storage = memory();
   const files = memory();
   const backend = createBackend({ config, storage, files: { get: async (id) => files.get(id), set: async () => {} }, fetch, ...env });
-  return Object.assign(backend, { storage, direct: rest(() => storage.get("admin")?.idToken) });
+  return Object.assign(backend, createLists(backend), { storage, direct: rest(() => storage.get("admin")?.idToken) });
 }
 
 /** Lo mismo que hace deploy/desplegar.sh al terminar: contraseña del propietario y datos iniciales. */

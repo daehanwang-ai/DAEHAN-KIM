@@ -16,7 +16,7 @@ export function daysOf(from, to) {
 export const lastDayOf = (month) => addDays(`${movePeriod({ kind: "month", start: month }, 1).start}-01`, -1);
 /** Primer y último día de una semana, un mes o un año del tablero. */
 export const rangeOf = ({ kind, start }) => (kind === "week" ? { from: start, to: addDays(start, 6) } : kind === "month" ? { from: `${start}-01`, to: lastDayOf(start) } : { from: `${start}-01-01`, to: `${start}-12-31` });
-export const rangeProblem = (from, to, most) => (!from || !to ? "Elige las dos fechas." : from > to ? "La fecha final no puede ser anterior a la inicial." : daysOf(from, to).length > most ? `Elige un periodo de ${most} días o menos.` : null);
+export const rangeProblem = (from, to, most) => (!from || !to ? "Elige las dos fechas." : from > to ? "La fecha final no puede ser anterior a la inicial." : (Date.parse(to) - Date.parse(from)) / 86_400_000 >= most ? `Elige un periodo de ${most} días o menos.` : null);
 
 /** Las etiquetas con las que el servidor cuenta justo de [from] a [to], las menos posibles: meses, semanas y días. Si llega a [today] o más allá, sirve también una semana o un mes que no ha terminado: después de hoy no hay nada. */
 export function coverOf(from, to, today) {

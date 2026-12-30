@@ -1,7 +1,7 @@
 // Único archivo que conoce Firebase. El resto de la página usa las funciones que devuelve createBackend().
 // La versión de demostración (demo/backend.js) ofrece las mismas funciones con datos de ejemplo.
 import { createPeople } from "./backend-gente.js";
-import { addDays, AREA_IDS, AREAS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, movePeriod, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, passwordOf, Problem, ratingTags, slotOf, stopsOf, tilesOf } from "./logic.js";
+import { addDays, AREA_IDS, AREAS, dayOf, isClosedTag, keepDishes, LIMITS, mondayOf, monthOf, newId, openCatalog, openDishes, OWNER, packCatalog, packDishes, passwordOf, Problem, ratingTags, slotOf, stopsOf, tilesOf } from "./logic.js";
 import { createRest, requestJson, SERVER_TIME } from "./rest.js";
 
 const FILE_BYTES = 900_000;
@@ -284,32 +284,6 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
   const listVoc = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/voc`, { where: [field, "EQUAL", value], limit: 1000 }));
   const listCheers = async (area, field, value) => rowsOf(area, await panel.list(`areas/${area}/cheers`, { where: [field, "EQUAL", value], limit: 1000 }));
 
-  // ------------------------------------------------------------ Listas completas, para los archivos de Excel
-  const RECORDS = 10_000; // los que caben en un archivo: el plan gratis da 50,000 lecturas al día para toda la planta
-  /** Lo que tiene fecha entre [from] y [to], un mes por petición. [field]: dónde está la fecha. */
-  function between(path, from, to, field = "day") {
-    const queries = [];
-    for (let month = monthOf(from); month <= monthOf(to); month = movePeriod({ kind: "month", start: month }, 1).start) queries.push({ path, where: [[field, "GREATER_THAN_OR_EQUAL", from > month ? from : month], [field, "LESS_THAN_OR_EQUAL", to < `${month}-31` ? to : `${month}-31`]] });
-    return queries;
-  }
-  /** Lee varias listas completas: los documentos de cada grupo de [groups]. Primero los cuenta: si no caben lo dice, para que nunca falte algo en silencio. */
-  async function listWhole(groups, most = RECORDS) {
-    const counts = new Map();
-    await inParallel(groups.flat(), 15, async (query) => counts.set(query, await panel.count(query.path, query.where)));
-    const total = [...counts.values()].reduce((sum, count) => sum + count, 0);
-    if (total > most) throw new Problem("full", `En ese periodo hay ${total} registros y en un archivo caben ${most}. Elige uno más corto.`);
-    const rows = new Map();
-    await inParallel(groups.flat().filter((query) => counts.get(query)), 15, async (query) => rows.set(query, await panel.list(query.path, { where: query.where, limit: most })));
-    return groups.map((queries) => queries.flatMap((query) => rows.get(query) ?? []));
-  }
-  /** Lo que mandaron los empleados entre dos fechas: { comments, vocs, cheers }. [tags]: las etiquetas que cubren esas fechas; los comentarios se buscan con ellas para no leer las calificaciones que no traen. */
-  async function listSent(area, { from, to, tags }) {
-    const [comments, vocs, cheers] = await listWhole([
-      tags.map((tag) => ({ path: `areas/${area}/ratings`, where: ["tags", "ARRAY_CONTAINS_ANY", [`${tag}|comment|good`, `${tag}|comment|bad`]] })), between(`areas/${area}/voc`, from, to), between(`areas/${area}/cheers`, from, to),
-    ]);
-    return { comments: rowsOf(area, comments), vocs: rowsOf(area, vocs), cheers: rowsOf(area, cheers) };
-  }
-
   /** Cuántos VOC no ha contestado nadie: una sola lectura, para avisar en el panel cuando llega otro. */
   const countNewVoc = (area) => panel.count(`areas/${area}/voc`, ["status", "EQUAL", "new"]);
   /** Lo que el panel de un área revisa solo: VOC sin contestar, VOC que la persona reabrió y el último aviso del propietario. Tres lecturas. */
@@ -476,16 +450,17 @@ export function createBackend({ config, storage, files, fetch, now = () => Date.
   const readVocAuthor = async (voc) => (await panel.get(`receipts/${voc.receipt}`)).data?.number ?? null;
   const saveAreas = (areas, medical) => changePortal("settings", () => ({ areas, medical }));
   const saveDesign = (design) => changePortal("settings", () => ({ design }));
-  const people = createPeople({ open, panel, storage, crypto, sha256, random, loginOf, me, checkMe, send, sign, changePortal, serverNow, now, isRecent, between, listWhole });
+  const people = createPeople({ open, panel, storage, crypto, sha256, random, loginOf, me, checkMe, send, sign, changePortal, serverNow, now, isRecent });
 
   return {
     serverNow, openPortal, readFile,
     me, signIn, checkMe, signOut, mySent, mySentFrom, sendRating, sendVoc, sendCheer, readVoc, readVocs, readVocPhoto, myVote, vote, countVotes, countDishes, judgeVoc,
     admin, signInAdmin, signOutAdmin, isAdminValid,
-    countTags, forgetCounts, listRatings, listVoc, listCheers, listSent, countNewVoc, lookAt, markSeen, replyVoc, removeSent,
+    countTags, forgetCounts, listRatings, listVoc, listCheers, countNewVoc, lookAt, markSeen, replyVoc, removeSent,
     publish, changePost, removePost, showCheer, saveRow, removeRow, saveDish, removeDish, readDishes, readCatalog, saveCatalog, listNotices, sendNotice, markRead, removeNotice,
     listAccess, listPasswords, setPassword, removePassword, changeOwnerPassword, saveAreas, saveDesign,
     readVocAuthor, ...people,
+    panel, sha256, inParallel, // para backend-listas.js
   };
 }
 

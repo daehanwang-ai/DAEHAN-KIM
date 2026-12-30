@@ -39,8 +39,8 @@ isReady = true;
 const backend = createBackend({ config, storage, files: { get: async () => undefined, set: async () => {} }, fetch: firebase.fetch, now });
 backend.saveFile = async (blob, name) => {
   const downloads = await globalThis.claude?.use?.("downloads").catch(() => null);
-  if (!downloads) return toast(language() === "ko" ? "체험판에서는 파일을 내려받을 수 없습니다." : "En la demostración no se pueden descargar archivos.");
-  return downloads.save({ filename: name, data: blob }).catch(() => {});
+  if (!downloads) toast(language() === "ko" ? "체험판에서는 파일을 내려받을 수 없습니다." : "En la demostración no se pueden descargar archivos.");
+  return downloads ? downloads.save({ filename: name, data: blob }).catch(() => false) : false;
 };
 setApi(backend);
 // La primera vez se abre ya con la sesión del empleado de ejemplo: lo primero que se ve es el calendario
