@@ -1,12 +1,14 @@
 // Prueba real contra el servidor publicado: usa la página como un empleado y como el propietario, y borra lo que creó.
 // Lo ejecuta deploy/desplegar.sh. Variables: TOKEN, PROJECT, DATABASE, SITE, OWNER_PASSWORD (opcional). CONFIG y FIRESTORE_URL solo para pruebas.
 import { createBackend, loginOf } from "../web/js/backend.js";
+import { createLists } from "../web/js/backend-listas.js";
 import { AREA_IDS, dayOf, slotOf } from "../web/js/logic.js";
 import { createRest, SERVER_TIME } from "../web/js/rest.js";
 
 const { TOKEN, PROJECT, DATABASE, SITE, OWNER_PASSWORD, CONFIG, FIRESTORE_URL = "https://firestore.googleapis.com" } = process.env;
 const NUMBER = `PRUEBA${Date.now().toString(36).slice(-6).toUpperCase()}`; // no coincide con ningún empleado
 const AREA = "general";
+const TEXT = "설치 점검용 글입니다. 잠시 뒤 자동으로 지워집니다.";
 const server = createRest({ host: FIRESTORE_URL, root: `projects/${PROJECT}/databases/${DATABASE}/documents`, fetch, getToken: () => TOKEN, headers: { "X-Goog-User-Project": PROJECT } });
 const created = [];
 let failures = 0;
@@ -72,14 +74,14 @@ if (config) {
     () => mustFail(() => device(config).signUp({ number: mode === "closed" ? `${NUMBER}X` : NUMBER, name: "Otra persona", phone: "4420000001", dept: "otro", password: "otra-clave-9" }), ["taken", "denied"]));
   await check("별점을 저장합니다", async () => {
     const slot = slotOf(dayOf(phone.serverNow()), "rate", AREA);
-    const id = await phone.sendRating(AREA, { stars: 5, option: "", aspect: "trato", comment: "" });
+    const id = await phone.sendRating(AREA, { stars: 5, option: "", aspect: "trato", comment: TEXT });
     const rating = (await server.get(`areas/${AREA}/ratings/${id}`)).data;
     created.push(`areas/${AREA}/ratings/${id}`, `receipts/${rating.receipt}`, `personal/${phone.me().key}/sent/${slot}`);
   });
   await check("같은 날 두 번째 별점은 막힙니다", () => mustFail(() => phone.sendRating(AREA, { stars: 1, option: "", aspect: "trato", comment: "" }), ["used"]));
   await check("담당자의 처리 예정일과 해결 답변이 VOC를 보낸 휴대폰에 도착하고, 재접수는 담당자에게 집계됩니다", async () => {
     const day = dayOf(phone.serverNow());
-    const id = await phone.sendVoc(AREA, { topic: "otro", place: "", text: "설치 점검용 글입니다. 잠시 뒤 자동으로 지워집니다.", contact: "", photo: null });
+    const id = await phone.sendVoc(AREA, { topic: "otro", place: "", text: TEXT, contact: "", photo: null });
     const path = `areas/${AREA}/voc/${id}`;
     created.push(path, `personal/${phone.me().key}/sent/${slotOf(day, "voc", AREA)}`, `receipts/${(await server.get(path)).data.receipt}`);
     for (const change of [{ status: "progress", due: day, reply: "처리 중" }, { status: "done", due: day, reply: "해결" }]) {
@@ -90,6 +92,16 @@ if (config) {
     await phone.judgeVoc(AREA, id, false);
     created.push(`stubs/${(await server.get(path)).data.proof}`);
     if (await server.count(`areas/${AREA}/voc`, [["status", "EQUAL", "progress"], ["verdict", "EQUAL", "no"]]) < 1) throw new Error("재접수가 집계되지 않습니다"); // la misma cuenta que hace el panel; con dos condiciones
+  });
+  await check("엑셀 파일에 넣을 의견, VOC, 응원을 기간으로 찾습니다", async () => { // el servidor de pruebas no avisa si a una búsqueda le falta un índice; este sí
+    const day = dayOf(phone.serverNow());
+    const cheer = `areas/${AREA}/cheers/${await phone.sendCheer(AREA, TEXT)}`;
+    created.push(cheer, `personal/${phone.me().key}/sent/${slotOf(day, "cheer", AREA)}`, `receipts/${(await server.get(cheer)).data.receipt}`);
+    const lists = createLists({ ...phone, panel: server });
+    const sent = await lists.listSent(AREA, { from: day, to: day, tags: [`d${day}`] });
+    const lost = [["의견", "comments", "ratings"], ["VOC", "vocs", "voc"], ["응원", "cheers", "cheers"]].filter(([, kind, folder]) => !sent[kind].some(({ id }) => created.includes(`areas/${AREA}/${folder}/${id}`)));
+    if (lost.length) throw new Error(`방금 보낸 ${lost.map(([name]) => name).join(", ")}이(가) 빠졌습니다`);
+    await Promise.all([lists.listAllVisits, lists.listBoarding, lists.listSingles, lists.listExtraDays].map((list) => list(day, day)));
   });
   await check("투표는 한 사람당 한 표만 셉니다", async () => {
     const ballot = `prueba-${NUMBER.toLowerCase()}`;
