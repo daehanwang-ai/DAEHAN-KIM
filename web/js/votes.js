@@ -1,21 +1,23 @@
 // Votos de una persona: encuestas, "voy a comer", platillos y avisos leídos. Uno por pregunta, y se puede cambiar.
-import { html, useState } from "./html.js";
+import { html, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { LoginSheet } from "./identity.js";
 import { mealOptions } from "./logic.js";
 import { leave } from "./store.js";
 import { Await, Choices, Icon, ProblemText, useAction, useLoad } from "./ui.js";
 
-/** Lo que eligió la persona y cómo cambiarlo. [extra]: el problema, o la entrada si todavía no tiene cuenta. */
+/** Lo que eligió la persona y cómo cambiarlo; si toca otra opción mientras se guarda la primera, queda la última. [extra]: el problema, o la entrada si todavía no tiene cuenta. */
 function useVote(area, ballot) {
   const [choice, setChoice] = useState(() => api.myVote(area, ballot));
   const [asksLogin, setAsksLogin] = useState(false);
   const { busy, problem, run } = useAction();
+  const last = useRef(choice);
   const vote = async (next) => {
     if (!api.me()) return setAsksLogin(true);
-    if (next === choice) return undefined;
-    const error = await run(() => api.vote(area, ballot, next));
-    if (!error) setChoice(next);
+    last.current = next;
+    const error = await run(async () => {
+      for (let saved = choice; saved !== last.current; setChoice(saved)) { saved = last.current; await api.vote(area, ballot, saved); }
+    });
     if (error?.code === "stale") leave(true);
     return undefined;
   };

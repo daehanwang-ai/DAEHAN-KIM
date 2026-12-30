@@ -608,11 +608,15 @@ for (let round = 1; round <= ROUNDS; round++) {
     await t.test("platillos favoritos: un pulgar por persona y el comedor ve cuáles gustaron", async () => {
       await go(employee, "#/a/comedor");
       const dish = (name) => employee.locator(".dishes li", { hasText: name });
+      const chosen = (name, thumb) => see(dish(name).getByRole("button", { name: thumb, exact: true, pressed: true }));
+      const slowly = async (route) => { await new Promise((done) => { setTimeout(done, 700); }); await route.continue(); };
+      await employee.route(/:commit/, slowly);
       await press(dish("Bibimbap"), "No me gustó");
-      await press(dish("Bibimbap"), "Me gustó");
-      await see(dish("Bibimbap").locator("[aria-pressed='true']"));
+      await press(dish("Bibimbap"), "Me gustó"); // se equivocó de pulgar y lo corrige antes de que se guarde el primero: cuenta el último
+      await chosen("Bibimbap", "Me gustó");
+      await employee.unroute(/:commit/, slowly);
       await press(dish("Enchiladas"), "No me gustó");
-      await see(dish("Enchiladas").locator("[aria-pressed='true']"));
+      await chosen("Enchiladas", "No me gustó");
       await reload(vendor);
       const favorites = vendor.locator(".bars").last();
       await see(favorites.locator("> div", { hasText: "Bibimbap" }).getByText("100 % (1)"));
