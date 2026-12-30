@@ -49,7 +49,12 @@ const see = (locator) => locator.first().waitFor({ state: "visible" });
 const button = (scope, name) => scope.getByRole("button", { name, exact: typeof name === "string" });
 const dialog = (page) => page.getByRole("dialog").last();
 const press = async (scope, name) => button(scope, name).first().click();
-const go = (page, hash) => page.evaluate((next) => { location.hash = next; }, hash);
+/** Cambia de pantalla y espera a que la página la dibuje: si no, el toque siguiente puede caer en un botón igual de la pantalla anterior. */
+const go = (page, hash) => page.evaluate((next) => new Promise((done) => {
+  if (location.hash === next) { done(); return; }
+  addEventListener("hashchange", () => setTimeout(done), { once: true });
+  location.hash = next;
+}), hash);
 const reload = async (page) => { await page.reload(); await see(page.locator("#app > *")); };
 /** Espera a que llegue todo lo que pidió la página: lo que pase después sí es nuevo para esa pantalla y lo avisa, en vez de contarlo con lo que ya había. */
 const settle = async (page) => {
