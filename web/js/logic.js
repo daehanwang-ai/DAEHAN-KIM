@@ -527,15 +527,6 @@ export const isReopened = (voc) => voc.status !== "done" && voc.verdict === "no"
 export const isLate = (voc, now) => voc.status !== "done" && now - voc.createdAt > LATE_HOURS * HOUR;
 export const hoursTitle = (hours) => (hours == null ? "–" : hours < 1 ? "< 1 h" : hours < 48 ? `${Math.round(hours)} h` : `${Math.round(hours / 24)} días`);
 
-/** Archivo para Excel. El apóstrofo evita que un texto que empieza con = se ejecute como fórmula. */
-export function toCsv(rows) {
-  const cell = (value) => {
-    const raw = String(value ?? "");
-    return `"${(/^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw).replaceAll('"', '""')}"`;
-  };
-  return `\ufeff${rows.map((row) => row.map(cell).join(",")).join("\r\n")}\r\n`;
-}
-
 export const labelOf = (pairs, id) => pairs.find(([key]) => key === id)?.[1] ?? "";
 /** "Menú coreano"; vacío si la persona no lo eligió. */
 export const menuTitle = (area, id) => (labelOf(area.menus, id) ? `Menú ${labelOf(area.menus, id).toLowerCase()}` : "");

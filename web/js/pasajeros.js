@@ -3,12 +3,12 @@ import { isRunning } from "./agenda.js";
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
 import { liveRoutes } from "./camion.js";
+import { Download, readRiders } from "./descargar.js";
 import { peopleTitle, phoneTitle, telOf, whatsappOf } from "./gente.js";
-import { translate } from "./idioma.js";
-import { addDays, dayTitle, routeName, routeTimes, toCsv } from "./logic.js";
+import { addDays, dayTitle, routeName, routeTimes } from "./logic.js";
 import { ridersOn } from "./padron.js";
 import { loadPortal, useStore } from "./store.js";
-import { Await, Empty, Icon, ProblemText, saveFile, toast, useAction, useLoad, useReturn } from "./ui.js";
+import { Await, Empty, Icon, ProblemText, toast, useAction, useLoad, useReturn } from "./ui.js";
 
 const REASONS = ["No contesta", "Enfermedad", "Llegó por su cuenta", "Permiso o vacaciones", "Se le hizo tarde", "Ya no trabaja aquí"];
 const missingText = ({ name }, route) => `Hola, ${name}. Te escribimos de transporte: hoy no subiste al camión (${route}). ¿Todo bien?`;
@@ -24,20 +24,6 @@ export function Passengers() {
   const whens = extras.length && extras.every(({ cancelled }) => cancelled) ? ["week"] : ["week", day]; // si el tiempo extra se canceló, nadie espera ese camión
   const counts = useLoad(async () => Object.fromEntries(await Promise.all(routes.map(async ({ id }) => [id, (await Promise.all(whens.map((when) => api.countRiders(id, when)))).reduce((a, b) => a + b, 0)]))), [day, routes.length, whens.length]);
   useReturn(counts.reload);
-  const exporting = useAction();
-  const month = day.slice(0, 7);
-  const download = () => exporting.run(async () => {
-    const lists = (await api.listBoarding(month)).sort((a, b) => (`${a.day}${a.name}` < `${b.day}${b.name}` ? -1 : 1));
-    const rows = lists.flatMap(({ day: date, name, missing }) => missing.map((person) => [date, name, person.number, person.name, person.stop, person.note]));
-    saveFile(new Blob([toCsv([["Fecha", "Ruta", "Número de empleado", "Nombre", "Parada", "Motivo"].map((title) => translate(title)), ...rows])], { type: "text/csv;charset=utf-8" }), `semex-no-subieron-${month}.csv`);
-  }, "No se pudo preparar el archivo.");
-  const downloadDay = () => exporting.run(async () => {
-    const riders = (await Promise.all(routes.map(({ id }) => api.listRiders(id, whens)))).flat();
-    const single = new Set(riders.filter(({ when }) => when === day).map(({ number }) => number)); // si ese día pidió otra ruta, va en esa
-    const rows = routes.flatMap((post) => ridersOn(riders.filter(({ route, when, number }) => route === post.id && (when === day || !single.has(number))), day, post.stops)
-      .map(({ stop, number, name, phone, when }) => [day, routeName(post), post.stops.find((each) => each.name === stop)?.time ?? "", stop, number, name, phoneTitle(phone), translate(when === day ? "Lo pidió para ese día" : "Todas las semanas")]));
-    saveFile(new Blob([toCsv([["Fecha", "Ruta", "Hora", "Parada", "Número de empleado", "Nombre", "Celular", "Camión"].map((title) => translate(title)), ...rows])], { type: "text/csv;charset=utf-8" }), `semex-pasajeros-${day}.csv`);
-  }, "No se pudo preparar el archivo.");
   return html`<section class="box"><div class="section-head"><h2>Pasajeros</h2><div class="period-nav"><button type="button" class="icon-button" onClick=${() => setDay(addDays(day, -1))}><${Icon} name="previous" label="Día anterior" /></button><strong>${dayTitle(day, today)}</strong><button type="button" class="icon-button" disabled=${day >= addDays(today, 14)} onClick=${() => setDay(addDays(day, 1))}><${Icon} name="next" label="Día siguiente" /></button></div></div>
     ${extras.map((event) => html`<p key=${event.id} class="meta"><span>${`Tiempo extra, ${event.start} a ${event.end}`}</span>${event.cancelled && html`<span class="badge bad">Cancelado</span>`}</p>`)}
     ${!routes.length && html`<${Empty} title="Primero publica las rutas" />`}
@@ -47,7 +33,7 @@ export function Passengers() {
         <div class="buttons"><button type="button" class="button outline small" aria-label=${`${open === post.id ? "Cerrar" : "Ver"} lista de ${routeName(post)}`} aria-expanded=${open === post.id ? "true" : "false"} onClick=${() => setOpen(open === post.id ? null : post.id)}>${open === post.id ? "Cerrar lista" : "Ver lista"}</button></div>
         ${open === post.id && html`<div class="roster"><${Boarding} key=${`${post.id}${whens}`} post=${post} day=${day} whens=${whens} /></div>`}</li>`;
     })}</ul>
-    ${routes.length > 0 && html`<div class="buttons"><button type="button" class="button outline small" disabled=${exporting.busy} onClick=${downloadDay}><${Icon} name="download" />Descargar pasajeros de este día</button><button type="button" class="link" disabled=${exporting.busy} onClick=${download}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar los que no subieron este mes"}</button></div>`}<${ProblemText}>${exporting.problem}<//></section>`;
+    ${routes.length > 0 && html`<div class="buttons"><${Download} key=${day} name="pasajeros" start=${{ from: day, to: day }} most=${31} read=${(from, to) => readRiders(from, to, data)} hint="Una hoja con los pasajeros de cada día y otra con los que no subieron. Hasta 31 días." /></div>`}</section>`;
 }
 
 /** Lista de una ruta en un día: se marca quién subió y se guarda una vez. */

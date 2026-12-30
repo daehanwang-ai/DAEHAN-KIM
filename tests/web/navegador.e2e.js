@@ -7,7 +7,8 @@ import { createRequire } from "node:module";
 import zlib from "node:zlib";
 import * as playwright from "playwright";
 import { deploy, device, eraseAll, OWNER_PASSWORD, server as database } from "../apoyo.js";
-import { dayOf, dayTitle } from "../../web/js/logic.js";
+import { AREA_IDS, AREAS, dayOf, dayTitle } from "../../web/js/logic.js";
+import { readXlsx, rowsOf } from "./leer-xlsx.js";
 import { serve, SITE } from "./servidor.js";
 
 const ENGINE = process.env.NAVEGADOR ?? "chromium";
@@ -97,6 +98,22 @@ const popOf = (page, text) => page.locator(".pop", { hasText: text });
 const closePop = async (page) => { await press(page.locator(".pop"), "Cerrar"); };
 /** Fecha y hora de Querétaro, [days] después de hoy. */
 const dayAfter = (days) => dayOf(Date.now() + days * 86_400_000);
+/** El archivo de Excel que baja la página al hacer [act], ya abierto: { name, sheets, rows }. rows(hoja) da sus renglones como { título: valor }. */
+async function openExcel(page, act) {
+  const [download] = await Promise.all([page.waitForEvent("download"), act()]);
+  const sheets = readXlsx(fs.readFileSync(await download.path()));
+  return { name: download.suggestedFilename(), sheets: Object.keys(sheets), rows: (sheet) => rowsOf(sheets[sheet]) };
+}
+/** Abre la ventana, elige el periodo y baja el archivo. [period]: el nombre de un atajo, [desde, hasta] o nada, para dejar el que propone. */
+async function excel(page, period) {
+  await press(page, "Descargar para Excel");
+  const form = dialog(page);
+  if (typeof period === "string") await press(form, period);
+  for (const [i, day] of (Array.isArray(period) ? period : []).entries()) await form.getByLabel(["Fecha inicial", "Fecha final"][i]).fill(day);
+  const file = await openExcel(page, () => press(form, "Descargar"));
+  await form.waitFor({ state: "detached" });
+  return file;
+}
 /** Página nueva: su nombre está en la pestaña y el cursor en su título, donde empieza a leer el lector de pantalla. */
 const arrives = (page, title) => page.waitForFunction((expected) => document.title === expected && document.activeElement.tagName === "H1", title);
 /** El nombre de la pestaña se pone un instante después de dibujar la página. */
@@ -352,7 +369,7 @@ for (let round = 1; round <= ROUNDS; round++) {
 
     await t.test("pesa poco: el empleado no descarga el panel ni el lector de PDF", async () => {
       const files = await employee.evaluate(() => performance.getEntriesByType("resource").map(({ name }) => new URL(name).pathname).filter((name) => !name.startsWith("/emulador")));
-      assert.ok(files.length > 5 && !files.some((name) => /admin|owner|publish|board|charts|pdfjs|qr\.js|anuncios|horas|empleados|pasajeros|padron/.test(name)), files.join(" "));
+      assert.ok(files.length > 5 && !files.some((name) => /admin|owner|publish|board|charts|pdfjs|qr\.js|anuncios|horas|empleados|pasajeros|padron|xlsx|libros|descargar/.test(name)), files.join(" "));
       const weight = files.reduce((sum, name) => { const file = fs.readFileSync(new URL(`../../web${name}`, import.meta.url)); return sum + (/\.(js|css)$/.test(name) ? zlib.gzipSync(file).length : file.length); }, 0);
       console.log(`  Primera visita: ${Math.round(weight / 1024)} KB en ${files.length} archivos`);
       assert.ok(weight < 135 * 1024, `${weight} bytes`);
@@ -600,8 +617,9 @@ for (let round = 1; round <= ROUNDS; round++) {
       const favorites = vendor.locator(".bars").last();
       await see(favorites.locator("> div", { hasText: "Bibimbap" }).getByText("100 % (1)"));
       await see(favorites.locator("> div", { hasText: "Enchiladas" }).getByText("0 % (1)"));
-      const [download] = await Promise.all([vendor.waitForEvent("download"), press(vendor, "Descargar para Excel")]);
-      assert.match(fs.readFileSync(await download.path(), "utf8"), /"Bibimbap","1","0","100 %","1"\r\n"Enchiladas","0","1","0 %","1"/);
+      const { name, rows } = await excel(vendor, "Hoy");
+      assert.equal(name, `semex-platillos-${dayAfter(0)}.xlsx`);
+      assert.deepEqual(rows("Platillos"), [["Bibimbap", 1, 0, 1], ["Enchiladas", 0, 1, 0]].map(([dish, up, down, share]) => ({ Platillo: dish, "Me gustó": up, "No me gustó": down, "Gustó a": share, "Veces servido": 1 })));
     });
 
     await t.test("encuesta y aviso con confirmación: se contesta una vez, se ve el resultado y se cuenta a quienes leyeron", async () => {
@@ -1144,11 +1162,42 @@ for (let round = 1; round <= ROUNDS; round++) {
       const menus = vendor.locator(".chart", { hasText: "Por menú" });
       await see(menus.locator(".bars > div", { hasText: "Coreano" }).getByText("4.0 (1)"));
       await see(menus.locator(".bars > div", { hasText: "Mexicano" }).getByText("3.5 (2)"));
-      const [download] = await Promise.all([vendor.waitForEvent("download"), press(vendor, "Descargar para Excel")]);
-      const csv = fs.readFileSync(await download.path(), "utf8");
-      assert.match(csv, /"Resumen del día","3","3\.67"/);
-      assert.match(csv, /"Comentario","1","2","Comida","Menú mexicano","Temperatura","La sopa llegó fría"/);
-      assert.ok(csv.includes(`"'=Muy rico, ""de verdad"""`) && csv.includes('"VOC"') && csv.includes('"Ánimo"'), csv);
+    });
+
+    await t.test("archivo de Excel: el proveedor elige de qué día a qué día; comentarios, VOC y ánimos salen cada uno en su hoja", async () => {
+      const today = dayAfter(0);
+      const check = ({ sheets, rows }, byTime = "Por día") => {
+        assert.deepEqual(sheets, ["Resumen", byTime, "Por categoría", "Comentarios con estrellas", "VOC", "Ánimos", "Platillos"]);
+        assert.deepEqual(rows("Comentarios con estrellas").map((row) => [row.Fecha, row.Estrellas, row.Servicio, row["Menú"], row.Motivo, row.Comentario]).sort((a, b) => a[1] - b[1]), [
+          [today, 2, "Comida", "Mexicano", "Temperatura", "La sopa llegó fría"], [today, 5, "Comida", "Mexicano", "Sabor", '=Muy rico, "de verdad"'],
+        ]);
+        assert.deepEqual(rows("VOC").map((row) => [row.Fecha, row.Tema, row.Texto, row.Lugar, row.Estado, row.Respuesta, row["Confirmación del empleado"], row.Foto]), [[today, "Higiene", "Hay charolas mojadas <b>desde ayer</b>", "Barra 2", "Resuelto", "Cambiamos la secadora de charolas.", "Quedó resuelto", "Sí"]]);
+        assert.deepEqual(rows("Ánimos").map((row) => [row.Fecha, row.Texto]), [[today, "¡Gracias por su trabajo!"]]);
+        const facts = Object.fromEntries(rows("Resumen").map(({ Concepto, Valor }) => [Concepto, Valor]));
+        assert.deepEqual([facts.Promedio, facts.Calificaciones, facts["Comentarios con estrellas"], facts["VOC recibidos"], facts.Confirmados, facts["Ánimos"]], [3.67, 3, 2, 1, 1, 1]);
+        const kind = (group, name) => rows("Por categoría").find((row) => row.Grupo === group && row["Categoría"] === name);
+        assert.deepEqual([kind("Por menú", "Coreano").Registros, kind("Por menú", "Mexicano").Promedio, kind("Qué falló (1 a 3 estrellas)", "Temperatura").Registros, kind("Qué gustó (4 y 5)", "Sabor").Registros, kind("VOC por tema", "Higiene").Registros], [1, 3.5, 1, 2, 1]);
+        return rows(byTime).find((row) => row.Fecha === today || row.Mes === today.slice(0, 7));
+      };
+      const week = await excel(vendor); // propone la semana que se está viendo
+      assert.match(week.name, /^semex-comedor-\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.xlsx$/);
+      const row = check(week);
+      assert.deepEqual([row.Calificaciones, row["2 estrellas"], row["4 estrellas"], row["5 estrellas"], row["Comentarios con estrellas"], row.VOC, row["Ánimos"]], [3, 1, 1, 1, 2, 1, 1]);
+      for (const [period, byTime] of [["Hoy"], ["Este mes"], ["Este año", today.slice(5) > "03-03" ? "Por mes" : "Por día"], [[dayAfter(-40), today]], [[dayAfter(-80), today], "Por mes"]]) assert.equal(check(await excel(vendor, period), byTime).Calificaciones, 3); // más de 62 días se resumen por mes
+      const former = await excel(vendor, [dayAfter(-9), dayAfter(-1)]);
+      assert.equal(former.name, `semex-comedor-${dayAfter(-9)}_${dayAfter(-1)}.xlsx`);
+      for (const sheet of ["Comentarios con estrellas", "VOC", "Ánimos"]) assert.deepEqual(former.rows(sheet), [], `${sheet}: hasta ayer no había nada`);
+      assert.deepEqual([former.sheets.length, former.rows("Por día").length], [7, 9]);
+      await press(vendor, "Descargar para Excel");
+      await dialog(vendor).getByLabel("Fecha inicial").fill(dayAfter(1));
+      await dialog(vendor).getByLabel("Fecha final").fill(today);
+      await press(dialog(vendor), "Descargar");
+      await see(dialog(vendor).getByText("La fecha final no puede ser anterior a la inicial."));
+      await dialog(vendor).getByLabel("Fecha inicial").fill(dayAfter(-500));
+      await press(dialog(vendor), "Descargar");
+      await see(dialog(vendor).getByText("Elige un periodo de 366 días o menos."));
+      await checkAccessibility(vendor, "elegir el periodo del archivo");
+      await press(dialog(vendor), "Cerrar");
     });
 
     await t.test("avisos de un área: en su página salen antes de calificar, en el inicio se anuncian y en el calendario quedan en su día", async () => {
@@ -1485,13 +1534,19 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(owner), "Guardar");
       await see(owner.getByText("Domicilio guardado"));
       await see(person("Marta Lima").getByText("Calle Pino 14, Col. Centro"));
-      const [download] = await Promise.all([owner.waitForEvent("download"), press(owner, "Descargar")]);
-      const lines = fs.readFileSync(await download.path(), "utf8").trim().split("\r\n");
-      assert.equal(lines[0], '"Número de empleado","Nombre","Departamento","Apoyo de otro departamento","Se inscribió","Celular","Camión","Ruta","Hora","Parada","Domicilio"');
-      const line = (name) => lines.find((each) => each.includes(name));
-      assert.match(line("Eva Paz"), /^"7002","Eva Paz","Almacén","Sí","\d{4}-\d{2}-\d{2} \d{2}:\d{2}","[\d ]+","Lo pidió para ese día","Ruta 1 Centro, Turno 1","06:20","Plaza del Parque",""$/);
-      assert.match(line("Ana Ruiz"), /"Todas las semanas","Ruta 1 Centro, Turno 1","05:45","Alameda Hidalgo",""$/);
-      assert.match(line("Marta Lima"), /"442 123 7010","No lo pidió","","","","Calle Pino 14, Col. Centro"$/);
+      const file = await openExcel(owner, () => press(owner, "Descargar para Excel"));
+      assert.equal(file.name, `semex-tiempo-extra-${extraDay}.xlsx`);
+      const line = (name) => { const row = file.rows("Lista de inscritos").find((each) => each.Nombre === name); return [row.Fecha, row["Número de empleado"], row.Departamento, row["Apoyo de otro departamento"], row["Camión"], row.Ruta, row.Hora, row.Parada, row.Domicilio]; };
+      assert.deepEqual(line("Eva Paz"), [extraDay, "7002", "Almacén", "Sí", "Lo pidió para ese día", "Ruta 1 Centro, Turno 1", "06:20", "Plaza del Parque", ""]);
+      assert.deepEqual(line("Ana Ruiz"), [extraDay, "451", "Manufactura", "No", "Todas las semanas", "Ruta 1 Centro, Turno 1", "05:45", "Alameda Hidalgo", ""]);
+      assert.deepEqual(line("Marta Lima"), [extraDay, "7010", "Manufactura", "No", "No lo pidió", "", "", "", "Calle Pino 14, Col. Centro"]);
+      const [marta] = file.rows("Lista de inscritos").filter((each) => each.Nombre === "Marta Lima");
+      assert.match(`${marta["Se inscribió"]} ${marta.Celular}`, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} 442 123 7010$/);
+      await go(owner, "#/admin/owner/extra"); // y varios días en un solo archivo
+      const { name, rows } = await excel(owner, [dayAfter(0), dayAfter(10)]);
+      assert.equal(name, `semex-tiempo-extra-${dayAfter(0)}_${dayAfter(10)}.xlsx`);
+      assert.deepEqual(rows("Totales por día").map((row) => [row.Fecha, row.Horario, row["Tiempo extra de"], row.Inscritos, row["Apoyo de otros departamentos"]]), [[extraDay, "08:00 ~ 16:00", "Manufactura", 3, 1], [extraDay, "17:00 ~ 21:00", "Almacén", 0, 0]]);
+      assert.deepEqual(rows("Lista de inscritos").map((row) => [row.Nombre, row.Parada]), [["Ana Ruiz", "Alameda Hidalgo"], ["Marta Lima", ""], ["Eva Paz", "Plaza del Parque"]]);
       await go(owner, "#/admin/owner/empleados"); // también se ve y se corrige en su ficha
       await owner.getByLabel("Buscar").fill("calle pino");
       await see(owner.locator(".account", { hasText: "Marta Lima" }).getByText("Calle Pino 14, Col. Centro"));
@@ -1509,9 +1564,9 @@ for (let round = 1; round <= ROUNDS; round++) {
       await go(bus, "#/admin/transporte/pasajeros");
       await reload(bus);
       for (let i = 0; i < 5; i++) await press(bus, "Día siguiente");
-      const [riders] = await Promise.all([bus.waitForEvent("download"), press(bus, "Descargar pasajeros de este día")]);
-      const rows = fs.readFileSync(await riders.path(), "utf8").trim().split("\r\n").slice(1).map((each) => each.slice(1, -1).split('","'));
-      assert.deepEqual(rows.map(([day, route, time, name, number, person, , kind]) => [day, route, time, name, number, person, kind]), [
+      const riders = await excel(bus); // propone el día que se está viendo
+      assert.equal(riders.name, `semex-pasajeros-${extraDay}.xlsx`);
+      assert.deepEqual(riders.rows("Pasajeros").map((row) => [row.Fecha, row.Ruta, row.Hora, row.Parada, row["Número de empleado"], row.Nombre, row["Camión"]]), [
         [extraDay, "Ruta 1 Centro, Turno 1", "05:45", "Alameda Hidalgo", "451", "Ana Ruiz", "Todas las semanas"], [extraDay, "Ruta 1 Centro, Turno 1", "06:20", "Plaza del Parque", "7002", "Eva Paz", "Lo pidió para ese día"],
       ]);
       await reload(bus);
@@ -1543,13 +1598,18 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(stat("Sin inscribirse").getByText("1"));
       await press(hr, "No llegaron (2)");
       await see(hr.locator(".people tr", { hasText: "Ana Ruiz" }).getByText("Se inscribió y no llegó"));
-      const [download] = await Promise.all([hr.waitForEvent("download"), press(hr, "Descargar")]);
-      const csv = fs.readFileSync(await download.path(), "utf8");
-      assert.match(csv, /"7010","Marta Lima","Manufactura",.*"Se inscribió y trabajó"/);
-      assert.match(csv, /"9001","Hugo Mora",.*"Trabajó sin inscribirse"/);
-      assert.match(csv, /"7002","Eva Paz","Almacén","Sí",/, "va de apoyo");
-      assert.match(csv, /"451","Ana Ruiz","Manufactura","No",/);
-      assert.doesNotMatch(csv, /Domicilio|Camión|Calle Encino/);
+      const people = [["Ana Ruiz", "451", "Manufactura", "No", "Se inscribió y no llegó"], ["Marta Lima", "7010", "Manufactura", "No", "Se inscribió y trabajó"], ["Eva Paz", "7002", "Almacén", "Sí", "Se inscribió y no llegó"], ["Hugo Mora", "9001", "Sin departamento", "No", "Trabajó sin inscribirse"]].sort();
+      const check = ({ rows }) => {
+        const list = rows("Lista de inscritos");
+        assert.deepEqual(list.map((row) => [row.Nombre, row["Número de empleado"], row.Departamento, row["Apoyo de otro departamento"], row.Resultado]).sort(), people);
+        for (const title of ["Celular", "Camión", "Ruta", "Parada", "Domicilio"]) assert.ok(!(title in list[0]), `RH no recibe ${title}`);
+        return rows("Totales por día").find((row) => row.Horario === "08:00 ~ 16:00");
+      };
+      check(await openExcel(hr, () => press(hr, "Descargar para Excel")));
+      await go(hr, "#/admin/nomina/extra");
+      const totals = check(await excel(hr, [dayAfter(0), dayAfter(10)]));
+      assert.deepEqual([totals["Personas que se necesitan"], totals.Inscritos, totals.Trabajaron, totals["No llegaron"], totals["Sin inscribirse"]], [3, 3, 2, 2, 1]);
+      assert.equal(await hr.getByRole("button", { name: /^(Borrar|Editar|Cancelar) el/ }).count(), 0, "RH no borra ni cambia los días");
     });
 
     await t.test("el propietario quita a alguien de la lista y esa persona se entera", async () => {
@@ -1561,6 +1621,84 @@ for (let round = 1; round <= ROUNDS; round++) {
       await see(popOf(worker, "Ya no estás en la lista de tiempo extra"));
       await closePop(worker);
       await see(worker.locator(".agenda li", { hasText: "08:00 a 16:00" }).getByRole("button", { name: /^Inscribirme/ }));
+    });
+
+    await t.test("borrar un día: desaparece de la lista y del calendario, quien se inscribió se entera y transporte ya no lo espera", async () => {
+      const day = dayAfter(6);
+      const publish = async (start, end) => {
+        await press(owner, "Abrir días");
+        await press(dialog(owner), "Manufactura");
+        await (await dayButton(dialog(owner), day)).click();
+        await dialog(owner).getByLabel("Empieza").fill(start);
+        await dialog(owner).getByLabel("Termina").fill(end);
+        await press(dialog(owner), "Publicar en el calendario");
+        await dialog(owner).waitFor({ state: "detached" });
+        await see(owner.locator(".publications li", { hasText: `${start} a ${end}` }));
+      };
+      await go(owner, "#/admin/owner/extra");
+      await publish("06:00", "14:00");
+      await publish("14:00", "22:00"); // a este nadie se inscribe
+      const [published, empty] = ["06:00 a 14:00", "14:00 a 22:00"].map((hours) => owner.locator(".publications li", { hasText: hours }));
+      const row = employee.locator(".agenda li", { hasText: "06:00 a 14:00" });
+      await go(employee, "#/extra");
+      await reload(employee);
+      await press(row, /^Inscribirme/);
+      await press(dialog(employee), "Sí");
+      await dialog(employee).getByLabel("Ruta").selectOption({ label: "Ruta 1 Centro, Turno 1" });
+      await dialog(employee).getByLabel("Parada").selectOption({ index: 1 });
+      await press(dialog(employee), "Inscribirme");
+      await see(row.getByRole("button", { name: /^Inscrito el/ }));
+      const rides = () => database.list("bus", { where: ["when", "EQUAL", day] });
+      assert.equal((await rides()).length, 1);
+
+      await press(published, /^Borrar el/);
+      await see(dialog(owner).getByText(/Hay 1 inscrito\. Se borran la lista y el camión que pidieron para ese día\. A los inscritos les aparece que se canceló\. No se puede deshacer\./));
+      await checkAccessibility(owner, "borrar un día");
+      await press(dialog(owner), "Cerrar"); // se arrepiente: todo sigue igual
+      await see(published);
+      await press(published, /^Borrar el/);
+      await press(dialog(owner), "Borrar");
+      await see(owner.getByText("Día borrado"));
+      await published.waitFor({ state: "detached" });
+      assert.equal((await rides()).length, 0);
+      await press(empty, /^Cancelar el/); // uno cancelado también se quita
+      await press(dialog(owner), "Cancelar el día");
+      await see(empty.getByText("Cancelado"));
+      await press(empty, /^Borrar el/);
+      await see(dialog(owner).getByText("Desaparece de esta lista y del calendario de los empleados. No se puede deshacer."));
+      await press(dialog(owner), "Borrar");
+      await empty.waitFor({ state: "detached" });
+      await see(owner.locator(".publications li", { hasText: "08:00 a 16:00" })); // los demás días siguen ahí
+
+      await comeBack(employee, 11);
+      await see(popOf(employee, "Se canceló tu tiempo extra").getByText(/06:00 a 14:00/));
+      await closePop(employee);
+      await row.waitFor({ state: "detached" });
+      await go(employee, "#/calendario");
+      const cell = await dayButton(employee, day);
+      assert.equal(await cell.locator(".mark.extra").count(), 0, "el calendario queda limpio");
+      await reload(employee);
+      await see(employee.locator(".month"));
+      assert.equal(await employee.locator(".pop").count(), 0, "se le avisa una sola vez");
+
+      const boss = device(); // un día que ya pasó, con su asistencia
+      await boss.signInAdmin("owner", OWNER_PASSWORD);
+      const [past] = await boss.saveExtra([{ day: dayAfter(-1), start: "07:00", end: "15:00", need: 0, depts: [], text: "", textKo: "", closes: Date.now() - 2 * 86_400_000, bus: false }]);
+      await boss.joinExtraFor("451", past, "yes");
+      await boss.saveWorked(past, [{ number: "451", name: "" }]);
+      await reload(owner);
+      if (dayAfter(-1).slice(0, 7) !== dayAfter(0).slice(0, 7)) await press(owner, "Mes anterior");
+      const old = owner.locator(".rows li", { hasText: "07:00 a 15:00" });
+      await see(old.getByText("Asistencia registrada"));
+      await press(old, /^Borrar el/);
+      await see(dialog(owner).getByText(/Se borran la lista de inscritos y la asistencia registrada/));
+      await press(dialog(owner), "Borrar");
+      await old.waitFor({ state: "detached" });
+      assert.deepEqual([await boss.readExtra(past), (await database.list(`extra/${past}/people`)).length], [null, 0]);
+      await comeBack(employee, 11);
+      await settle(employee);
+      assert.equal(await employee.locator(".pop").count(), 0, "de un día que ya pasó no se avisa");
+      await go(employee, "#/");
     });
 
     await t.test("camión: la persona avisa el día que no sube, transporte llama a quien no llegó y puede permitirle elegir otra parada", async () => {
@@ -1585,8 +1723,10 @@ for (let round = 1; round <= ROUNDS; round++) {
       await route.getByLabel("Motivo de Ana Ruiz").selectOption({ label: "Enfermedad" });
       await see(bus.getByText("Lista guardada"));
       await checkAccessibility(bus, "pasajeros");
-      const [download] = await Promise.all([bus.waitForEvent("download"), press(bus, "Descargar los que no subieron este mes")]);
-      assert.match(fs.readFileSync(await download.path(), "utf8"), /"Ruta 1 Centro, Turno 1","451","Ana Ruiz",".*","Enfermedad"/);
+      const { rows } = await excel(bus, "Este mes");
+      assert.deepEqual(rows("No subieron").map((each) => [each.Fecha, each.Ruta, each["Número de empleado"], each.Nombre, each.Motivo]), [[dayAfter(0), "Ruta 1 Centro, Turno 1", "451", "Ana Ruiz", "Enfermedad"]]);
+      const [first] = rows("Pasajeros");
+      assert.deepEqual([first.Fecha, first.Nombre, first["¿Subió?"], first.Motivo], [dayAfter(0), "Ana Ruiz", "No", "Enfermedad"], "antes de inscribirse no iba");
       await press(bus, "Día siguiente"); // la lista sigue abierta y muestra la de ese día
       await see(route.getByText("Nadie inscrito para ese día"));
       await see(route.getByText("Avisaron que no suben: Ana Ruiz"));
@@ -2001,6 +2141,23 @@ for (let round = 1; round <= ROUNDS; round++) {
       await press(dialog(employee), "닫기");
       await press(owner, "한국어");
       await collect(owner, [...["resumen", "visitas", "avisos", "extra", "empleados", "accesos", "qr", "ajustes"].map((tab) => `#/admin/owner/${tab}`), "#/admin/transporte/pasajeros", "#/admin/vigilancia/visitas", ...areas.flatMap((id) => ["resumen", "voc", "opiniones", ...(id === "transporte" ? [] : ["vivo"]), "publicar"].map((tab) => `#/admin/${id}/${tab}`)), "#/admin/comedor/platillos", "#/admin/mro/materiales"]);
+      for (const hash of ["#/admin/owner/extra", "#/admin/owner/visitas", "#/admin/transporte/pasajeros", "#/admin/comedor/platillos", "#/admin/comedor/resumen"]) {
+        await go(owner, hash);
+        await press(owner, "엑셀로 내려받기");
+        await see(dialog(owner).getByLabel("시작일"));
+        await owner.setViewportSize({ width: 320, height: 800 });
+        await checkLayout(owner, `periodo en coreano, ${hash}`);
+        await owner.setViewportSize({ width: 1280, height: 860 });
+        if (!hash.endsWith("comedor/resumen")) await press(dialog(owner), "닫기");
+      }
+      const korean = await openExcel(owner, () => press(dialog(owner), "내려받기"));
+      assert.deepEqual(korean.sheets, ["요약", "일별", "항목별", "별점 의견(코멘트)", "VOC", "응원", "음식"]);
+      assert.ok(korean.rows("별점 의견(코멘트)").some((row) => row["의견"].startsWith("=Muy rico") && row["사유"] === "맛" && row["메뉴"] === "멕시코식"), "lo que escribió la persona queda igual");
+      await go(owner, "#/admin/owner/extra");
+      await owner.getByRole("button", { name: /지우기$/ }).first().click();
+      await see(dialog(owner).getByText(/되돌릴 수 없습니다/));
+      await press(dialog(owner), "닫기");
+      for (const text of await owner.evaluate(async () => [...(await import("/js/idioma.js")).missing])) written.add(text);
       await go(owner, "#/admin/owner/accesos");
       await see(owner.getByRole("heading", { name: "업체별 비밀번호" }));
       await see(owner.locator(".tabs a", { hasText: "업체 권한" }));
@@ -2031,6 +2188,49 @@ for (let round = 1; round <= ROUNDS; round++) {
       await checkAccessibility(bus, "editar ruta");
       if (process.env.CAPTURAS && round === 1) await capture(bus, "editar ruta");
       await checkSaveBar(bus, bus.getByRole("form", { name: "Editar Ruta 1 Centro, Turno 1" }));
+    });
+
+    await t.test("Excel de cada servicio: lo que mandan los empleados sale completo, cada cosa en su hoja y con su categoría", async () => {
+      const ids = AREA_IDS.filter((id) => id !== "nomina");
+      const today = dayAfter(0);
+      const boss = device();
+      await boss.signInAdmin("owner", OWNER_PASSWORD);
+      await boss.savePeople(ids.map((_, i) => ({ number: String(7200 + i), name: `Persona ${i}`, phone: "4421117200", dept: "manufactura", password: `clave-720${i}` })));
+      for (const [i, id] of ids.entries()) {
+        const { options, menus = [], aspects, topics, zones } = AREAS[id];
+        const phone = device();
+        await phone.openPortal();
+        await phone.signIn(String(7200 + i), `clave-720${i}`);
+        await phone.sendRating(id, { stars: 2, option: options.at(-1)?.[0] ?? "", menu: menus.at(-1)?.[0] ?? "", aspect: aspects[1][0], comment: `Comentario de ${id}` });
+        await phone.sendVoc(id, { topic: topics[1][0], zone: zones?.[2][0] ?? "", place: "Edificio A, 101", text: `VOC de ${id}`, contact: "", photo: null });
+        await phone.sendCheer(id, `Ánimo para ${id}`);
+      }
+      const page = await open("/#/admin/owner", { mobile: false });
+      await dialog(page).getByLabel("Contraseña", { exact: true }).fill(OWNER_PASSWORD);
+      await press(dialog(page), "Entrar");
+      await see(page.locator(".panel-title h1", { hasText: "Servicios Generales" }));
+      for (const id of ids) {
+        const { options, menus = [], aspects, topics, zones, services } = AREAS[id];
+        await go(page, `#/admin/${id}`);
+        await see(page.locator(".stat"));
+        const { name, rows } = await excel(page, "Hoy");
+        assert.equal(name, `semex-${id}-${today}.xlsx`);
+        const [comments, vocs, cheers] = ["Comentarios con estrellas", "VOC", "Ánimos"].map(rows);
+        const [comment, voc] = [comments.find((row) => row.Comentario === `Comentario de ${id}`), vocs.find((row) => row.Texto === `VOC de ${id}`)];
+        assert.deepEqual([comment?.Fecha, comment?.Estrellas, comment?.Motivo, comment?.Zona ?? comment?.Servicio ?? "", comment?.["Menú"] ?? ""], [today, 2, aspects[1][1], options.at(-1)?.[1] ?? "", menus.at(-1)?.[1] ?? ""], id);
+        assert.deepEqual([voc?.Fecha, voc?.[services ? "Servicio que se pide" : "Tema"], voc?.Zona ?? "", voc?.Lugar, voc?.Estado], [today, topics[1][1], zones?.[2][1] ?? "", "Edificio A, 101", "Recibido"], id);
+        assert.equal(cheers.filter((row) => row.Fecha === today && row.Texto === `Ánimo para ${id}`).length, 1, id);
+        const all = [...comments.map((row) => row.Comentario), ...vocs.map((row) => row.Texto), ...cheers.map((row) => row.Texto)].filter((text) => /^(Comentario de|VOC de|Ánimo para) /.test(text));
+        assert.deepEqual(all.sort(), [`Comentario de ${id}`, `VOC de ${id}`, `Ánimo para ${id}`].sort(), `${id}: nada de otro servicio`);
+        const facts = Object.fromEntries(rows("Resumen").map(({ Concepto, Valor }) => [Concepto, Valor]));
+        assert.deepEqual([facts["Comentarios con estrellas"], facts["VOC recibidos"], facts["Ánimos"]], [comments.length, vocs.length, cheers.length], id);
+      }
+      await go(page, "#/admin/owner/visitas"); // y las visitas, desde su pestaña
+      const { rows } = await excel(page, [today, dayAfter(30)]);
+      const saved = await database.list("visits");
+      assert.ok(saved.length > 0);
+      assert.deepEqual(rows("Visitas").map((row) => row["Nombre de quien visita"]).sort(), saved.map(({ data }) => data.name).sort());
+      await page.context().close();
     });
 
     // Al tomar una captura, Playwright agrega un estilo propio y Safari avisa que la página lo bloqueó

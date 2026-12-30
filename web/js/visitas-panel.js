@@ -1,8 +1,10 @@
 // Panel de visitas: Servicios Generales las autoriza; Vigilancia ve quién llega cada día, sin poder decidir.
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
+import { Download, readVisits } from "./descargar.js";
 import { deptName, peopleTitle, phoneTitle, telOf, whatsappOf } from "./gente.js";
-import { addDays, dayTitle, LIMITS } from "./logic.js";
+import { rangeOf } from "./libros.js";
+import { addDays, dayTitle, LIMITS, periodOf } from "./logic.js";
 import { useStore } from "./store.js";
 import { Translate } from "./traducir.js";
 import { Await, Dialog, Empty, Field, Icon, ProblemText, toast, useAction, useLoad, useReturn } from "./ui.js";
@@ -13,7 +15,7 @@ const RANK = { yes: 0, new: 1, no: 2 };
 const decisionText = ({ host, name, people, day, status, reply }, today) => `Hola, ${host}. Tu visita del ${dayTitle(day, today).toLowerCase()} (${name}, ${peopleTitle(people)}) ${status === "yes" ? "quedó autorizada" : "no fue autorizada"}.${reply ? ` ${reply}` : ""}`;
 
 export function VisitsPanel({ isOwner, onChanged }) {
-  const { today } = useStore();
+  const { today, depts } = useStore();
   const [day, setDay] = useState(today);
   const [turn, setTurn] = useState(0); // sube al decidir una de las del día: la lista de espera se vuelve a leer
   const list = useLoad(() => api.listVisits(day), [day]);
@@ -22,7 +24,8 @@ export function VisitsPanel({ isOwner, onChanged }) {
   return html`${isOwner && html`<${WaitingVisits} turn=${turn} showsEmpty onChanged=${changed} />`}
     <section class="box"><div class="section-head"><h2>Visitas del día</h2><div class="period-nav"><button type="button" class="icon-button" onClick=${() => setDay(addDays(day, -1))}><${Icon} name="previous" label="Día anterior" /></button><strong>${dayTitle(day, today)}</strong><button type="button" class="icon-button" onClick=${() => setDay(addDays(day, 1))}><${Icon} name="next" label="Día siguiente" /></button></div></div>
       <${Await} of=${list}>${(visits) => { const coming = visits.filter(({ status }) => status === "yes"); return visits.length ? html`<p class="hint">Autorizadas: ${coming.length}, ${peopleTitle(coming.reduce((sum, { people }) => sum + people, 0))}</p>
-        <ul class="rows">${[...visits].sort((a, b) => RANK[a.status] - RANK[b.status] || (a.time || "99").localeCompare(b.time || "99")).map((visit) => html`<${Visit} key=${visit.id} visit=${visit} isOwner=${isOwner} onChanged=${() => { setTurn(turn + 1); changed(); }} />`)}</ul>` : html`<${Empty} title="Nadie registró visitas para ese día" />`; }}<//></section>`;
+        <ul class="rows">${[...visits].sort((a, b) => RANK[a.status] - RANK[b.status] || (a.time || "99").localeCompare(b.time || "99")).map((visit) => html`<${Visit} key=${visit.id} visit=${visit} isOwner=${isOwner} onChanged=${() => { setTurn(turn + 1); changed(); }} />`)}</ul>` : html`<${Empty} title="Nadie registró visitas para ese día" />`; }}<//>
+      <div class="buttons"><${Download} name="visitas" start=${rangeOf(periodOf("month", day))} read=${(from, to) => readVisits(from, to, depts)} hint="Las visitas que llegan en esas fechas y si se autorizaron." /></div></section>`;
 }
 
 /** Las que esperan la decisión de Servicios Generales, primero las que llegan antes. También sale en el Resumen. [turn]: cambia cuando hay que volver a leerlas, sin que la lista desaparezca mientras tanto. */

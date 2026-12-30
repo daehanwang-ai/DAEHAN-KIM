@@ -1,14 +1,16 @@
 // Panel: tiempo extra. El propietario abre los días de cada departamento; RH y él ven quién se inscribió, de dónde es, y lo comparan con quien trabajó.
-import { closingOf, hoursOf, isOther } from "./agenda.js";
+import { closingOf, hoursOf } from "./agenda.js";
 import { TwoTexts } from "./anuncios.js";
 import { html, useEffect, useRef, useState } from "./html.js";
 import { api } from "./api.js";
 import { Month } from "./calendario.js";
+import { Download, readExtras } from "./descargar.js";
 import { readTextFile } from "./files.js";
-import { deptName, phoneTitle } from "./gente.js";
+import { deptName } from "./gente.js";
 import { translate } from "./idioma.js";
-import { addDays, cleanNumber, clockOf, dayOf, dayTitle, isNumber, momentTitle, movePeriod, periodTitle, toCsv } from "./logic.js";
-import { ADDRESS, cleanAddress, compareWork, countByDept, deptRows, readWorked, stopRows, tripOf } from "./padron.js";
+import { extraSheets, rangeOf, RESULTS, signedRows, toBook } from "./libros.js";
+import { addDays, cleanNumber, clockOf, dayOf, dayTitle, isNumber, momentTitle, movePeriod, periodTitle } from "./logic.js";
+import { ADDRESS, cleanAddress, countByDept, deptRows, readWorked, stopRows } from "./padron.js";
 import { areaOf, countExtra, loadPortal, openerOf, useStore, useWatch } from "./store.js";
 import { Await, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, Segments, Select, toast, useAction, useLoad, useReturn } from "./ui.js";
 
@@ -36,12 +38,19 @@ function From({ event, people }) {
 }
 
 // ---------------------------------------------------------------- Días
+/** Qué se pierde al borrar un día. [people]: cuántos se inscribieron, o null si todavía no se sabe. */
+function eraseText({ day, start, cancelled }, people) {
+  if (closingOf(day, start) <= api.serverNow()) return "Se borran la lista de inscritos y la asistencia registrada. Si las necesitas, descárgalas antes. No se puede deshacer."; // ya empezó o ya pasó
+  if (people === 0) return "Desaparece de esta lista y del calendario de los empleados. No se puede deshacer.";
+  return [people > 0 && (people === 1 ? "Hay 1 inscrito." : `Hay ${people} inscritos.`), "Se borran la lista y el camión que pidieron para ese día.", !cancelled && "A los inscritos les aparece que se canceló.", "No se puede deshacer."].filter(Boolean).map((text) => translate(text)).join(" ");
+}
 function ExtraDays({ isOwner, base }) {
-  const { today, extra, counts } = useStore();
+  const { today, extra, counts, depts } = useStore();
   const [month, setMonth] = useState(today.slice(0, 7));
   const past = useLoad(() => api.listExtra(month), [month]);
   const [editing, setEditing] = useState(null); // día abierto; {} es uno nuevo
   const [cancelling, setCancelling] = useState(null);
+  const [erasing, setErasing] = useState(null);
   const { busy, problem, run } = useAction();
   const coming = extra.filter(({ day }) => day >= today);
   useEffect(() => { loadPortal(); }, []);
@@ -52,16 +61,19 @@ function ExtraDays({ isOwner, base }) {
     const { id, at: _, ...event } = cancelling;
     if (!(await run(async () => { await api.saveExtra([{ ...event, id, cancelled: !event.cancelled }]); await loadPortal(); }))) { setCancelling(null); toast(event.cancelled ? "El día vuelve a estar disponible" : "Día cancelado. Los inscritos lo ven en su calendario."); }
   };
+  const erase = async () => { if (!(await run(async () => { await api.removeExtra(erasing.id); await loadPortal(); }))) { setErasing(null); past.reload(); toast("Día borrado"); } };
   const row = (event, people) => html`<li key=${event.id} class="record"><div><strong>${openerOf(event)}</strong><p>${whenOf(event, today)}</p>
       <p class="hint">${[people !== null && people !== undefined && `${people} ${people === 1 ? "inscrito" : "inscritos"}`, event.need > 0 && `se necesitan ${event.need}`].filter(Boolean).join(", ")}</p>${people > 0 && html`<${From} event=${event} people=${people} />`}
       ${event.cancelled ? html`<p><span class="badge bad">Cancelado</span></p>` : event.day >= today ? html`<p class="hint">Cierra: ${momentTitle(event.closes, today).toLowerCase()}</p>` : html`<p><span class=${`badge ${event.workedAt ? "done" : "warn"}`}>${event.workedAt ? "Asistencia registrada" : "Falta comparar asistencia"}</span></p>`}</div>
-    <div class="buttons"><a class="button small" href=${`${base}/${event.id}`} aria-label=${`Ver lista del ${dayAndOpener(event, today)}`}>Ver lista</a>${isOwner && event.day >= today && html`<button type="button" class="button outline small" aria-label=${`Editar el ${dayAndOpener(event, today)}`} onClick=${() => { countExtra(event.id, true); setEditing(event); }}>Editar</button><button type="button" class="link danger" aria-label=${`${event.cancelled ? "Reactivar" : "Cancelar"} el ${dayAndOpener(event, today)}`} onClick=${() => setCancelling(event)}>${event.cancelled ? "Reactivar" : "Cancelar"}</button>`}</div></li>`;
-  return html`<section class="box"><div class="section-head"><h2>Tiempo extra</h2>${isOwner && html`<button type="button" class="button" onClick=${() => setEditing({})}><${Icon} name="add" />Abrir días</button>`}</div>
+    <div class="buttons"><a class="button small" href=${`${base}/${event.id}`} aria-label=${`Ver lista del ${dayAndOpener(event, today)}`}>Ver lista</a>${isOwner && event.day >= today && html`<button type="button" class="button outline small" aria-label=${`Editar el ${dayAndOpener(event, today)}`} onClick=${() => { countExtra(event.id, true); setEditing(event); }}>Editar</button><button type="button" class="link" aria-label=${`${event.cancelled ? "Reactivar" : "Cancelar"} el ${dayAndOpener(event, today)}`} onClick=${() => setCancelling(event)}>${event.cancelled ? "Reactivar" : "Cancelar"}</button>`}
+      ${isOwner && html`<button type="button" class="link danger" aria-label=${`Borrar el ${dayAndOpener(event, today)}`} onClick=${() => { countExtra(event.id, true); setErasing(event); }}>Borrar</button>`}</div></li>`;
+  return html`<section class="box"><div class="section-head"><h2>Tiempo extra</h2><div class="buttons"><${Download} key=${month} name="tiempo-extra" start=${rangeOf({ kind: "month", start: month })} read=${(from, to) => readExtras(from, to, isOwner, depts)} hint=${isOwner ? "Una hoja con los inscritos de cada día, su camión y su domicilio, y otra con los totales." : "Una hoja con los inscritos de cada día y otra con los totales."} />${isOwner && html`<button type="button" class="button small" onClick=${() => setEditing({})}><${Icon} name="add" />Abrir días</button>`}</div></div>
       ${coming.length ? html`<ul class="rows publications">${coming.map((event) => row(event, counts[event.id]?.people))}</ul>` : html`<${Empty} title="No hay días abiertos">${isOwner ? "Elige las fechas en el calendario y los empleados se inscriben desde el suyo." : "Servicios Generales abre los días."}<//>`}</section>
     <section class="box"><div class="section-head"><h2>Días anteriores</h2><div class="period-nav"><button type="button" class="icon-button" onClick=${() => setMonth(movePeriod({ kind: "month", start: month }, -1).start)}><${Icon} name="previous" label="Mes anterior" /></button><strong>${periodTitle({ kind: "month", start: month })}</strong><button type="button" class="icon-button" disabled=${month >= today.slice(0, 7)} onClick=${() => setMonth(movePeriod({ kind: "month", start: month }, 1).start)}><${Icon} name="next" label="Mes siguiente" /></button></div></div>
       <${Await} of=${past}>${(events) => { const done = events.filter(({ day }) => day < today).sort((a, b) => (a.day < b.day ? 1 : -1)); return done.length ? html`<ul class="rows">${done.map((event) => row(event))}</ul>` : html`<${Empty} title="Sin tiempo extra en este mes" />`; }}<//></section>
     ${editing && html`<${Dialog} title=${editing.id ? `Editar ${nameOf(editing, today)}` : "Abrir días de tiempo extra"} onClose=${() => setEditing(null)}><${ExtraForm} event=${editing.id ? editing : null} isTaken=${Boolean(editing.id) && counts[editing.id]?.people !== 0} onDone=${() => setEditing(null)} /><//>`}
-    ${cancelling && html`<${Confirm} title=${`${cancelling.cancelled ? "Reactivar" : "Cancelar"} ${nameOf(cancelling, today)}`} action=${cancelling.cancelled ? "Reactivar" : "Cancelar el día"} keep="Cerrar" busy=${busy} problem=${problem} onConfirm=${cancel} onClose=${() => setCancelling(null)}>${cancelling.cancelled ? "Los empleados podrán inscribirse otra vez." : "Se verá como cancelado en el calendario. La lista de inscritos no se borra."}<//>`}`;
+    ${cancelling && html`<${Confirm} title=${`${cancelling.cancelled ? "Reactivar" : "Cancelar"} ${nameOf(cancelling, today)}`} action=${cancelling.cancelled ? "Reactivar" : "Cancelar el día"} keep="Cerrar" busy=${busy} problem=${problem} onConfirm=${cancel} onClose=${() => setCancelling(null)}>${cancelling.cancelled ? "Los empleados podrán inscribirse otra vez." : "Se verá como cancelado en el calendario. La lista de inscritos no se borra."}<//>`}
+    ${erasing && html`<${Confirm} title=${`Borrar ${nameOf(erasing, today)}`} action="Borrar" keep="Cerrar" busy=${busy} problem=${problem} onConfirm=${erase} onClose=${() => setErasing(null)}>${eraseText(erasing, counts[erasing.id]?.people)}<//>`}`;
 }
 
 const BEFORE = [["0", "El mismo día"], ["1", "1 día antes"], ["2", "2 días antes"], ["3", "3 días antes"], ["5", "5 días antes"], ["7", "7 días antes"]];
@@ -107,8 +119,6 @@ export function ExtraForm({ event, isTaken, onDone }) {
 
 // ---------------------------------------------------------------- Lista de un día
 const SUPPORT = "apoyo"; // filtro de quienes son de otro departamento
-const RESULTS = { both: ["Se inscribió y trabajó", "good"], absent: ["Se inscribió y no llegó", "bad"], extra: ["Trabajó sin inscribirse", "warn"] };
-const RIDES = { day: "Lo pidió para ese día", week: "Todas las semanas", "": "No lo pidió" };
 /** [isOwner]: además ve en qué camión va cada quien y su domicilio, para pedir los taxis. */
 function ExtraDay({ id, isOwner, base }) {
   const { today, depts } = useStore();
@@ -116,7 +126,7 @@ function ExtraDay({ id, isOwner, base }) {
     const [event, people] = await Promise.all([api.readExtra(id), api.listSigned(id)]);
     if (!event) return null;
     const numbers = new Set([...people.filter(({ state }) => state === "yes"), ...event.worked].map(({ number }) => number));
-    return { event, people, trips: isOwner ? await api.readTrips(event.day, [...numbers]) : new Map() };
+    return { event, people, trips: isOwner ? (await api.readTrips([{ day: event.day, numbers: [...numbers] }]))[0] : new Map() };
   }, []);
   useReturn(day.reload);
   const [show, setShow] = useState("all");
@@ -131,20 +141,15 @@ function ExtraDay({ id, isOwner, base }) {
     const { event, people, trips } = found;
     const isChecked = event.workedAt > 0;
     const routes = areaOf("transporte").posts.filter(({ kind }) => kind === "route");
-    const isSupport = (row) => isOther(event, row.dept);
-    const rows = (isChecked ? compareWork(people, event.worked) : people.filter(({ state }) => state === "yes")).map((row) => ({ ...row, phone: "", address: "", ...trips.get(row.number), trip: tripOf(trips.get(row.number), event.day, routes) })).sort((a, b) => isSupport(a) - isSupport(b) || deptName(depts, a.dept).localeCompare(deptName(depts, b.dept)) || a.name.localeCompare(b.name));
-    const shown = rows.filter((row) => (show === "all" || row.result === show) && (!bus || Boolean(row.trip.kind) === (bus === "yes")) && (!dept || (dept === SUPPORT ? isSupport(row) : deptName(depts, row.dept) === dept)));
+    const rows = signedRows({ event, people, trips }, { depts, routes });
+    const shown = rows.filter((row) => (show === "all" || row.result === show) && (!bus || Boolean(row.trip.kind) === (bus === "yes")) && (!dept || (dept === SUPPORT ? row.isSupport : deptName(depts, row.dept) === dept)));
     const byDept = deptRows(countByDept(people), event, depts);
     const support = byDept.reduce((sum, row) => sum + (row.isSupport ? row.count : 0), 0);
     const total = people.filter(({ state }) => state === "yes").length;
     const count = (result) => rows.filter((row) => row.result === result).length;
     const stops = stopRows(rows.filter(({ result }) => result !== "extra").map(({ trip }) => trip));
     const riding = stops.reduce((sum, row) => sum + row.count, 0);
-    const download = () => {
-      const titles = ["Número de empleado", "Nombre", "Departamento", "Apoyo de otro departamento", "Se inscribió", ...(isChecked ? ["Resultado"] : []), ...(isOwner ? ["Celular", "Camión", "Ruta", "Hora", "Parada", "Domicilio"] : [])];
-      const lines = rows.map(({ trip, ...row }) => [row.number, row.name, translate(deptName(depts, row.dept)), translate(isSupport(row) ? "Sí" : "No"), row.at ? `${dayOf(row.at)} ${clockOf(row.at)}` : "", ...(isChecked ? [translate(RESULTS[row.result][0])] : []), ...(isOwner ? [phoneTitle(row.phone), translate(RIDES[trip.kind]), trip.route, trip.time, trip.stop, row.address] : [])]);
-      saveFile(new Blob([toCsv([titles.map((title) => translate(title)), ...lines])], { type: "text/csv;charset=utf-8" }), `semex-tiempo-extra-${event.day}.csv`);
-    };
+    const download = () => run(async () => saveFile(await toBook(extraSheets([{ event, opener: openerOf(event), people, trips }], { depts, routes, isOwner })), `semex-tiempo-extra-${event.day}.xlsx`), "No se pudo preparar el archivo.");
     const remove = (number) => run(async () => { await api.joinExtraFor(number, id, "no"); await day.reload(); toast(`${number} ya no está en la lista`); });
     return html`<a class="link" href=${base}><${Icon} name="back" />Todos los días</a>
       <section class="box"><div class="section-head"><div><h2>${openerOf(event)}</h2><p>${whenOf(event, today)}</p></div>${event.cancelled && html`<span class="badge bad">Cancelado</span>`}</div>
@@ -152,12 +157,12 @@ function ExtraDay({ id, isOwner, base }) {
           ${isChecked && html`<div class="stat"><p class="stat-label">Trabajaron</p><p class="stat-value">${event.worked.length}</p></div><div class=${`stat ${count("absent") ? "late" : ""}`}><p class="stat-label">No llegaron</p><p class="stat-value">${count("absent")}</p></div><div class="stat"><p class="stat-label">Sin inscribirse</p><p class="stat-value">${count("extra")}</p></div>`}</div>
         ${byDept.length > 0 && html`<div class="table-scroll"><table class="by-dept"><thead><tr><th>Departamento</th><th class="num">Inscritos</th></tr></thead><tbody>${byDept.map((row) => html`<tr key=${row.id}><th scope="row"><span>${row.name}</span>${row.isSupport && html` <span class="badge warn">Apoyo</span>`}</th><td class="num">${row.count}</td></tr>`)}<tr><th scope="row"><strong>Total</strong></th><td class="num"><strong>${total}</strong></td></tr></tbody></table></div>`}
         ${isOwner && total > 0 && html`<div class="table-scroll"><table class="by-dept by-stop"><thead><tr><th>Camión</th><th class="num">Personas</th></tr></thead><tbody>${stops.map((row) => html`<tr key=${`${row.route}|${row.stop}`}><th scope="row"><span class="text">${[row.time, row.stop].filter(Boolean).join(" ")}</span><small>${row.route}</small></th><td class="num">${row.count}</td></tr>`)}<tr><th scope="row">No van en camión</th><td class="num">${total - riding}</td></tr></tbody></table></div>`}</section>
-      <section class="box"><div class="section-head"><h2>Lista</h2><div class="buttons"><button type="button" class="link" onClick=${day.reload}><${Icon} name="refresh" />Actualizar</button><button type="button" class="button small" onClick=${() => setMarking(true)}>${isChecked ? "Corregir asistencia" : "Comparar con asistencia"}</button><button type="button" class="button outline small" onClick=${download}><${Icon} name="download" />Descargar</button>${isOwner && html`<button type="button" class="button outline small" onClick=${() => setAdds(true)}>Agregar persona</button>`}</div></div>
+      <section class="box"><div class="section-head"><h2>Lista</h2><div class="buttons"><button type="button" class="link" onClick=${day.reload}><${Icon} name="refresh" />Actualizar</button><button type="button" class="button small" onClick=${() => setMarking(true)}>${isChecked ? "Corregir asistencia" : "Comparar con asistencia"}</button><button type="button" class="button outline small" disabled=${busy} onClick=${download}><${Icon} name="download" />Descargar para Excel</button>${isOwner && html`<button type="button" class="button outline small" onClick=${() => setAdds(true)}>Agregar persona</button>`}</div></div>
         ${isChecked && html`<${Segments} label="Resultado" options=${[["all", `Todos (${rows.length})`], ["both", `Trabajaron (${count("both")})`], ["absent", `No llegaron (${count("absent")})`], ["extra", `Sin inscribirse (${count("extra")})`]]} value=${show} onChange=${setShow} />`}
         <div class="pair">${byDept.length > 1 && html`<${Select} label="Departamento" options=${[["", "Todos"], ...(support ? [[SUPPORT, `Apoyo de otros departamentos (${support})`]] : []), ...byDept.map(({ name }) => [name, name])]} value=${dept} onChange=${setDept} />`}
           ${riding > 0 && html`<${Select} label="Camión" options=${[["", "Todos"], ["yes", `Van en camión (${riding})`], ["no", `No van en camión (${total - riding})`]]} value=${bus} onChange=${setBus} />`}</div>
         <${ProblemText}>${problem}<//>
-        ${shown.length ? html`<div class="table-scroll"><table class="people folds brief"><thead><tr><th>Nombre</th><th>Número</th><th>Departamento</th>${isChecked ? html`<th>Resultado</th>` : html`<th>Se inscribió</th>`}${isOwner && html`<th>Camión</th><th>Domicilio</th><th></th>`}</tr></thead><tbody>${shown.map((row) => html`<tr key=${row.number}><th scope="row" class="text">${row.name || "Sin nombre"}</th><td data-label="Número">${row.number}</td><td data-label="Departamento"><span>${row.dept ? deptName(depts, row.dept) : "–"}</span>${isSupport(row) && html` <span class="badge warn">Apoyo</span>`}</td>
+        ${shown.length ? html`<div class="table-scroll"><table class="people folds brief"><thead><tr><th>Nombre</th><th>Número</th><th>Departamento</th>${isChecked ? html`<th>Resultado</th>` : html`<th>Se inscribió</th>`}${isOwner && html`<th>Camión</th><th>Domicilio</th><th></th>`}</tr></thead><tbody>${shown.map((row) => html`<tr key=${row.number}><th scope="row" class="text">${row.name || "Sin nombre"}</th><td data-label="Número">${row.number}</td><td data-label="Departamento"><span>${row.dept ? deptName(depts, row.dept) : "–"}</span>${row.isSupport && html` <span class="badge warn">Apoyo</span>`}</td>
             ${isChecked ? html`<td data-label="Resultado"><span class=${`badge ${RESULTS[row.result][1]}`}>${RESULTS[row.result][0]}</span></td>` : html`<td data-label="Se inscribió">${momentTitle(row.at, today)}</td>`}${isOwner && html`<td class="trip" data-label="Camión"><${Icon} name="bus" />${row.trip.kind ? html`<span><span class="text">${[row.trip.time, row.trip.stop].filter(Boolean).join(" ")}</span><small>${row.trip.route}</small>${row.trip.kind === "week" && html`<small>Todas las semanas</small>`}</span>` : html`<span class="hint">No va en camión</span>`}</td>
               <td class="trip home" data-label="Domicilio">${trips.has(row.number) ? html`<${Icon} name="home" /><button type="button" class="link" aria-label=${`Domicilio de ${row.name}`} onClick=${() => setHousing(row)}>${row.address ? html`<span class="text">${row.address}</span>` : "Agregar domicilio"}</button>` : "–"}</td><td data-label="">${row.state === "yes" && html`<button type="button" class="link danger" disabled=${busy} aria-label=${`Quitar a ${row.name}`} onClick=${() => remove(row.number)}>Quitar</button>`}</td>`}</tr>`)}</tbody></table></div>` : html`<${Empty} title="Nadie en esta lista" />`}</section>
       ${isMarking && html`<${WorkedDialog} event=${event} people=${people} onSaved=${day.reload} onClose=${() => setMarking(false)} />`}

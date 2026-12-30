@@ -2,6 +2,7 @@
 // "Directo" quiere decir que alguien se salta la página y escribe a la base de datos con un programa.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
+import { coverOf } from "../../web/js/libros.js";
 import { addDays, dayOf, mondayOf, monthOf, newId, ratingTags, slotOf } from "../../web/js/logic.js";
 import { SERVER_TIME } from "../../web/js/rest.js";
 import { loginOf } from "../../web/js/backend.js";
@@ -167,6 +168,38 @@ test("anonimato: lo que ve el proveedor no trae número, llave ni nada que una d
     assert.ok(!JSON.stringify(rest).includes(key));
     assert.ok(!Object.values(rest).includes(number));
   }
+});
+
+test("archivo de Excel: el panel recibe completo lo que se mandó entre dos fechas, de su área y de nadie más", async () => {
+  const today = dayOf(Date.now());
+  const add = (day, text) => server.commit([
+    server.create(`areas/comedor/ratings/${id()}`, { day, ...good, comment: text, tags: ratingTags({ day, ...good, comment: text }), createdAt: SERVER_TIME }),
+    server.create(`areas/comedor/voc/${id()}`, { day, week: mondayOf(day), month: monthOf(day), topic: "sabor", text, status: "new", createdAt: SERVER_TIME }),
+    server.create(`areas/comedor/cheers/${id()}`, { day, week: mondayOf(day), month: monthOf(day), text, createdAt: SERVER_TIME }),
+  ]);
+  for (const day of ["2025-01-31", "2025-02-01", "2025-02-14", "2025-02-28", "2025-03-01", "2025-12-31"]) await add(day, `Del ${day}`);
+  await server.commit([server.create(`areas/comedor/ratings/${id()}`, { day: "2025-02-14", ...good, comment: "", tags: ratingTags({ day: "2025-02-14", ...good, comment: "" }), createdAt: SERVER_TIME })]); // sin comentario: se cuenta, pero no va en la lista
+  const read = async (who, from, to) => Object.fromEntries(Object.entries(await who.listSent("comedor", { from, to, tags: coverOf(from, to, today) })).map(([kind, rows]) => [kind, rows.map(({ comment, text }) => comment ?? text).sort()]));
+  const same = (days) => { const texts = days.map((day) => `Del ${day}`); return { comments: texts, vocs: texts, cheers: texts }; };
+  const vendor = await site.vendor("comedor");
+  assert.deepEqual(await read(vendor, "2025-02-01", "2025-02-28"), same(["2025-02-01", "2025-02-14", "2025-02-28"]));
+  assert.deepEqual(await read(vendor, "2025-01-31", "2025-03-01"), same(["2025-01-31", "2025-02-01", "2025-02-14", "2025-02-28", "2025-03-01"]));
+  assert.deepEqual(await read(vendor, "2025-01-01", "2025-12-31"), same(["2025-01-31", "2025-02-01", "2025-02-14", "2025-02-28", "2025-03-01", "2025-12-31"]));
+  assert.deepEqual(await read(vendor, "2025-02-14", "2025-02-14"), same(["2025-02-14"]));
+  assert.deepEqual(await read(vendor, "2025-04-01", "2025-04-30"), same([]));
+  assert.deepEqual(await read(site.owner, "2025-03-01", "2025-03-31"), same(["2025-03-01"]), "el propietario abre cualquier área");
+
+  const phone = await site.employee("2550"); // y lo que se manda de verdad, desde el teléfono
+  await phone.sendRating("comedor", { ...good, stars: 3, comment: "Regular, le faltó sal" });
+  await phone.sendVoc("comedor", { ...voc, text: "No hay cucharas" });
+  await phone.sendCheer("comedor", "¡Qué buen equipo!");
+  const now = await read(vendor, today, today);
+  assert.deepEqual([now.comments.includes("Regular, le faltó sal"), now.vocs.includes("No hay cucharas"), now.cheers.includes("¡Qué buen equipo!")], [true, true, true]);
+
+  await denied(read(await site.vendor("transporte"), "2025-02-01", "2025-02-28"), "otra área");
+  for (const kind of ["ratings", "voc", "cheers"]) await denied(intruder.list(`areas/comedor/${kind}`, { where: ["day", "EQUAL", "2025-02-14"] }), `público: ${kind}`);
+  const busy = await site.vendor("comedor", { fetch: async (url, options) => (String(url).includes(":runAggregationQuery") ? { ok: true, status: 200, json: async () => [{ result: { aggregateFields: { n: { integerValue: "6000" } } } }] } : fetch(url, options)) });
+  await assert.rejects(read(busy, "2025-02-14", "2025-02-14"), problem("full"), "si no cabe se dice: nunca falta algo en silencio");
 });
 
 test("lista de empleados sin contraseña: quien ya tiene cuenta la conserva y los demás quedan pendientes de registrarse", async () => {

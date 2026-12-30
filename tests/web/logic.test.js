@@ -373,12 +373,6 @@ test("promedio y resumen de VOC", () => {
   assert.deepEqual(stats, { total: 3, open: 2, done: 1, late: 1, hours: 3, confirmed: 0, reopened: 0 });
 });
 
-test("archivo para Excel: acentos, comillas y textos que parecen fórmulas", () => {
-  const csv = logic.toCsv([["Texto"], ['Dijo "hola", y =1+1'], ["=HYPERLINK(1)"], [null], ["línea 1\nlínea 2"]]);
-  assert.ok(csv.startsWith("\ufeff"));
-  assert.ok(csv.includes('"Dijo ""hola"", y =1+1"') && csv.includes(`"'=HYPERLINK(1)"`));
-});
-
 test("servicio propuesto según la hora", () => {
   const hour = (h) => at(`2026-12-24T${String(h).padStart(2, "0")}:30:00-06:00`);
   assert.deepEqual([6, 13, 21, 2].map((h) => logic.likelyOption("comedor", hour(h))), ["desayuno", "comida", "cena", "cena"]);

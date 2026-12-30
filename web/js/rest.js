@@ -36,7 +36,7 @@ export function decode(value) {
   return null;
 }
 const decodeFields = (fields = {}) => Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, decode(value)]));
-const decodeDocument = ({ name, fields, updateTime }) => ({ id: name.slice(name.lastIndexOf("/") + 1), name, updateTime, data: decodeFields(fields) });
+const decodeDocument = ({ name, fields, createTime, updateTime }) => ({ id: name.slice(name.lastIndexOf("/") + 1), name, createTime, updateTime, data: decodeFields(fields) });
 
 const CODES = {
   PERMISSION_DENIED: "denied", ALREADY_EXISTS: "exists", FAILED_PRECONDITION: "conflict", NOT_FOUND: "missing", ABORTED: "busy",
@@ -116,7 +116,7 @@ export function createRest({ host, root, apiKey, fetch, getToken = () => null, h
       const results = await read("", "batchGet", { documents: paths.map(nameOf) });
       return new Map(results.filter(({ found }) => found).map(({ found }) => [found.name.slice(root.length + 1), decodeDocument(found).data]));
     },
-    /** [where]: una condición, o varias de igualdad. Así nunca hace falta crear índices en Firebase. Sin orden, sale por identificador. */
+    /** [where]: una condición, varias de igualdad, o desde y hasta en un mismo campo. Así nunca hace falta crear índices en Firebase. Sin orden, sale por identificador. */
     async list(path, options = {}) {
       const [parent, collection] = split(path);
       const rows = await read(parent, "runQuery", { structuredQuery: queryOf(collection, options) });

@@ -318,6 +318,55 @@ test("asistencia: RH marca quién trabajó y no puede cambiar nada más; al camb
   assert.deepEqual([await site.owner.readExtra(id), (await device().openPortal()).extra[id]], [null, undefined]);
 });
 
+test("tiempo extra: borrar un día quita la lista y el camión que se pidió para ir; quien ese día va a otro conserva el suyo, y nadie más puede borrarlo", async () => {
+  const { owner } = site;
+  const day = addDays(today, 9); // un día que no usa otra prueba
+  const [id, other, off] = await owner.saveExtra([extra({ day }), extra({ day, start: "16:00", end: "20:00" }), extra({ day, start: "20:00", end: "23:00" })]);
+  const bus = await site.vendor("transporte");
+  const riding = async () => (await bus.listRiders("ruta7", [day])).map(({ number }) => number).sort();
+  const ride = { route: "ruta7", stop: "Norte" };
+  const [only, both, quit, gone] = [await joined("4041"), await joined("4042"), await joined("4043"), await joined("4044")];
+  await only.joinExtra({ id, day }, "yes", ride);
+  await only.saveRide("week", { ...ride, days: [1], skip: [] });
+  for (const event of [id, other]) await both.joinExtra({ id: event, day }, "yes", ride);
+  for (const answer of ["yes", "no"]) await quit.joinExtra({ id, day }, answer);
+  for (const event of [id, off]) await gone.joinExtra({ id: event, day }, "yes", ride);
+  await owner.saveExtra([{ id: off, ...extra({ day, start: "20:00", end: "23:00", cancelled: true }) }]);
+  for (let i = 0; i < 3; i++) await server.commit(Array.from({ length: 150 }, (_, n) => server.create(`extra/${id}/people/${hex()}`, { number: `9${i}${n}`, name: "Persona", dept: "hr", state: "yes", vote: hex(), at: SERVER_TIME }))); // una lista larga
+  assert.deepEqual(await riding(), ["4041", "4042", "4044"]);
+
+  for (const [who, name] of [[hr, "RH"], [bus, "transporte"], [await site.vendor("comedor"), "comedor"]]) await denied(who.removeExtra(id), name);
+  for (const [who, name] of [[intruder, "público"], [hr.direct, "RH"]]) await denied(who.commit([server.remove(`extra/${id}`)]), `directo, ${name}`);
+  assert.deepEqual([(await hr.listSigned(id)).length, (await device().openPortal()).extra[id].cancelled], [454, false], "todo sigue igual");
+
+  await owner.removeExtra(id);
+  assert.deepEqual([await owner.readExtra(id), (await hr.listSigned(id)).length, (await device().openPortal()).extra[id]], [null, 0, undefined]);
+  assert.deepEqual(await riding(), ["4042"], "al otro día de esa fecha todavía va alguien; el que ya estaba cancelado no cuenta");
+  assert.deepEqual((await bus.listRiders("ruta7", ["week"])).map(({ number }) => number), ["4041"], "el camión de todas las semanas no se toca");
+  assert.deepEqual((await hr.listSigned(other)).map(({ number }) => number), ["4042"]);
+  const late = await enter("4043"); // su teléfono todavía muestra el botón
+  await assert.rejects(late.joinExtra({ id, day }, "yes"), problem("refused"));
+  await owner.removeExtra(id); // repetirlo no falla: la primera vez pudo cortarse la red a la mitad
+});
+
+test("archivo de tiempo extra: los días entre dos fechas con sus inscritos y su traslado; RH sin el traslado y otra área nada", async () => {
+  const { owner } = site;
+  const [first, second, away] = [addDays(today, 11), addDays(today, 12), addDays(today, 13)];
+  const ids = await owner.saveExtra([first, second, away].map((day) => extra({ day })));
+  const [one, two] = [await joined("4051"), await joined("4052", { phone: "4425022000" })];
+  await one.joinExtra({ id: ids[0], day: first }, "yes", { route: "ruta8", stop: "Sur" });
+  for (const [i, day] of [[0, first], [1, second], [2, away]]) await two.joinExtra({ id: ids[i], day }, "yes");
+  for (const who of [owner, hr]) {
+    const events = (await who.listExtraDays(first, second)).filter(({ id }) => ids.includes(id));
+    assert.deepEqual(events.map(({ id, day }) => [id, day]).sort(), [[ids[0], first], [ids[1], second]].sort());
+    assert.deepEqual((await who.listSignedOf(ids.slice(0, 2))).map((people) => people.map(({ number }) => number).sort()), [["4051", "4052"], ["4052"]]);
+  }
+  const [trips, later] = await owner.readTrips([{ day: first, numbers: ["4051", "4052"] }, { day: second, numbers: ["4052"] }]);
+  assert.deepEqual([[...trips.keys()], trips.get("4051").single.stop, trips.get("4052").single, [...later.keys()], later.get("4052").phone], [["4051", "4052"], "Sur", null, ["4052"], "4425022000"]);
+  await denied((await site.vendor("comedor")).listExtraDays(first, second), "comedor");
+  await denied((await site.vendor("comedor")).listSignedOf(ids), "comedor: nombres");
+});
+
 test("baja: sale de los días de tiempo extra que vienen y del camión", async () => {
   const [id] = await site.owner.saveExtra([extra()]);
   const phone = await joined("4030");
@@ -470,14 +519,14 @@ test("traslado: el propietario ve qué camión pidió cada inscrito, su celular 
   await rides.joinExtra(event, "yes");
   await none.joinExtra(event, "yes");
   await owner.saveAddress("5093", "Calle 9 #4");
-  const trips = await owner.readTrips(event.day, ["5091", "5092", "5093", "9999"]);
+  const [trips] = await owner.readTrips([{ day: event.day, numbers: ["5091", "5092", "5093", "9999"] }]);
   assert.deepEqual([...trips.keys()], ["5091", "5092", "5093"], "quien no tiene cuenta no aparece");
   const brief = ({ single, week, ...trip }) => [trip, single && `${single.route} ${single.stop}`, week && `${week.route} ${week.stop}`];
   assert.deepEqual([...trips.values()].map(brief), [
     [{ phone: "4421234567", address: "" }, "ruta6 Norte", null], [{ phone: "4425022000", address: "" }, null, "ruta6 Sur"], [{ phone: "4421234567", address: "Calle 9 #4" }, null, null],
   ]);
-  assert.equal((await owner.readTrips(event.day, [])).size, 0);
-  for (const [who, name] of [[hr, "RH"], [await site.vendor("transporte"), "transporte"]]) await denied(who.readTrips(event.day, ["5091"]), name);
+  assert.equal((await owner.readTrips([{ day: event.day, numbers: [] }]))[0].size, 0);
+  for (const [who, name] of [[hr, "RH"], [await site.vendor("transporte"), "transporte"]]) await denied(who.readTrips([{ day: event.day, numbers: ["5091"] }]), name);
 });
 
 // ---------------------------------------------------------------- Visitas
@@ -538,13 +587,16 @@ test("directo: nadie registra una visita sin cuenta, a nombre de otra persona, y
 });
 
 // ---------------------------------------------------------------- Pasajeros del día
-test("quién subió: lo guarda transporte por ruta y día, y se consulta por mes", async () => {
+test("quién subió: lo guarda transporte por ruta y día, y se consulta entre dos fechas", async () => {
   const bus = await site.vendor("transporte");
   const list = { day: "2027-01-04", route: "ruta1", name: "Ruta 1", aboard: ["5001"], missing: [{ number: "5002", name: "Beto", note: "Enfermedad" }] };
   await bus.saveBoarding(list);
   const saved = await site.owner.readBoarding("2027-01-04", "ruta1");
   assert.deepEqual([saved.aboard, saved.missing], [list.aboard, list.missing]);
-  assert.deepEqual((await bus.listBoarding("2027-01")).map(({ route }) => route), ["ruta1"]);
+  await bus.saveBoarding({ ...list, day: "2027-02-01" });
+  assert.deepEqual((await bus.listBoarding("2027-01-04", "2027-02-01")).map(({ day }) => day).sort(), ["2027-01-04", "2027-02-01"]);
+  assert.deepEqual(await bus.listBoarding("2027-01-05", "2027-01-31"), []);
+  await denied((await site.vendor("comedor")).listBoarding("2027-01-01", "2027-01-31"), "otra área: leer");
   await denied((await site.vendor("comedor")).saveBoarding(list), "otra área");
   await denied(bus.direct.commit([server.set("boarding/2027-01-05_ruta1", { ...list, month: "2027-01", at: SERVER_TIME })]), "con otra fecha en el nombre");
 });

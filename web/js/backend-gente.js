@@ -8,7 +8,7 @@ const ACCOUNT_BATCH = 50;
 const PAGE = 1000;
 
 export function createPeople(core) {
-  const { open, panel, storage, crypto, sha256, random, loginOf, me, send, sign, changePortal, serverNow, now, isRecent } = core;
+  const { open, panel, storage, crypto, sha256, random, loginOf, me, send, sign, changePortal, serverNow, now, isRecent, between, listWhole } = core;
   const today = () => dayOf(serverNow());
   const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
   const profileOf = ({ name = "", phone = "", dept = "" }) => ({ name, phone, dept });
@@ -166,20 +166,35 @@ export function createPeople(core) {
       rows.map(([id, event]) => (known.has(`extra/${id}`) ? panel.merge : panel.create)(`extra/${id}`, { ...event, month: event.day.slice(0, 7) })));
     return rows.map(([id]) => id);
   }
-  const listExtra = async (month) => (await panel.list("extra", { where: ["month", "EQUAL", month], limit: 100 })).map(({ id, data }) => ({ id, worked: [], ...data }));
+  const eventsOf = (rows) => rows.map(({ id, data }) => ({ id, worked: [], ...data }));
+  const listExtra = async (month) => eventsOf(await panel.list("extra", { where: ["month", "EQUAL", month], limit: 100 }));
   const readExtra = async (id) => { const { data } = await panel.get(`extra/${id}`); return data && { id, worked: [], ...data }; };
-  const listSigned = async (event) => (await panel.list(`extra/${event}/people`, { limit: 5000 })).map(({ id, data }) => ({ id, ...data }));
+  const peopleOf = (rows) => rows.map(({ id, data }) => ({ id, ...data }));
+  const listSigned = async (event) => peopleOf(await panel.list(`extra/${event}/people`, { limit: 5000 }));
+  /** Los días entre dos fechas, y los inscritos de cada uno: una lista por día. */
+  const listExtraDays = async (from, to) => eventsOf((await listWhole([between("extra", from, to)]))[0]);
+  const listSignedOf = async (events) => (await listWhole(events.map((id) => [{ path: `extra/${id}/people` }]), 5000)).map(peopleOf);
   /** Cuántos se inscribieron de cada departamento, sin bajar la lista: { departamento: personas }. En "" quedan los de un departamento que ya no existe. */
   async function countSigned(event, depts) {
     const count = (...where) => panel.count(`extra/${event}/people`, [["state", "EQUAL", "yes"], ...where]);
     const [total, ...counts] = await Promise.all([count(), ...depts.map((dept) => count(["dept", "EQUAL", dept]))]);
     return { ...Object.fromEntries(depts.map((dept, i) => [dept, counts[i]])), "": total - counts.reduce((sum, n) => sum + n, 0) };
   }
-  /** Borra el día y su lista. Si ya hay inscritos conviene cancelarlo: así se enteran. */
-  async function removeExtra(event) {
-    const people = await listSigned(event);
-    for (let i = 0; i < people.length; i += 200) await panel.commit(people.slice(i, i + 200).map(({ id }) => panel.remove(`extra/${event}/people/${id}`)));
-    await changePortal("extra", () => ({ [event]: undefined }), [panel.remove(`extra/${event}`)]);
+  /** Borra el día, su lista y los camiones que se pidieron para ir. Repetirlo termina lo que se haya quedado a medias. */
+  async function removeExtra(id) {
+    const event = await readExtra(id);
+    if (event?.day >= today()) await changePortal("extra", (old) => (old[id] ? { [id]: { ...old[id], cancelled: true } } : {})); // primero se cierra: nadie se inscribe mientras se borra
+    const people = await listSigned(id);
+    const leaving = new Set(people.filter(({ state }) => state === "yes").map(({ number }) => number));
+    let rides = [];
+    if (event && leaving.size) {
+      const others = (await panel.list("extra", { where: ["day", "EQUAL", event.day] })).filter((other) => other.id !== id && !other.data.cancelled);
+      for (const { state, number } of (await Promise.all(others.map((other) => listSigned(other.id)))).flat()) if (state === "yes") leaving.delete(number); // ese día va a otro
+      rides = (await panel.list("bus", { where: ["when", "EQUAL", event.day] })).filter(({ data }) => leaving.has(data.number));
+    }
+    const paths = [...rides.map((ride) => `bus/${ride.id}`), ...people.map((person) => `extra/${id}/people/${person.id}`)];
+    for (let i = 0; i < paths.length; i += 200) await panel.commit(paths.slice(i, i + 200).map((path) => panel.remove(path)));
+    await changePortal("extra", () => ({ [id]: undefined }), [panel.remove(`extra/${id}`)]);
   }
   const saveWorked = (event, worked) => panel.commit([panel.merge(`extra/${event}`, { worked, workedAt: SERVER_TIME })]);
   /** El propietario inscribe o quita a alguien, también después del cierre. */
@@ -191,22 +206,32 @@ export function createPeople(core) {
     if (state === "no") await panel.commit([panel.remove(`bus/${await sha256(`${person.key}|bus/${(await readExtra(event)).day}`)}`)]); // transporte ya no lo espera ese día
   }
 
-  /** Para organizar el traslado de los inscritos: Map de número a { phone, address, single, week }: el camión que pidió para ese día y el de todas las semanas. Solo el propietario. */
-  async function readTrips(day, numbers) {
-    const trips = new Map();
-    for (let i = 0; i < numbers.length; i += ACCOUNT_BATCH) {
-      const accounts = await panel.getMany(numbers.slice(i, i + ACCOUNT_BATCH).map((number) => `accounts/${number}`));
-      const people = [...accounts].map(([path, account]) => ({ number: path.slice("accounts/".length), ...account }));
-      if (!people.length) continue;
-      const paths = await Promise.all(people.map(({ key }) => Promise.all([day, "week"].map(async (when) => `bus/${await sha256(`${key}|bus/${when}`)}`))));
-      const rides = await panel.getMany(paths.flat());
-      people.forEach(({ number, phone = "", address = "" }, n) => { const [single, week] = paths[n].map((path) => rides.get(path) ?? null); trips.set(number, { phone, address, single, week }); });
-    }
-    return new Map(numbers.filter((number) => trips.has(number)).map((number) => [number, trips.get(number)]));
+  /**
+   * Para organizar el traslado de los inscritos. [days]: [{ day, numbers }]. Por cada uno, un Map de número a { phone, address, single, week }: el camión que pidió para ese día y el de todas las semanas.
+   * Lo que se repite de un día a otro se lee una vez. Solo el propietario.
+   */
+  async function readTrips(days) {
+    const readAll = async (paths) => {
+      const [found, all] = [new Map(), [...new Set(paths)]];
+      for (let i = 0; i < all.length; i += 2 * ACCOUNT_BATCH) for (const [path, data] of await panel.getMany(all.slice(i, i + 2 * ACCOUNT_BATCH))) found.set(path, data);
+      return found;
+    };
+    const accounts = await readAll(days.flatMap(({ numbers }) => numbers.map((number) => `accounts/${number}`)));
+    const people = await Promise.all(days.map(({ day, numbers }) => Promise.all(numbers.filter((number) => accounts.has(`accounts/${number}`)).map(async (number) => {
+      const { key, phone = "", address = "" } = accounts.get(`accounts/${number}`);
+      const [single, week] = await Promise.all([day, "week"].map(async (when) => `bus/${await sha256(`${key}|bus/${when}`)}`));
+      return { number, phone, address, single, week };
+    }))));
+    const rides = await readAll(people.flat().flatMap(({ single, week }) => [single, week]));
+    return people.map((each) => new Map(each.map(({ number, single, week, ...person }) => [number, { ...person, single: rides.get(single) ?? null, week: rides.get(week) ?? null }])));
   }
 
   // ------------------------------------------------------------ Panel: pasajeros
-  const listRiders = async (route, whens) => (await Promise.all(whens.map((when) => panel.list("bus", { where: ["list", "EQUAL", `${when}|${route}`], limit: 500 })))).flat().map(({ id, data }) => ({ id, ...data }));
+  /** [since]: cuándo se inscribió por primera vez. */
+  const riderOf = ({ id, createTime, data }) => ({ id, since: Date.parse(createTime), ...data });
+  const listRiders = async (route, whens) => (await Promise.all(whens.map((when) => panel.list("bus", { where: ["list", "EQUAL", `${when}|${route}`], limit: 500 })))).flat().map(riderOf);
+  /** Quienes pidieron camión para un día suelto, entre dos fechas. */
+  const listSingles = async (from, to) => (await listWhole([between("bus", from, to, "when")]))[0].map(riderOf);
   const countRiders = (route, when) => panel.count("bus", ["list", "EQUAL", `${when}|${route}`]);
   /** Inscritos de todas las semanas por ruta y parada: { ruta: { total, stops: { parada: personas } } }. Una lectura por parada. */
   async function countStops(routes) {
@@ -220,14 +245,15 @@ export function createPeople(core) {
   const freeRider = ({ id }) => panel.commit([panel.merge(`bus/${id}`, { free: true })]);
   const readBoarding = async (day, route) => (await panel.get(`boarding/${day}_${route}`)).data;
   const saveBoarding = ({ day, route, name, aboard, missing }) => panel.commit([panel.set(`boarding/${day}_${route}`, { day, month: day.slice(0, 7), route, name, aboard, missing, at: SERVER_TIME })]);
-  const listBoarding = async (month) => (await panel.list("boarding", { where: ["month", "EQUAL", month], limit: 1000 })).map(({ data }) => data);
+  /** Las listas de quién subió que se guardaron entre dos fechas. */
+  const listBoarding = async (from, to) => (await listWhole([between("boarding", from, to)]))[0].map(({ data }) => data);
 
   // ------------------------------------------------------------ Panel: visitas
   const visitsOf = (rows) => rows.map(({ id, data }) => ({ id, ...data }));
   const listNewVisits = async () => visitsOf(await panel.list("visits", { where: ["status", "EQUAL", "new"], limit: 200 }));
   const countNewVisits = () => panel.count("visits", ["status", "EQUAL", "new"]);
   /** Visitas que llegan entre dos fechas, incluidas las dos. */
-  const listVisits = async (from, to = from) => visitsOf(await panel.list("visits", { where: [["day", "GREATER_THAN_OR_EQUAL", from], ["day", "LESS_THAN_OR_EQUAL", to]], limit: 1000 }));
+  const listVisits = async (from, to = from) => visitsOf((await listWhole([between("visits", from, to)]))[0]);
   /** [status]: "yes" o "no". Solo el propietario; la persona lo ve en su teléfono. */
   const decideVisit = ({ id }, status, reply = "") => panel.commit([panel.merge(`visits/${id}`, { status, reply: reply.trim(), decidedAt: SERVER_TIME })]);
 
@@ -320,8 +346,8 @@ export function createPeople(core) {
 
   return {
     signUp, saveProfile, changePassword, myExtra, loadExtra, joinExtra, knownRides, readRides, saveRide, leaveRide, sendVisit, readVisits,
-    saveExtra, listExtra, readExtra, listSigned, countSigned, removeExtra, saveWorked, joinExtraFor, readTrips,
-    listRiders, countRiders, countStops, freeRider, listNewVisits, countNewVisits, listVisits, decideVisit, readBoarding, saveBoarding, listBoarding,
+    saveExtra, listExtra, listExtraDays, readExtra, listSigned, listSignedOf, countSigned, removeExtra, saveWorked, joinExtraFor, readTrips,
+    listRiders, listSingles, countRiders, countStops, freeRider, listNewVisits, countNewVisits, listVisits, decideVisit, readBoarding, saveBoarding, listBoarding,
     readAccount, countAccounts, listPeople, listLeft, allowAgain, savePeople, saveAddress, removePerson, saveJoin, saveDepts,
   };
 }

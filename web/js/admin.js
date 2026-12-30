@@ -4,12 +4,14 @@ import { api } from "./api.js";
 import { AverageChart, Change, CountBars, Distribution, hours, OptionBars, Opposites, Tile } from "./charts.js";
 import {
   addCounts, addDays, AREAS, bucketsOf, dayOf, folio, isCurrentPeriod, isFutureTag, isLate, isReopened, labelOf, LIMITS, menuTitle, messageOf, momentTitle, movePeriod, oneDecimal, OWNER, PERIODS,
-  periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, tilesOf, toCsv, vocStats,
+  periodOf, periodTag, periodTitle, REPLIES, STATUS, summarize, tilesOf, vocStats,
 } from "./logic.js";
 import { DishesPanel, LivePanel, MaterialsPanel } from "./board.js";
+import { Download, readArea } from "./descargar.js";
 import { compressImage } from "./files.js";
 import { translate } from "./idioma.js";
 import { ExtraPanel } from "./horas.js";
+import { rangeOf } from "./libros.js";
 import { PhotoDialog } from "./mine.js";
 import { Owner } from "./owner.js";
 import { Passengers } from "./pasajeros.js";
@@ -17,7 +19,7 @@ import { Publications } from "./publish.js";
 import { activeAreas, areaOf, loadPortal, useStore, useWatch } from "./store.js";
 import { askRows, BusBoard } from "./tablero.js";
 import { Translate, TranslateDraft } from "./traducir.js";
-import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, LanguageButton, ProblemText, saveFile, Segments, StarRow, StatusBadge, Title, toast, useAction, useLoad } from "./ui.js";
+import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, LanguageButton, ProblemText, Segments, StarRow, StatusBadge, Title, toast, useAction, useLoad } from "./ui.js";
 import { VisitsPanel } from "./visitas-panel.js";
 
 const STARS = [1, 2, 3, 4, 5];
@@ -195,12 +197,11 @@ async function loadDashboard(area, period) {
 function Dashboard({ area, pending }) {
   const [period, setPeriod] = useState(() => periodOf("week", dayOf(api.serverNow())));
   const board = useLoad(() => loadDashboard(area, period), [period.kind, period.start]);
-  const exporting = useAction();
+  const { depts } = useStore();
   const refresh = () => { api.forgetCounts(); board.reload(); pending.reload(); toast("Tablero actualizado"); };
   return html`<section class="dashboard"><${PeriodBar} period=${period} onChange=${setPeriod}>
       <div class="period-tools"><button type="button" class="link" onClick=${refresh}><${Icon} name="refresh" />Actualizar</button>
-        ${period.kind !== "year" && html`<button type="button" class="link" disabled=${exporting.busy || !board.data} onClick=${() => exporting.run(() => exportPeriod(area, period, board.data), "No se pudo preparar el archivo.")}><${Icon} name="download" />${exporting.busy ? "Preparando" : "Descargar para Excel"}</button>`}</div><//>
-    <${ProblemText}>${exporting.problem}<//>
+        <${Download} look="link" name=${area.id} start=${rangeOf(period)} read=${(from, to) => readArea(area, from, to, depts)} hint="Cada cosa sale en su hoja: comentarios con estrellas, VOC, ánimos y los totales por día y por categoría." /></div><//>
     ${area.id === "transporte" && html`<${BusBoard} />`}
     <${Await} of=${board}>${({ rows, counts, before, options, menus, aspects, vocs }) => {
       const { total, average } = summarize(counts);
@@ -222,23 +223,6 @@ function Dashboard({ area, pending }) {
           ${menus.length > 0 && period.kind !== "year" && html`<${OptionBars} title="Por menú" rows=${menus} />`}
           ${period.kind !== "year" && html`<${Opposites} rows=${aspects} />`}</div>`}`;
     }}<//></section>`;
-}
-
-/** Una sola tabla con todo el periodo; en Excel se filtra por la columna Tipo. */
-async function exportPeriod(area, period, { rows, vocs }) {
-  const tag = periodTag(period);
-  const [comments, cheers] = await Promise.all([api.listRatings(area.id, [`${tag}|comment|good`, `${tag}|comment|bad`], { limit: 2000 }), api.listCheers(area.id, period.kind, period.start)]);
-  const table = [["Fecha", "Tipo", "Cantidad", "Estrellas", "Servicio", "Menú", "Motivo o tema", "Texto", "Lugar", "Contacto", "Estado", "Respuesta", "Horas a la primera respuesta", "Urgente", "Confirmación del empleado", "Zona"]];
-  for (const row of rows.filter(({ counts }) => counts)) {
-    const { total, average } = summarize(row.counts);
-    table.push([row.tag.slice(1), "Resumen del día", total, average === null ? "" : average.toFixed(2)]);
-  }
-  for (const item of comments) table.push([item.day, "Comentario", 1, item.stars, labelOf(area.options, item.option), menuTitle(area, item.menu), labelOf(area.aspects, item.aspect), item.comment]);
-  for (const voc of vocs) table.push([voc.day, "VOC", 1, "", "", "", labelOf(area.topics, voc.topic), voc.text, voc.place, voc.contact, STATUS[voc.status], voc.reply, voc.repliedAt ? ((voc.repliedAt - voc.createdAt) / 3600e3).toFixed(1) : "", voc.urgent ? "Sí" : "", { yes: "Quedó resuelto", no: "No quedó resuelto" }[voc.verdict] ?? "", labelOf(tilesOf(area), voc.zone)]);
-  for (const cheer of cheers) table.push([cheer.day, "Ánimo", 1, "", "", "", "", cheer.text]);
-  const written = ["Texto", "Lugar", "Contacto", "Respuesta"].map((name) => table[0].indexOf(name)); // lo que escribieron las personas no se traduce
-  const cells = table.map((row, line) => row.map((cell, i) => (line && (written.includes(i) || row[1] !== "VOC" && i === 7) ? cell : translate(cell))));
-  saveFile(new Blob([toCsv(cells.map((row) => [...row, ...Array(table[0].length - row.length).fill("")]))], { type: "text/csv;charset=utf-8" }), `semex-${area.id}-${period.start}.csv`);
 }
 
 // ---------------------------------------------------------------- VOC

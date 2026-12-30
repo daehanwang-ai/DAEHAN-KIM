@@ -1,6 +1,6 @@
 // Lo que comparten las pantallas: portal, calendario, lo enviado hoy y las respuestas que van llegando.
 import { useEffect, useRef, useState } from "./html.js";
-import { cleanAgenda } from "./agenda.js";
+import { cleanAgenda, closingOf } from "./agenda.js";
 import { api } from "./api.js";
 import { deptName, deptsOf, joinOf } from "./gente.js";
 import { changeLanguage, translate } from "./idioma.js";
@@ -228,11 +228,14 @@ async function loadSigned() {
   if (unseen.length) writeMemory(TERMS, { ...seen, ...Object.fromEntries(unseen.map((event) => [event.id, termsOf(event)])) });
   change({});
 }
+const isListed = (id) => state.extra.some((each) => each.id === id);
+/** Días en que la persona iba a venir y que el propietario borró antes de que empezaran: ya no están en el calendario. */
+const erasedExtra = () => (!state.areas ? [] : Object.entries(readMemory(TERMS)).filter(([id, last]) => !isListed(id) && last !== "cancelled").map(([id, last]) => { const [day, start, end] = last.split(" "); return { id, day, start, end }; }).filter(({ day, start }) => closingOf(day, start) > api.serverNow()));
 /** La persona ya sabe cómo quedó ese día: se inscribió, canceló o cerró el aviso. */
 export function sawExtra(event) {
-  const { [event.id]: _, ...others } = readMemory(TERMS);
-  const kept = Object.entries(others).filter(([id]) => state.extra.some((each) => each.id === id));
-  writeMemory(TERMS, Object.fromEntries(api.myExtra(event.id) === "yes" ? [...kept, [event.id, termsOf(event)]] : kept));
+  const waiting = erasedExtra().map(({ id }) => id); // los que se borraron y todavía no ve
+  const kept = Object.entries(readMemory(TERMS)).filter(([id]) => id !== event.id && (isListed(id) || waiting.includes(id)));
+  writeMemory(TERMS, Object.fromEntries(isListed(event.id) && api.myExtra(event.id) === "yes" ? [...kept, [event.id, termsOf(event)]] : kept));
   change({});
 }
 /** El primer día que cambió sin que la persona lo hiciera: { event, what }. what: "cancelled", "back" (se reactivó), "hours" o "out" (la quitaron de la lista). */
@@ -242,7 +245,8 @@ export function changedExtra() {
     const [last, now] = [seen[event.id], termsOf(event)];
     if (api.myExtra(event.id) !== "yes") { if (last && !event.cancelled) return { event, what: "out" }; } else if (last ? last !== now : event.cancelled) return { event, what: event.cancelled ? "cancelled" : last === "cancelled" ? "back" : "hours" };
   }
-  return null;
+  const [event] = erasedExtra();
+  return event ? { event, what: "cancelled" } : null;
 }
 
 // ---------------------------------------------------------------- Camión de la persona: lo que transporte cambió desde la última vez que lo vio

@@ -6,7 +6,7 @@ const reply = (status, body) => ({ ok: status < 400, status, json: async () => b
 const problem = (status, name, message = name) => reply(status, { error: { code: status, status: name, message } });
 
 export function createFakeFirebase({ now = Date.now, journal = null, delay = 120 } = {}) {
-  const documents = new Map(); // ruta → { fields, updateTime, data }
+  const documents = new Map(); // ruta → { fields, createTime, updateTime, data }
   const collections = new Map(); // ruta de la colección → rutas de sus documentos
   const accounts = new Map(); // correo → { uid, password }
   let clock = 0;
@@ -30,7 +30,7 @@ export function createFakeFirebase({ now = Date.now, journal = null, delay = 120
     const fields = updateMask ? { ...documents.get(path)?.fields, ...update.fields } : { ...update.fields };
     for (const { fieldPath } of updateTransforms) fields[fieldPath] = { timestampValue: time };
     collectionOf(path).add(path);
-    documents.set(path, { fields, updateTime: stamp() });
+    documents.set(path, { fields, createTime: documents.get(path)?.createTime ?? time, updateTime: stamp() });
     return {};
   }
   function commit(writes, time = new Date(now()).toISOString()) {
@@ -67,7 +67,7 @@ export function createFakeFirebase({ now = Date.now, journal = null, delay = 120
   function firestore(url, body) {
     const [, root, parent = "", method] = url.pathname.match(/\/v1\/(projects\/[^/]+\/databases\/[^/]+\/documents)\/?(.*):(\w+)$/);
     const readTime = new Date(now()).toISOString();
-    const document = (path) => ({ name: `${root}/${path}`, fields: documents.get(path).fields, updateTime: documents.get(path).updateTime });
+    const document = (path) => { const { fields, createTime, updateTime } = documents.get(path); return { name: `${root}/${path}`, fields, createTime, updateTime }; };
     if (method === "batchGet") return reply(200, body.documents.map((name) => (documents.has(pathOf(name)) ? { found: document(pathOf(name)), readTime } : { missing: name, readTime })));
     if (method === "runQuery") return reply(200, select(parent, body.structuredQuery).map(([path]) => ({ document: document(path), readTime })));
     if (method === "runAggregationQuery") return reply(200, [{ result: { aggregateFields: { n: { integerValue: String(select(parent, body.structuredAggregationQuery.structuredQuery).length) } } }, readTime }]);

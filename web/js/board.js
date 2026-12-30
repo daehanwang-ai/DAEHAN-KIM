@@ -1,12 +1,14 @@
 // Panel: estado en vivo de cada área, platillos del comedor y lista de materiales de MRO.
 import { html, useEffect, useState } from "./html.js";
 import { api } from "./api.js";
+import { Download, readDishes } from "./descargar.js";
 import { translate } from "./idioma.js";
+import { rangeOf } from "./libros.js";
 import { StateBadge, useNow } from "./live.js";
 import { PeriodBar } from "./admin.js";
-import { addDays, AREAS, CONTAINS, dayOf, dayTitle, keepDishes, labelOf, LIMITS, mealOptions, menuTitle, periodOf, rankDishes, readCatalog, rowState, sinceTitle, toCsv } from "./logic.js";
+import { addDays, AREAS, CONTAINS, dayOf, dayTitle, keepDishes, labelOf, LIMITS, mealOptions, menuTitle, periodOf, rankDishes, readCatalog, rowState, sinceTitle } from "./logic.js";
 import { loadPortal, useStore, useWatch } from "./store.js";
-import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, saveFile, toast, useAction, useLoad } from "./ui.js";
+import { Await, Choices, Confirm, Dialog, Empty, Field, Icon, ProblemText, toast, useAction, useLoad } from "./ui.js";
 import { mealBallot, Tally } from "./votes.js";
 
 // ---------------------------------------------------------------- Estado en vivo
@@ -105,11 +107,10 @@ function Favorites({ area }) {
     return rankDishes(await api.countDishes(served));
   }, [period.kind, period.start]);
   const percent = ({ share }) => `${Math.round(share * 100)} %`;
-  const download = (rows) => saveFile(new Blob([toCsv([["Platillo", "Me gustó", "No me gustó", "Gustó a", "Veces servido"].map((name) => translate(name)), ...rows.map((dish) => [dish.name, dish.up, dish.down, percent(dish), dish.times])])], { type: "text/csv;charset=utf-8" }), `semex-platillos-${period.start}.csv`);
   return html`<section class="box"><h2>Platillos favoritos</h2><${PeriodBar} period=${period} kinds=${["week", "month"]} onChange=${setPeriod} />
     <${Await} of=${ranking}>${(rows) => (rows.length ? html`<div><dl class="bars">${rows.slice(0, 40).map((dish) => html`<div key=${dish.name}><dt class="long">${dish.name}</dt><dd><span class="track"><span class="bar" style=${{ width: percent(dish).replace(" ", "") }}></span></span><span class="value">${percent(dish)} (${dish.total})</span></dd></div>`)}</dl>
         <p class="hint">Porcentaje de personas a las que les gustó y, entre paréntesis, cuántas votaron.</p></div>
-        <button type="button" class="button outline small" onClick=${() => download(rows)}><${Icon} name="download" />Descargar para Excel</button>`
+        <${Download} name="platillos" start=${rangeOf(period)} read=${(from, to) => readDishes(area, from, to)} hint="Los votos de los platillos se guardan 100 días." />`
       : html`<${Empty} title="Sin votos en este periodo">El empleado vota con el pulgar en los platillos del día.<//>`)}<//></section>`;
 }
 function DishDialog({ area, dish, onClose }) {
