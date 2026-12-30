@@ -103,7 +103,7 @@ export async function toXlsx(sheets) {
   return new Blob(await zip([
     ["[Content_Types].xml", `${HEAD}<Types xmlns="${PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${part("workbook.xml", "sheet.main")}${part("styles.xml", "styles")}${sheets.map((_, i) => part(`worksheets/sheet${i + 1}.xml`, "worksheet")).join("")}</Types>`],
     ["_rels/.rels", relationships(link(1, "officeDocument", "xl/workbook.xml"))],
-    ["xl/workbook.xml", `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"><sheets>${names.map((name, i) => `<sheet name="${safe(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>${filters && `<definedNames>${filters}</definedNames>`}</workbook>`],
+    ["xl/workbook.xml", `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"><bookViews><workbookView/></bookViews><sheets>${names.map((name, i) => `<sheet name="${safe(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>${filters && `<definedNames>${filters}</definedNames>`}</workbook>`],
     ["xl/_rels/workbook.xml.rels", relationships(sheets.map((_, i) => link(i + 1, "worksheet", `worksheets/sheet${i + 1}.xml`)).join("") + link(sheets.length + 1, "styles", "styles.xml"))],
     ["xl/styles.xml", STYLES],
     ...sheets.map((sheet, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetOf(sheet, i === 0)]),
